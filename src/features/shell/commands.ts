@@ -25,7 +25,17 @@ import {
 import { managerName, openManager } from "../passwords/manager";
 import { collecting } from "../research";
 import { openSettings } from "../settings/state";
+import {
+  iconOf,
+  lookOf,
+  setArranging,
+  setEditing,
+  spaceHere,
+  spaceOf,
+  spaces,
+} from "../spaces/state";
 import { newNote, openNote, openWall } from "../sticky";
+import { showTasks, write } from "../tasks/state";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
@@ -37,7 +47,18 @@ import { goToLayout } from "./navigate";
 import { keysOf, type ShortcutId } from "./shortcuts";
 import { siteName } from "./sites";
 import { tabTitle } from "./tab-title";
-import { TOOLS } from "./tools";
+import {
+  frameOf,
+  reopenToolTab,
+  setGoToFileOpen,
+  setScriptsOpen,
+  setSearchFilesOpen,
+  TOOLS,
+  toggleDetailsCard,
+  toggleMaximizePanel,
+  toggleRightPanel,
+  toggleTerminalDrawer,
+} from "./tools";
 import {
   arrangement,
   closeTool,
@@ -47,8 +68,8 @@ import {
   showNotebook,
   showPanel,
 } from "./view";
+import { cameFrom, enterMode, enterProject, goBack } from "./way-back";
 import { isBrowsing } from "./workspaces";
-import { inYouTime, toggleYouTime } from "./you-time";
 
 type Source = (shell: ShellController) => Command[];
 
@@ -126,11 +147,18 @@ const readingCommands: Source = (shell) => {
       icon: "search",
       keys: keysOf("find"),
     }),
-    command("zoom-in", "Zoom in", () => zoomPage("in", tabId), { keys: keysOf("zoomIn") }),
-    command("zoom-out", "Zoom out", () => zoomPage("out", tabId), { keys: keysOf("zoomOut") }),
+    command("zoom-in", "Zoom in", () => zoomPage("in", tabId), {
+      icon: "plus",
+      keys: keysOf("zoomIn"),
+    }),
+    command("zoom-out", "Zoom out", () => zoomPage("out", tabId), {
+      icon: "minus",
+      keys: keysOf("zoomOut"),
+    }),
     ...(zoomed(tabId)
       ? [
           command("zoom-reset", "Reset zoom", () => zoomPage("reset", tabId), {
+            icon: "fit",
             detail: zoomOf(tabId),
             keys: keysOf("zoomReset"),
           }),
@@ -150,12 +178,59 @@ const readingCommands: Source = (shell) => {
 /** Side panels in Browse and Research, tools in Build. */
 const surfaceCommands: Source = (shell) => {
   if (shell.building()) {
+    const f = frameOf();
     const open = session.buildTool;
     return [
+      action("go-to-file", "Go to file", () => setGoToFileOpen(true), {
+        icon: "file",
+        keys: keysOf("buildGoToFile"),
+      }),
+      action("search-project", "Search project contents", () => setSearchFilesOpen(true), {
+        icon: "search",
+        keys: keysOf("buildSearchFiles"),
+      }),
+      action(
+        "toggle-terminal",
+        f.terminalOpen ? "Hide terminal" : "Show terminal",
+        toggleTerminalDrawer,
+        { icon: "terminal", keys: keysOf("buildTerminal") },
+      ),
+      action(
+        "toggle-panel",
+        f.panelOpen ? "Hide right panel" : "Show right panel",
+        toggleRightPanel,
+        { icon: "panelRight", keys: keysOf("buildPanel") },
+      ),
+      action(
+        "toggle-maximize",
+        f.maximized ? "Restore right panel" : "Maximize right panel",
+        toggleMaximizePanel,
+        { icon: "maximize", keys: keysOf("buildMaximize") },
+      ),
+      action(
+        "toggle-details",
+        f.detailsOpen ? "Hide details card" : "Show details card",
+        toggleDetailsCard,
+        { icon: "panelDetails", keys: keysOf("buildDetails") },
+      ),
+      action("project-scripts", "Manage project scripts", () => setScriptsOpen(true), {
+        icon: "play",
+      }),
+      ...(f.closed.length > 0
+        ? [
+            action("reopen-tool-tab", "Reopen closed tool tab", () => void reopenToolTab(), {
+              icon: "reload",
+              keys: keysOf("buildReopenTab"),
+            }),
+          ]
+        : []),
       ...TOOLS.map((t) =>
-        action(t.value, `Open ${t.label}`, () => openTool(t.value as BuildTool), { icon: t.icon }),
+        action(t.value, `Open ${t.label}`, () => openTool(t.value as BuildTool), {
+          icon: t.icon,
+          keys: t.value === "changes" ? keysOf("buildDiff") : undefined,
+        }),
       ).filter((c) => c.id !== open),
-      ...(open ? [action("close-tool", "Close the tool", closeTool, { icon: "close" })] : []),
+      ...(open ? [action("close-tool", "Close right panel", closeTool, { icon: "close" })] : []),
     ];
   }
   return (
@@ -257,25 +332,13 @@ const appCommands: Source = (shell) => [
   ...LAYOUTS.filter((l) => l.value !== session.layout).map((l) =>
     action(l.value, `Switch to ${l.label}`, () => void goToLayout(l.value), { icon: l.icon }),
   ),
-  ...(isMain()
-    ? [
-        action(
-          "you-time",
-          inYouTime() ? "Leave You Time" : "You Time",
-          () => void toggleYouTime(shell.actions),
-          { icon: "calm" },
-        ),
-      ]
-    : []),
-  ...(inYouTime()
-    ? []
-    : MODES.flatMap((mode) =>
-        modeItems(mode).flatMap((item) =>
-          typeof item === "object" && "label" in item && item.onSelect
-            ? [action(`window-${mode}`, item.label, item.onSelect, { icon: item.icon })]
-            : [],
-        ),
-      )),
+  ...MODES.flatMap((mode) =>
+    modeItems(mode).flatMap((item) =>
+      typeof item === "object" && "label" in item && item.onSelect
+        ? [action(`window-${mode}`, item.label, item.onSelect, { icon: item.icon })]
+        : [],
+    ),
+  ),
   action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
     icon: "rail",
     keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
@@ -284,6 +347,10 @@ const appCommands: Source = (shell) => [
     icon: "settings",
     keys: keysOf("settings"),
   }),
+  action("tasks", "Scheduled tasks", showTasks, { icon: "clock" }),
+  action("task-new", "New scheduled task", () => write(), { icon: "clock" }),
+  action("tools", "Tools for builds", () => openSettings("tools"), { icon: "tool" }),
+  action("usage", "Usage and limits", () => openSettings("usage"), { icon: "clock" }),
   action("history", "Open history", () => openSettings("privacy", "history"), {
     icon: "history",
     keys: keysOf("history"),
@@ -324,6 +391,13 @@ const projectCommands: Source = (shell) => [
     icon: "folder",
     run: () => void shell.openFolder(),
   },
+  {
+    id: "sample",
+    group: "Projects",
+    label: "Try a sample project",
+    icon: "research",
+    run: () => void shell.openSample(),
+  },
   ...(isMain()
     ? [
         {
@@ -341,11 +415,43 @@ const projectCommands: Source = (shell) => [
       id: w.id,
       group: "Projects",
       label: w.name,
-      detail: w.path ?? undefined,
-      icon: "folder" as const,
-      run: () => void attempt(`Couldn't open ${w.name}`, () => shell.actions.openWorkspace(w)),
+      detail: [spaceOf(w)?.name, w.path].filter(Boolean).join(", "),
+      icon: iconOf(lookOf(w.id)),
+      run: () => void enterProject(w, shell.actions),
     })),
 ];
+
+const modeCommands: Source = (shell) => {
+  const before = cameFrom();
+  return [
+    ...(before
+      ? [
+          {
+            ...{ id: "mode-before", group: "Modes", label: `Back to ${before.name}` },
+            ...{ icon: "undo" as const, keys: keysOf("modeBefore") },
+            run: () => void goBack(shell.actions),
+          },
+        ]
+      : []),
+    ...spaces().flatMap((s, i) =>
+      s.id === spaceHere()?.id
+        ? []
+        : {
+            ...{ id: `space-${s.id}`, group: "Modes", label: s.name, icon: iconOf(s) },
+            keys: i < 9 ? keysOf(`mode${i + 1}` as ShortcutId) : undefined,
+            run: () => void enterMode(s, shell.actions),
+          },
+    ),
+    {
+      ...{ id: "space-new", group: "Modes", label: "New mode…", icon: "plus" as const },
+      run: () => void setEditing("new"),
+    },
+    {
+      ...{ id: "space-arrange", group: "Modes", label: "Arrange modes…", icon: "layers" as const },
+      run: () => void setArranging(true),
+    },
+  ];
+};
 
 const bookmarkCommands: Source = (shell) =>
   bookmarks().map((b) => ({
@@ -389,6 +495,7 @@ export function shellCommands(shell: ShellController): Command[] {
     appCommands,
     ...(isMain() ? [railCommands] : []),
     layoutCommands,
+    modeCommands,
     projectCommands,
     bookmarkCommands,
     notePageCommands,

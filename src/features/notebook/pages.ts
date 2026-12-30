@@ -18,6 +18,9 @@ import type {
 import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
+import { addContext, focusComposer, notebookToAttachment, setNotice } from "../conversation";
+import { loadUnseen } from "../conversation/unseen";
+import { showPanel } from "../shell/view";
 import { type AutosaveStatus, createNoteAutosave } from "./autosave";
 import { cardsSoon, clearCards, isTemplate, loadCards } from "./cards";
 import { uncovered } from "./cite";
@@ -409,6 +412,126 @@ export async function updateNotebook(book: Notebook, cover: Cover): Promise<void
   const saved = await call("notebook_update", { workspaceId, id, ...printed(cover) });
   setNotebooks((b) => b.id === id, saved);
   if (cover.picture !== undefined) await setPicture(book, cover.picture);
+}
+
+export async function pinNotebook(
+  book: Notebook,
+  pinned = !(book.pinned ?? book.favorite),
+): Promise<void> {
+  const { id, workspaceId } = book;
+  try {
+    const saved = await call("notebook_set_pinned", { workspaceId, id, pinned });
+    setNotebooks((b) => b.id === id, saved);
+    await loadNotebooks(workspaceId).catch(() => {});
+    showToast(pinned ? `Pinned “${nameOf(book)}”` : `Unpinned “${nameOf(book)}”`);
+  } catch (cause) {
+    tell(cause, "The notebook could not be pinned.");
+  }
+}
+
+export async function hideNotebook(book: Notebook, hidden: boolean): Promise<void> {
+  const { id, workspaceId } = book;
+  try {
+    const saved = await call("notebook_set_hidden_from_ai", { workspaceId, id, hidden });
+    setNotebooks((b) => b.id === id, saved);
+    await loadUnseen();
+    showToast(
+      hidden
+        ? `“${nameOf(book)}” is hidden from AI. What was sent before stays in those conversations.`
+        : `AI can see “${nameOf(book)}” again`,
+      { key: "unseen-book" },
+    );
+  } catch (cause) {
+    tell(cause, "The notebook could not be changed.");
+  }
+}
+
+export async function archiveNotebook(book: Notebook, archived = !book.archived): Promise<void> {
+  const { id, workspaceId } = book;
+  try {
+    const saved = await call("notebook_set_archived", { workspaceId, id, archived });
+    setNotebooks((b) => b.id === id, saved);
+    if (archived && session.openNotebookId === id) openPage(null, null);
+    await loadNotebooks(workspaceId).catch(() => {});
+    showToast(archived ? `Archived “${nameOf(book)}”` : `Restored “${nameOf(book)}”`, {
+      key: "archive-book",
+      action: archived
+        ? {
+            label: "Undo",
+            run: () => void archiveNotebook(saved, false),
+          }
+        : undefined,
+    });
+  } catch (cause) {
+    tell(cause, "The notebook could not be archived.");
+  }
+}
+
+export async function reorderNotebooks(workspaceId: string, ids: string[]): Promise<void> {
+  const byId = new Map(unwrap(notebooks).map((b) => [b.id, b]));
+  const ordered: Notebook[] = [];
+  for (let i = 0; i < ids.length; i += 1) {
+    const found = byId.get(ids[i] as string);
+    if (found) {
+      ordered.push({ ...found, position: i });
+      byId.delete(found.id);
+    }
+  }
+  for (const rest of byId.values()) ordered.push(rest);
+  setNotebooks(reconcile(ordered, { key: "id" }));
+  try {
+    await call("notebook_reorder", { workspaceId, ids });
+  } catch (cause) {
+    tell(cause, "The order could not be saved.");
+    await loadNotebooks(workspaceId).catch(() => {});
+  }
+}
+
+export async function transferNotebook(
+  book: Notebook,
+  toWorkspaceId: string,
+  toProjectName: string,
+  mode: "move" | "copy",
+): Promise<boolean> {
+  const { id, workspaceId } = book;
+  try {
+    await autosave.flush();
+    await call("notebook_transfer", { workspaceId, id, toWorkspaceId, mode });
+    if (mode === "move" && session.openNotebookId === id) {
+      openPage(null, null);
+    }
+    await loadNotebooks(workspaceId).catch(() => {});
+    showToast(
+      mode === "move"
+        ? `Moved “${nameOf(book)}” to ${toProjectName}`
+        : `Copied “${nameOf(book)}” to ${toProjectName}`,
+    );
+    return true;
+  } catch (cause) {
+    tell(
+      cause,
+      mode === "move" ? "The notebook could not be moved." : "The notebook could not be copied.",
+    );
+    return false;
+  }
+}
+
+export async function attachNotebookToConversation(book: Notebook): Promise<void> {
+  try {
+    await autosave.flush();
+    const list = await call("note_list", { workspaceId: book.workspaceId, notebookId: book.id });
+    const { attachment, omitted } = notebookToAttachment(book, list);
+    showPanel("agent");
+    addContext(attachment);
+    if (omitted > 0) {
+      setNotice(
+        `${omitted} ${omitted === 1 ? "page was" : "pages were"} left out of “${nameOf(book)}” to fit.`,
+      );
+    }
+    focusComposer();
+  } catch (cause) {
+    tell(cause, "The notebook could not be added to the conversation.");
+  }
 }
 
 export async function deleteNotebook(book: Notebook): Promise<void> {

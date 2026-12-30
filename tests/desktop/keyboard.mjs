@@ -70,7 +70,7 @@ part("keyboard and names", async ({ run, docs, ui, step }) => {
     await ui.page().keyboard.type("Add a line.");
     await press("Enter");
     await ui.asks().first().waitFor({ timeout: 30_000 });
-    await tabTo(ui.button("Allow once"));
+    await tabTo(ui.yes());
     await press("Enter");
     await ui.lastRun(project.id);
     await tabTo(ui.button("Discard changes"));

@@ -15,6 +15,14 @@ describe("normalizeSession", () => {
     expect(normalizeSession(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
 
+  it("keeps messages that were put aside, and drops what is none", () => {
+    const kept = { id: "a", at: 3, text: "Later", attachments: [] };
+    const aside = [kept, { id: "b", text: 4 }, null, { ...kept, id: "c", at: "soon" }];
+    const saved = { version: 1, aside } as unknown as SessionState;
+    expect(normalizeSession(saved).aside).toEqual([kept, { ...kept, id: "c", at: 0 }]);
+    expect(normalizeSession({ version: 1 } as SessionState).aside).toEqual([]);
+  });
+
   it("drops a tool and side panels that the saved layout cannot show", () => {
     const s = normalizeSession({
       version: 1,

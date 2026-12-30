@@ -20,11 +20,16 @@ import type { NewTabCommands, NewTabEvents } from "./commands/newtab";
 import type { PageToolCommands, PageToolEvents } from "./commands/page-tools";
 import type { ResearchCommands, ResearchEvents } from "./commands/research";
 import type { SettingsCommands } from "./commands/settings";
+import type { SpaceCommands } from "./commands/spaces";
 import type { StickyCommands } from "./commands/sticky";
 import type { SystemCommands, SystemEvents } from "./commands/system";
+import type { T3Ask, T3Commands, T3Events } from "./commands/t3";
+import type { TaskCommands, TaskEvents } from "./commands/tasks";
 import type { ThemeCommands } from "./commands/themes";
 import type { ThreadCommands, ThreadEvents } from "./commands/threads";
+import type { ToolCommands } from "./commands/tools";
 import type { UpdateCommands, UpdateEvents } from "./commands/update";
+import type { UsageCommands } from "./commands/usage";
 import type { WindowCommands, WindowEvents } from "./commands/windows";
 import type { Ai } from "./prefs/ai";
 import type { Apps } from "./prefs/apps";
@@ -103,6 +108,27 @@ export interface TalkState {
   provider: AgentProvider["id"] | null;
   model: string | null;
   effort: string | null;
+  /** Null leaves it to the provider's own set-up. */
+  fast?: boolean | null;
+}
+
+/** A message put aside before it was sent. */
+export interface AsideMessage {
+  id: string;
+  at: number;
+  text: string;
+  attachments: ContextAttachment[];
+}
+
+/** Build's panels beside one conversation. Numbers count into `tools`. */
+export interface KeptFrame {
+  tools: BuildTool[];
+  active: number | null;
+  split: number | null;
+  panel: boolean;
+  maximized: boolean;
+  terminal: boolean;
+  details: boolean;
 }
 
 export interface SessionState {
@@ -123,11 +149,32 @@ export interface SessionState {
   previewUrl: string | null;
   /** Unsaved editor buffers keyed by project-relative path. */
   drafts: Record<string, { text: string; baseHash: string }>;
+  /** Messages for Build put aside for later, newest first. */
+  aside: AsideMessage[];
   /** Null leaves the whole width to the conversation. */
   buildTool: BuildTool | null;
-  /** Set while browsing apart from any work. `from` is the project to go back to. */
-  youTime: { from: string | null } | null;
+  /** What stood open in Build beside each conversation. The empty key is a new one's. */
+  buildFrames: Record<string, KeptFrame>;
   panels: Record<Layout, PanelState>;
+}
+
+export type MediaAct = "play" | "pause" | "next" | "previous" | "seek" | "float";
+/** The words in it are the page's own. */
+export interface PlayingMedia {
+  playing: boolean;
+  /** In seconds. */
+  at: number;
+  /** Null for a broadcast. */
+  length: number | null;
+  title: string;
+  artist: string;
+  /** Whether the page can go to another one. */
+  next: boolean;
+  previous: boolean;
+  /** Whether it is a video that can leave its page, and whether it has. */
+  floats: boolean;
+  floating: boolean;
+  workspaceId: string;
 }
 
 export interface Tab {
@@ -242,6 +289,11 @@ export interface Notebook {
   picture: string | null;
   pages: number;
   favorite: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+  position?: number | null;
+  sources?: number;
+  researchCount?: number;
   createdAt: number;
   updatedAt: number;
   /** What every page in it has a value for. */
@@ -249,6 +301,8 @@ export interface Notebook {
   arrangement: Arrangement;
   /** The one that holds the page of each day. */
   daily: boolean;
+  /** No assistant is given anything of it. */
+  hiddenFromAi?: boolean;
 }
 
 export interface Choice {
@@ -321,6 +375,10 @@ export interface Imported {
   files: number;
   leftOut: string[];
   notebookId: string | null;
+  /** Pages of this import that were here already. With any, nothing is brought unless asked again. */
+  had: number;
+  /** Tables (CSV files) whose rows have no pages, so they stayed where they are. */
+  tables: number;
 }
 
 /** The start of the page of a notebook that changed last, as Markdown. */
@@ -515,8 +573,19 @@ export interface GitStatus {
   files: GitFile[];
 }
 
+export interface AgentModel {
+  id: string;
+  name: string;
+  efforts: string[];
+  /** A faster way that uses more of the plan. `usual` when the person's own set-up asks for it. */
+  fast?: { note: string; usual: boolean } | null;
+}
+/** "checking" is one that takes long to say it. "agent:providers" follows when it has. */
+export type ProviderConnectionState =
+  "connected" | "checking" | "connect" | "setup_required" | "unavailable";
+
 export interface AgentProvider {
-  id: "claude" | "codex" | "grok" | "kimi";
+  id: "claude" | "codex" | "grok" | "gemini" | "kimi";
   name: string;
   /** Can be used to build. */
   available: boolean;
@@ -532,7 +601,21 @@ export interface AgentProvider {
   /** How hard it can be told to think with its own default model. Empty when it can't be told. */
   efforts: string[];
   /** Choices besides the account's own default. */
-  models: { id: string; name: string; efforts: string[] }[];
+  models: AgentModel[];
+  /** What the model is called that it takes by itself, where it says so. */
+  ownModel?: string | null;
+  /** Connection state reported by the tool's own status command. */
+  state?: ProviderConnectionState;
+  /** Account or plan reported by the tool's own status command, never read from secret files. */
+  account?: string | null;
+  /** Whether the program was found on this computer. */
+  installed?: boolean;
+  /** Official user-level installer command (no administrator rights), shown before running. */
+  installCommand?: string | null;
+  /** Official sign-in command. Its page opens in a window. */
+  loginCommand?: string | null;
+  /** Note about subscription vs separate API key billing. */
+  billingNote?: string | null;
 }
 
 /**
@@ -604,6 +687,10 @@ export interface OpenQuestion extends AgentQuestion {
   title: string;
   /** The helper that asks, if it is one. */
   helper: string | null;
+  /** Where its build works, as recorded when it began. */
+  place?: WorkPlace | null;
+  /** Asked in Build's own service, where the answer goes. */
+  service?: T3Ask;
 }
 
 /** The part of a note a reply may replace. Nothing changes until the person says so. */
@@ -661,6 +748,8 @@ export interface ThreadDraft {
   provider: AgentProvider["id"] | null;
   model: string | null;
   effort: string | null;
+  /** Null leaves it to the provider's own set-up. */
+  fast?: boolean | null;
   /** Lets the lead hand work to helpers. */
   helpers: boolean;
   /** Null is as many as the settings allow. */
@@ -733,6 +822,8 @@ export interface ThreadSummary extends Thread {
   workingStartedAt?: number | null;
   /** First non-empty line of an unsent draft, if any. */
   draftText?: string | null;
+  /** Optional named conversation group. */
+  groupId?: string | null;
   /** Worktree folder path when this conversation works in a dedicated worktree. */
   worktreePath?: string | null;
   /** Linked pull request summary, when known. */
@@ -778,6 +869,9 @@ export interface AppErrorShape {
 /** Command name -> [arguments, result]. */
 export interface Commands
   extends AppCommands,
+    TaskCommands,
+    ToolCommands,
+    UsageCommands,
     HandoffCommands,
     ResearchCommands,
     ThreadCommands,
@@ -790,7 +884,9 @@ export interface Commands
     PageToolCommands,
     WindowCommands,
     BuildCommands,
+    T3Commands,
     DictationCommands,
+    SpaceCommands,
     StickyCommands {
   app_ready: [undefined, null];
   /** Matches the title bar and pages to the interface. Colours are 0xRRGGBB. */
@@ -828,6 +924,10 @@ export interface Commands
   tab_reorder: [{ workspaceId: string; ids: string[]; groups?: (string | null)[] }, null];
   /** False when the page made a sound that cannot be turned down until it is loaded again. */
   tab_set_sound: [{ id: string; volume: number; muted: boolean }, boolean];
+  /** What the tab plays or has paused, as its page says. */
+  tab_media: [{ id: string }, PlayingMedia | null];
+  /** Answers with what is so after it. `to` is for seeking, in seconds. */
+  tab_media_act: [{ id: string; act: MediaAct; to?: number }, PlayingMedia | null];
   tab_group_list: [{ workspaceId: string }, TabGroup[]];
   tab_group_create: [{ workspaceId: string; color: GroupColor }, TabGroup];
   tab_group_save: [{ id: string; name: string; color: GroupColor; collapsed: boolean }, null];
@@ -906,6 +1006,11 @@ export interface Commands
   ];
 
   notebook_list: [{ workspaceId: string }, Notebook[]];
+  notebook_set_hidden_from_ai: [{ workspaceId: string; id: string; hidden: boolean }, Notebook];
+  /** Every id that is of a notebook hidden from AI. */
+  ai_unseen: [undefined, string[]];
+  /** Fails, with what to do about it, when something hidden from AI is among these. */
+  ai_check: [{ context: ContextAttachment[] }, null];
   notebook_create: [
     {
       workspaceId: string;
@@ -937,6 +1042,13 @@ export interface Commands
   /** One for each notebook with something in it, changed last first. */
   notebook_previews: [{ workspaceId: string }, NotebookPreview[]];
   notebook_set_favorite: [{ workspaceId: string; id: string; favorite: boolean }, null];
+  notebook_set_pinned: [{ workspaceId: string; id: string; pinned: boolean }, Notebook];
+  notebook_set_archived: [{ workspaceId: string; id: string; archived: boolean }, Notebook];
+  notebook_reorder: [{ workspaceId: string; ids: string[] }, null];
+  notebook_transfer: [
+    { workspaceId: string; id: string; toWorkspaceId: string; mode: "move" | "copy" },
+    Notebook,
+  ];
 
   /** All pages of a project when notebookId is null, newest first. Otherwise in page order. */
   note_list: [{ workspaceId: string; notebookId: string | null }, Note[]];
@@ -976,8 +1088,14 @@ export interface Commands
     number,
   ];
 
-  /** Reads a folder of Markdown files. The folder stays as it is. */
-  note_import: [{ workspaceId: string; directory: string }, Imported];
+  /**
+   * Reads a folder of Markdown files, or the zip that Notion exports. Both stay as they are.
+   * `hide` keeps the new notebooks from AI. `again` brings a second copy of pages that are here.
+   */
+  note_import: [
+    { workspaceId: string; directory: string; hide?: boolean; again?: boolean },
+    Imported,
+  ];
   /** Every page of a project, in the order of its notebook. */
   note_cards: [{ workspaceId: string }, PageCard[]];
   /** Links first, then pages that only have its name. */
@@ -998,6 +1116,11 @@ export interface Commands
 
   file_list: [{ workspaceId: string; path: string }, FileEntry[]];
   file_read: [{ workspaceId: string; path: string }, FileContent];
+  /** Reads an allowlisted raster image inside the project as a data URL for preview. */
+  file_read_image: [
+    { workspaceId: string; path: string },
+    { path: string; dataUrl: string; bytes: number },
+  ];
   /** Fails with code "changed_on_disk" when baseHash is stale. */
   file_write: [
     { workspaceId: string; path: string; text: string; baseHash: string | null },
@@ -1006,17 +1129,30 @@ export interface Commands
   git_status: [{ workspaceId: string }, GitStatus];
   git_diff: [{ workspaceId: string; path: string | null }, string];
 
-  /** Goes on with the project's terminal if one is running, wherever it was shown. */
+  /** Goes on with a terminal if one is running, or starts a fresh one where the thread works. */
   terminal_open: [
-    { workspaceId: string; cols: number; rows: number },
-    { id: string; text: string; at: number },
+    {
+      workspaceId: string;
+      cols: number;
+      rows: number;
+      threadId?: string | null;
+      id?: string | null;
+      fresh?: boolean;
+      title?: string | null;
+      command?: string | null;
+    },
+    { id: string; text: string; at: number; title?: string; cwd?: string; servers?: string[] },
   ];
   terminal_write: [{ id: string; data: string }, null];
   terminal_resize: [{ id: string; cols: number; rows: number }, null];
   terminal_close: [{ id: string }, null];
 
   /** A run id shows that run's proposed files instead of the project's. */
-  preview_start: [{ workspaceId: string; command: string | null; runId: string | null }, string];
+  preview_start: [
+    { workspaceId: string; command: string | null; runId: string | null; threadId?: string | null },
+    string,
+  ];
+  preview_changed: [{ url: string }, boolean];
   preview_stop: [{ workspaceId: string }, null];
 
   /** Newest first. Helpers' threads are left out. */
@@ -1033,7 +1169,17 @@ export interface Commands
   /** Puts a temporary conversation into a project. */
   thread_move: [{ threadId: string; workspaceId: string }, Thread];
 
-  agent_providers: [undefined, AgentProvider[]];
+  /** `anew` when the person asks for it, and not what was known a moment ago. */
+  agent_providers: [{ anew: boolean } | undefined, AgentProvider[]];
+  provider_setup_start: [
+    { provider: string; action: "install" | "login"; cols: number; rows: number },
+    { sessionId: string; command: string },
+  ];
+  provider_setup_write: [{ sessionId: string; data: string }, null];
+  provider_setup_resize: [{ sessionId: string; cols: number; rows: number }, null];
+  provider_setup_cancel: [{ sessionId: string }, null];
+  /** Brings the window of a sign-in to the front, or gives its page to the usual browser. */
+  provider_setup_page: [{ sessionId: string; outside: boolean }, null];
   /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
   run_rules: [
     {
@@ -1063,16 +1209,28 @@ export interface Commands
     },
     string,
   ];
+  agent_prompts: [
+    {
+      provider: AgentProvider["id"];
+      kind: "research" | "build";
+      words: string;
+      earlier: string[];
+      titles: string[];
+    },
+    { kind: "research" | "build"; title: string; prompt: string },
+  ];
   agent_start: [
     {
       threadId: string;
       provider: AgentProvider["id"];
       model: string | null;
       effort?: string | null;
+      fast?: boolean | null;
       text: string;
       prompt: string;
       context: ContextAttachment[];
       earlier: string[];
+      current?: string;
       /** Carries on in the copy of a run whose changes were not decided yet. */
       continueRunId: string | null;
       helpers: boolean;
@@ -1145,9 +1303,11 @@ export interface NativeMenu {
 /** Events emitted only to the trusted UI webview. */
 export interface Events
   extends AppEvents,
+    TaskEvents,
     ResearchEvents,
     ThreadEvents,
     BuildEvents,
+    T3Events,
     NewTabEvents,
     SystemEvents,
     UpdateEvents,
@@ -1178,6 +1338,21 @@ export interface Events
   "terminal:taken": { id: string };
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
+  "provider-setup:data": { sessionId: string; data: string };
+  /** The sign-in page is there: `shown` in a window of its own. With `code` it gives a code. */
+  "provider-setup:page": { sessionId: string; shown: boolean; code: boolean };
+  /** `closed` when the person closed the window. `said` is the end of what the program wrote. */
+  "provider-setup:exit": {
+    sessionId: string;
+    code: number | null;
+    ok: boolean;
+    closed: boolean;
+    said: string;
+  };
+  /** An agent that builds in this project wants something looked up. */
+  /** An assistant was signed in or out since the last look, or has other models. */
+  "agent:providers": null;
+  "research:asked": { id: string; workspaceId: string; question: string };
   /** A run or helper was added, or a review was decided. Load the thread again. */
   "thread:changed": { workspaceId: string; threadId: string };
   "file:changed": { workspaceId: string; path: string };

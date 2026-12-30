@@ -36,6 +36,7 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
   const from = props.place.from;
 
   const [query, setQuery] = createSignal("");
+  const [navOpen, setNavOpen] = createSignal(false);
   const searching = () => query().trim() !== "";
   const [hits, setHits] = createSignal<HTMLElement[]>([]);
   const [at, setAt] = createSignal(0);
@@ -81,12 +82,16 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
 
   const go = (category: CategoryId) => {
     setQuery("");
+    setNavOpen(false);
     openSettings(category);
     column.parentElement?.scrollTo?.({ top: 0 });
   };
 
   const onEscape = () => {
-    if (searching()) {
+    if (navOpen()) {
+      setNavOpen(false);
+      root.querySelector<HTMLElement>(".se-nav-toggle")?.focus();
+    } else if (searching()) {
       setQuery("");
       field.focus();
     } else if (props.place.view) openSettings(props.place.category);
@@ -156,6 +161,7 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
   };
 
   const nav = (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
+    if ((e.target as Element).closest(".se-nav-toggle")) return;
     const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     if (!by) return;
     e.preventDefault();
@@ -165,6 +171,9 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     go(next.id);
     e.currentTarget.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
   };
+
+  const currentLabel = () =>
+    CATEGORIES.find((c) => c.id === props.place.category)?.label ?? "Sections";
 
   return (
     <div ref={root} class="se" role="dialog" aria-modal="true" aria-label="Settings">
@@ -189,22 +198,39 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
           />
         </div>
       </header>
-      <nav class="se-nav" aria-label="Settings categories" onKeyDown={nav}>
-        <For each={CATEGORIES}>
-          {(category) => (
-            <button
-              type="button"
-              data-id={category.id}
-              aria-current={
-                !searching() && props.place.category === category.id ? "page" : undefined
-              }
-              tabIndex={props.place.category === category.id ? 0 : -1}
-              onClick={() => go(category.id)}
-            >
-              {category.label}
-            </button>
-          )}
-        </For>
+      <nav
+        class="se-nav"
+        aria-label="Settings categories"
+        data-open={navOpen() ? "" : undefined}
+        onKeyDown={nav}
+      >
+        <button
+          type="button"
+          class="se-nav-toggle"
+          aria-expanded={navOpen()}
+          aria-controls="se-nav-list"
+          onClick={() => setNavOpen((v) => !v)}
+        >
+          <span>{currentLabel()}</span>
+          <Icon name={navOpen() ? "up" : "down"} size={14} />
+        </button>
+        <div id="se-nav-list" class="se-nav-list">
+          <For each={CATEGORIES}>
+            {(category) => (
+              <button
+                type="button"
+                data-id={category.id}
+                aria-current={
+                  !searching() && props.place.category === category.id ? "page" : undefined
+                }
+                tabIndex={props.place.category === category.id ? 0 : -1}
+                onClick={() => go(category.id)}
+              >
+                {category.label}
+              </button>
+            )}
+          </For>
+        </div>
       </nav>
       <main class="se-sheet sheet">
         <p class="ui-hidden" role="status">

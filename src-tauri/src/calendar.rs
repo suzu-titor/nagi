@@ -216,11 +216,11 @@ impl Calendars {
 
 /// Only this Windows account can read it again.
 #[cfg(windows)]
-fn seal(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn seal(bytes: &[u8]) -> Result<Vec<u8>> {
     crypt(bytes, true)
 }
 #[cfg(windows)]
-fn unseal(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn unseal(bytes: &[u8]) -> Result<Vec<u8>> {
     crypt(bytes, false)
 }
 #[cfg(windows)]
@@ -233,7 +233,7 @@ fn crypt(bytes: &[u8], seal: bool) -> Result<Vec<u8>> {
     };
     let input = CRYPT_INTEGER_BLOB {
         cbData: u32::try_from(bytes.len())
-            .map_err(|_| AppError::Invalid("That calendar is too large.".into()))?,
+            .map_err(|_| AppError::Invalid("That is too large to keep.".into()))?,
         pbData: bytes.as_ptr().cast_mut(),
     };
     let mut output = CRYPT_INTEGER_BLOB::default();
@@ -245,7 +245,7 @@ fn crypt(bytes: &[u8], seal: bool) -> Result<Vec<u8>> {
         } else {
             CryptUnprotectData(&input, None, None, None, None, quiet, &mut output)
         }
-        .map_err(|_| AppError::Internal("Windows couldn't protect the calendar.".into()))?;
+        .map_err(|_| AppError::Internal("Windows couldn't protect this.".into()))?;
         let copy = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
         Ok(copy)
@@ -253,14 +253,14 @@ fn crypt(bytes: &[u8], seal: bool) -> Result<Vec<u8>> {
 }
 // Elsewhere the folder is this account's own, and nothing is there to seal with.
 #[cfg(not(windows))]
-fn seal(_bytes: &[u8]) -> Result<Vec<u8>> {
-    // The address is a secret, and there is nothing here yet that keeps one.
+pub(crate) fn seal(_bytes: &[u8]) -> Result<Vec<u8>> {
+    // What is sealed is a secret, and there is nothing here yet that keeps one.
     Err(AppError::Unavailable(
-        "Nagi can connect a calendar on Windows only so far.".into(),
+        "Nagi can keep keys and private addresses on Windows only so far.".into(),
     ))
 }
 #[cfg(not(windows))]
-fn unseal(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn unseal(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(bytes.to_vec())
 }
 

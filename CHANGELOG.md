@@ -1,0 +1,146 @@
+# What's new in Nagi
+
+Nagi shows this list in Settings, General, and after each update. Each line begins with a short
+sentence that stands for the rest.
+
+## 0.10.0, in the making
+
+### 🚪 Modes
+
+- Begin with what you are here for. The start screen has Internet for just browsing, Study, Work, and any mode you make, with its own name, icon and colour.
+- Each mode keeps its own tabs, notes and conversations, and holds projects. Those you have now are in Work.
+- One press to another mode. They stand at the top of the sidebar, Ctrl+Shift with a number opens one, and it comes back as you left it.
+- Modes glide. The colour, the name and the projects move over together, and not at all if you prefer less motion.
+- Projects are containers in the sidebar. Fold them, drag tabs from one to another, and see where an agent is at work.
+- Agents go on while you are elsewhere. The corner says who needs you, lets you answer, and leads there and back.
+- Put a mode or a project away, and bring it back. Removing a mode never deletes a project, and can be undone for 30 days.
+- You Time is now part of modes. Its tabs and notes are in Internet.
+
+### 🧵 From reading to building
+
+- Ask for a build and a separate research in one message. Each gets its own prompt and progress card. Read or change the prompts before sending, or go back to your own words.
+
+- Just ask. When your question is about the page beside it, the page goes along by itself, and the line above the message says so.
+- Ask for research and read the answer right there, with its sources. The conversation knows it from then on.
+- Then say "build me…". What you read, asked and found goes along, and you can look at it and change it first.
+- A build is there at once. Its card appears the moment you ask, and says what the agent is doing.
+- Choose Build beside Ask and the same happens: a new build of its own, with who builds it chosen right there.
+- See what was built. Open page shows it in a tab, and it follows when you ask for a change.
+
+### 🎒 The Bag
+
+- Bring everything along on the first start. Browsers, T3 Code threads, Obsidian vaults, a Notion export and your password manager are all on one page. Vaults are found by themselves, and one press brings them over.
+- Hide a notebook from AI. Right-click it and choose Hide from AI: no assistant reads its pages, sources or highlights from then on, not in Ask, Research or Build. What you sent before stays in those conversations.
+- Every project has one Bag for its notebooks. Notebooks hold your pages, your research and their sources.
+- Pin, reorder, archive, copy or move a notebook, also to another project or mode.
+- Drag a notebook, a page or a source into a conversation, and it goes along.
+
+### 🛠️ A new Build
+
+- Build is now T3 Code, the open source workspace for coding agents, built into Nagi. Its conversations are part of your projects.
+- See what a turn changed, keep it, or undo only its files. Your conversation stays, and so do lines you changed since.
+- Build comes in smoothly. It fades in as you left it, and nothing is empty in between.
+- Build starts sooner. Nagi gets it ready while your PC has little to do, and has it running already if you used it in the last week.
+- A page a build made keeps its address. Its tab works after a restart, remembers what you ticked, and shows an undo at once.
+- Fewer questions. A build you start from Browse changes the files of its own project by itself, and asks before it runs anything.
+- Folders without Git work too. There is nothing to set up and no first commit to make.
+- Answer from anywhere. When a build asks for something, the card in the corner lets you allow it, refuse it or say something else.
+- A build that wants to search the web asks you first, unless you gave it full access.
+- What you did in the earlier Build is still there.
+
+### 🎵 Play and keep at hand
+
+- A player in the sidebar. It shows what plays in a tab you are not looking at: pause it, skip, move along, change the volume, or let the video float over everything.
+- Your sites as tiles. Right-click a tab, choose Pin tab, and it becomes a tile at the top of the sidebar.
+
+### 🛠️ More for Build
+
+- Builds on a schedule. Say what should be done and when, and Nagi does it while it is open.
+- Sign in like anywhere else. Press Connect, the company's own page opens in a window, and Nagi notices when you are done. One sign-in counts for Browse, Research and Build.
+- ChatGPT and Kimi answer in Browse and Research too, beside Claude and Grok. Their tools are off there, and Nagi checks that first.
+- See which version answers, such as Opus 5.6, and choose an earlier one.
+- Each assistant wears its real logo. Claude, OpenAI, Grok, Gemini and Kimi are told apart at a glance.
+- Usage at a glance. See how much of each plan is used and when it starts anew.
+- Tools for your builds. Give them servers of your own, and type $ for skills.
+- Groups for conversations, and Ctrl with 1 to 9 to jump to one.
+- Code in your message is set apart and coloured while you type.
+- Go on by itself after a limit. Nagi offers to resume when the plan's window opens again.
+
+### 🩹 Put right
+
+- Google Calendar connects again. Nagi waits for Google's page to open and no longer says that the tab is gone.
+- A conversation that started a research or a build is still there after you close Nagi.
+- Password managers see the page in front of you, so 1Password can fill it. Their window opens at once the second time.
+- 1Password, Bitwarden and Proton Pass also work in the pages that open with Nagi. They were started twice and lost the pages in between.
+- Nagi no longer freezes for good when a page moves on in the very moment it is being read.
+- Grok works in Build with the sign-in it has. Gemini is there too, and Nagi leads you to the one sign-in it needs.
+- Your assistants are found sooner. Nagi no longer waits for the slowest one before you can ask.
+- The assistant you chose is the one that answers. Another one never takes its place without a word.
+- A build that takes long to begin is never started twice, and a message that could not go is put back beside what you wrote since.
+- An answer you wrote to a build arrives also when another request comes at that moment.
+- An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
+
+## 0.9.0, 28 December 2026
+
+### 🛠️ The new Build
+
+- All your conversations in one list. They come from every project, with what each is doing: working, waiting for you, failed or done. Pin, snooze, settle and search them.
+- You see the work as it happens. Every command, every file and every question has a line of its own. When it is done it folds away.
+- Undo a message, files included. Nagi keeps your project folder as it was before each one.
+- Say more while it works. Claude and Codex read it right away. For Grok and Gemini it waits its turn.
+- Changes, commits and pull requests. Look at one turn or everything at once, comment on a line, then commit, push and open a pull request.
+- Terminals and files stay with their conversation. Open as many as you need, below it or beside it.
+- You choose how much it may do. It can ask before everything, only before commands, or not at all.
+
+### ✨ Also new
+
+- Windows of their own. Drag a tab away from the others, or hold Browse, Research or Build and pull it out.
+- Incognito windows. Ctrl+Shift+N opens one, and what its pages kept is deleted when the last one closes.
+- Notes that float. The note button in the bar puts one over whatever you are doing, and Research has them all on a wall.
+- Google Calendar on the new tab page. Nagi reads it and never changes it.
+- Research that writes its own answer. It starts right away, and each fact has a mark that opens the passage it came from.
+- Your password manager is part of the window. 1Password, Bitwarden and Proton Pass open below their button.
+- Requests find you anywhere. When a build needs you, a soft chime plays and a card opens in the corner.
+- Mist, the part that stops ads and trackers. It stops far more than before, and the shield in the address field shows whom.
+- Tab groups, and a volume for each tab. Right-click a tab for both.
+- This list. It opens once after an update, and Settings has every version.
+
+### 🩹 Fixed
+
+- Nagi could freeze when an app went back into the side rail from its own window.
+- On a small screen the right and bottom edges were cut off, and the window buttons with them.
+- With tabs along the top, the empty part beside them did not move the window.
+
+## 0.7.0, 26 December 2026
+
+### 🧵 Everything joins up
+
+- Start research or a build from Browse. Write "research this" or "build this" in Ask Nagi, and it goes on from your conversation or the page.
+- Notebooks that connect. Link pages, see who links back, use tags and templates, and look at it all as a map.
+- Bring your notes along. Nagi reads a folder from Obsidian or an export from Notion.
+- Users. Each has their own projects, notebooks, history, passwords and settings.
+- Dictation in every message box. Your speech becomes text on your PC and never leaves it.
+- Warnings about dangerous sites, if you want them. They are in Settings, Privacy and security.
+- Threads from T3 Code can be copied into their projects.
+- Installers finish downloading. Some used to stay "in progress" for ever.
+
+## 0.6.0, 26 December 2026
+
+### 🌅 Moving in
+
+- An installer worth looking at. A moonlit sea and one button.
+- A welcome. Bring bookmarks and history from your old browser, pick a look, and make Nagi your default browser.
+- Your password manager. Bitwarden, 1Password and Proton Pass run in Nagi as their own extensions.
+- Nagi opens on its first picture. There is no empty white window any more.
+- Bookmarks have folders, search and a page of their own. Press Ctrl+Shift+O.
+
+## 0.5.0, 26 December 2026
+
+### 👋 Hello, world
+
+- You Time. Browse apart from your work while agents and research go on in the background.
+- Updates. Nagi tells you when a newer version is out and installs it when you choose.
+- Browse, Research and Build keep conversations of their own.
+- Ads and trackers are blocked from the first start.
+- A start screen whose sky follows your clock and your weather.
+- Tabs left, right or on top, and themes you can make and share.

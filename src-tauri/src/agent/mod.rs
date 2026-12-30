@@ -1,20 +1,41 @@
 //! Runs coding and reading agents the person already has installed and signed in to.
 //!
-//! Build runs edit a disposable Git worktree, never the open project. Ask runs
+//! Build runs work in a trusted folder or a reviewable copy. Ask runs
 //! execute with every tool turned off inside a fresh empty folder. Nagi holds
 //! no provider credentials and never re-runs anything after a restart.
+mod acp;
 pub mod approval;
 pub mod ask;
+mod codex;
 pub mod delegate;
+pub mod found;
 pub mod grok;
+pub mod groups;
+mod handshake;
+pub mod history;
+pub mod known;
+pub mod limits;
+pub mod place;
 pub(crate) mod process;
+pub mod prompts;
 pub mod protocol;
+pub mod queue;
+pub mod quick;
 pub mod rail;
+mod reading;
 mod recover;
 pub(crate) mod review;
 mod runs;
 pub mod schedule;
+mod sending;
+pub mod session;
+pub mod setup;
+pub mod signin;
 pub mod threads;
+pub mod timed;
+mod timeline;
+pub mod tools;
+pub mod usage;
 
 use crate::{
     error::{AppError, Result},
@@ -32,11 +53,12 @@ use serde_json::json;
 #[cfg(test)]
 use std::sync::Arc;
 use std::{
+    cell::RefCell,
     ffi::OsString,
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Mutex},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, State};
@@ -47,10 +69,11 @@ use threads::{
 
 pub(crate) const MAX_PROMPT: usize = 1024 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
-const MAX_PROBE_OUTPUT: u64 = 64 * 1024;
+/// Codex describes its models at length.
+const MAX_PROBE_OUTPUT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-enum ProbeError {
+pub(crate) enum ProbeError {
     TimedOut,
     Failed,
 }
@@ -99,10 +122,6 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
         })
 }
 
-fn locate(provider: Provider) -> Option<PathBuf> {
-    find_program(provider.id(), Some(cli_path()))
-}
-
 fn cli_path() -> OsString {
     #[cfg(unix)]
     {
@@ -112,6 +131,31 @@ fn cli_path() -> OsString {
     {
         std::env::var_os("PATH").unwrap_or_default()
     }
+}
+
+/// Where its own installer puts it. A program that runs already does not hear that the PATH has
+/// a new folder, and Nagi may have installed it a moment ago.
+fn own_folder(provider: Provider) -> Option<PathBuf> {
+    // The tests bring a PATH of their own, and what is on this PC is not in it.
+    if std::env::var_os("NAGI_ONLY_PATH").is_some() {
+        return None;
+    }
+    let home = found::home()?;
+    Some(match provider {
+        Provider::Claude => home.join(".local").join("bin"),
+        Provider::Codex => PathBuf::from(std::env::var_os("APPDATA")?).join("npm"),
+        Provider::Grok => home.join(".grok").join("bin"),
+        Provider::Gemini => {
+            let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+            local.join("agy").join("bin")
+        }
+        Provider::Kimi => home.join(".kimi-code").join("bin"),
+    })
+}
+
+pub(crate) fn locate(provider: Provider) -> Option<PathBuf> {
+    let (name, path) = (provider.program(), Some(cli_path()));
+    find_program(name, path).or_else(|| find_program(name, Some(own_folder(provider)?.into())))
 }
 
 /// A quiet child process that does not believe it is nested in another agent
@@ -157,7 +201,8 @@ pub(crate) fn claude_build_args(
         // sandbox. Commands still go through the approval tool below.
         "--restricted",
         "--strict-mcp-config",
-        "--no-session-persistence",
+        "--input-format",
+        "stream-json",
         "--permission-mode",
         // In each case what is not let through here asks the bridge, and Nagi decides there
         // what waits for the person. So that can change while the build works.
@@ -202,16 +247,34 @@ pub(crate) fn claude_build_args(
     args
 }
 
-const CODEX_ARGS: &[&str] = &[
-    "exec",
-    "--json",
-    "--sandbox",
-    "workspace-write",
-    "--ephemeral",
-    "--ignore-user-config",
-    "--ignore-rules",
-    "-",
-];
+/// Codex in Nagi's own copy, kept in by its sandbox.
+fn codex_args(message: &Message, pictures: &[&crate::uploads::Kept]) -> Vec<OsString> {
+    let mut args: Vec<OsString> = [
+        "exec",
+        "--json",
+        "--sandbox",
+        "workspace-write",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+    ]
+    .map(Into::into)
+    .into();
+    if message.fast == Some(true) {
+        let tier = format!("service_tier=\"{}\"", ask::CODEX_FAST);
+        args.extend(["-c".into(), tier.into()]);
+    }
+    for (flag, value) in [("--model", &message.model), ("--effort", &message.effort)] {
+        if let Some(value) = value {
+            args.extend([flag.into(), value.into()]);
+        }
+    }
+    for picture in pictures {
+        args.extend(["--image".into(), crate::files::plain(&picture.path).into()]);
+    }
+    args.push("-".into());
+    args
+}
 
 /// Passes everything that happens to runs on to the interface.
 pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
@@ -232,18 +295,18 @@ pub fn tell_interface(app: AppHandle) -> impl Fn(Out) + Send + 'static {
 
 /// The first line a program prints about its version.
 fn probe_version(program: &Path, timeout: Duration) -> std::result::Result<String, ProbeError> {
-    let said = probe(program, "--version", timeout)?;
+    let said = probe(program, &["--version"], timeout)?;
     let first = said.lines().find(|line| !line.trim().is_empty());
     Ok(first.unwrap_or_default().trim().to_string())
 }
 
 fn probe(
     program: &Path,
-    about: &str,
+    about: &[&str],
     timeout: Duration,
 ) -> std::result::Result<String, ProbeError> {
     let mut child = quiet(program)
-        .arg(about)
+        .args(about)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -302,79 +365,275 @@ fn probe(
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Runs a short probe command and captures both stdout and stderr, returning `(success, combined)`.
+pub(crate) fn probe_both(
+    program: &Path,
+    about: &[&str],
+    timeout: Duration,
+) -> std::result::Result<(bool, String), ProbeError> {
+    let mut child = quiet(program)
+        .args(about)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| ProbeError::Failed)?;
+    #[cfg(windows)]
+    crate::job::tie(&child);
+    let pid = child.id();
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let mut stdout = stdout;
+            let _ = stdout
+                .by_ref()
+                .take(MAX_PROBE_OUTPUT)
+                .read_to_end(&mut said);
+            let _ = out_tx.send(said);
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let mut stderr = stderr;
+            let _ = stderr
+                .by_ref()
+                .take(MAX_PROBE_OUTPUT)
+                .read_to_end(&mut said);
+            let _ = err_tx.send(said);
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+    }
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break None;
+                }
+                std::thread::sleep(left.min(Duration::from_millis(25)));
+            }
+            Err(_) => {
+                kill_tree(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ProbeError::Failed);
+            }
+        }
+    };
+    let Some(status) = status else {
+        kill_tree(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(ProbeError::TimedOut);
+    };
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(500));
+    let mut combined =
+        String::from_utf8_lossy(&out_rx.recv_timeout(wait).unwrap_or_default()).into_owned();
+    let err = String::from_utf8_lossy(
+        &err_rx
+            .recv_timeout(Duration::from_millis(200))
+            .unwrap_or_default(),
+    )
+    .into_owned();
+    if !err.is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&err);
+    }
+    Ok((status.success(), combined))
+}
+
 #[tauri::command(async)]
-pub fn agent_providers() -> Vec<ProviderInfo> {
+pub fn agent_providers(app: AppHandle, anew: Option<bool>) -> Vec<ProviderInfo> {
+    if anew == Some(true) {
+        known::forget(&app);
+    }
     let check = |p: Provider| {
-        let info = |version, reason: Option<String>| {
-            let (reading_reason, models) = match p {
-                Provider::Claude => (reason.clone(), ask::claude_models()),
-                Provider::Codex => (Some(ask::CODEX_READING_REASON.into()), Vec::new()),
-                // Its own list, so that only models of this account are offered.
-                Provider::Grok if reason.is_none() => (None, grok_models()),
-                Provider::Grok => (reason.clone(), Vec::new()),
+        // What it said about its models, when that was asked for the sign-in already.
+        let said = RefCell::new(None::<String>);
+        let info = |installed: bool,
+                    state: &'static str,
+                    account: Option<String>,
+                    version: Option<String>,
+                    reason: Option<String>| {
+            let mut own_model = None;
+            let mut models = match (locate(p), &version, state) {
+                (Some(program), Some(version), "connected") => match (p, &*said.borrow()) {
+                    (Provider::Claude, _) => {
+                        let said = known::claude(&app, &program, version).unwrap_or_default();
+                        let (own, models) = ask::claude_models(&said);
+                        own_model = own;
+                        if models.is_empty() {
+                            ask::claude_names()
+                        } else {
+                            models
+                        }
+                    }
+                    (Provider::Grok, Some(said)) => {
+                        own_model = ask::grok_default(said);
+                        ask::grok_models(said)
+                    }
+                    (Provider::Gemini, Some(said)) => ask::gemini_models(said),
+                    (Provider::Kimi, Some(said)) => ask::kimi_models(said),
+                    _ => models_of(p, &program, version),
+                },
+                _ if p == Provider::Claude => ask::claude_names(),
+                _ => Vec::new(),
+            };
+            // The person can change these in Codex at any time, so they are not kept with the list.
+            if p == Provider::Codex {
+                let set = codex_settings();
+                if ask::codex_is_fast(&set) {
+                    for fast in models.iter_mut().filter_map(|m| m.fast.as_mut()) {
+                        fast.usual = true;
+                    }
+                }
+                own_model = ask::codex_default(&set, &models);
+            }
+            let reading_reason = match p {
+                Provider::Gemini => Some(ask::GEMINI_READING_REASON.into()),
+                _ => reason.clone(),
             };
             ProviderInfo {
                 id: p.id(),
                 name: p.name(),
-                available: reason.is_none(),
+                available: state == "connected" && reason.is_none(),
                 version,
                 reason,
                 reading_reason,
                 helpers_reason: delegate::no_helpers(p),
-                asks_edits: p != Provider::Codex,
+                asks_edits: true,
                 efforts: ask::efforts(p, None),
                 models,
+                own_model,
+                state,
+                account,
+                installed,
+                install_command: setup::install_command(p),
+                login_command: setup::login_command(p),
+                billing_note: Some(setup::billing_note(p)),
             }
         };
         let Some(program) = locate(p) else {
             let reason = format!("{} is not installed on this computer.", p.name());
-            return info(None, Some(reason));
+            return info(false, "setup_required", None, None, Some(reason));
         };
-        match probe_version(&program, PROBE_TIMEOUT) {
-            Ok(text) => info(Some(text), None),
+        let version = match probe_version(&program, PROBE_TIMEOUT) {
+            Ok(text) => text,
             Err(ProbeError::TimedOut) => {
-                info(None, Some(format!("{} did not respond in time.", p.name())))
+                return info(
+                    true,
+                    "unavailable",
+                    None,
+                    None,
+                    Some(format!("{} did not respond in time.", p.name())),
+                );
             }
-            Err(ProbeError::Failed) => info(None, Some(format!("{} could not start.", p.name()))),
+            Err(ProbeError::Failed) => {
+                return info(
+                    true,
+                    "unavailable",
+                    None,
+                    None,
+                    Some(format!("{} could not start.", p.name())),
+                );
+            }
+        };
+        let auth = match p {
+            Provider::Grok | Provider::Gemini | Provider::Kimi => {
+                let Some((auth, words)) = known::ask(&app, p, &program, &version) else {
+                    let reason = format!("{} has not answered yet.", p.name());
+                    return info(true, "checking", None, Some(version), Some(reason));
+                };
+                said.replace(Some(words));
+                auth
+            }
+            _ => setup::look(p, &program, PROBE_TIMEOUT).0,
+        };
+        match auth {
+            setup::AuthCheck::Connected(account) => {
+                info(true, "connected", account, Some(version), None)
+            }
+            setup::AuthCheck::Unknown => info(true, "connected", None, Some(version), None),
+            setup::AuthCheck::SignedOut => info(
+                true,
+                "connect",
+                None,
+                Some(version),
+                Some(format!("{} is installed, but not signed in yet.", p.name())),
+            ),
+            setup::AuthCheck::TimedOut => info(
+                true,
+                "unavailable",
+                None,
+                Some(version),
+                Some(format!("{} did not respond in time.", p.name())),
+            ),
         }
     };
-    let mut found: Vec<ProviderInfo> = std::thread::scope(|s| {
+    std::thread::scope(|s| {
         Provider::ALL
             .map(|p| s.spawn(move || check(p)))
             .into_iter()
             .filter_map(|t| t.join().ok())
             .collect()
-    });
-    found.push(kimi(find_program("kimi", Some(cli_path())).is_some()));
-    found
+    })
 }
 
-fn grok_models() -> Vec<ModelInfo> {
-    locate(Provider::Grok)
-        .and_then(|program| probe(&program, "models", PROBE_TIMEOUT).ok())
-        .map(|said| ask::grok_models(&said))
-        .unwrap_or_default()
+fn codex_settings() -> String {
+    let folder = std::env::var_os("CODEX_HOME").map(PathBuf::from);
+    let folder = folder.or_else(|| found::home().map(|h| h.join(".codex")));
+    let said = folder.and_then(|f| std::fs::read_to_string(f.join("config.toml")).ok());
+    said.unwrap_or_default()
 }
 
-/// Listed so that nobody wonders where it is. Nagi never starts it.
-fn kimi(installed: bool) -> ProviderInfo {
-    let reason = if installed {
-        "Nagi can't turn off Kimi's tools or pass on its questions yet, so it doesn't start it."
-    } else {
-        "Kimi Code is not installed on this computer."
+/// The models a provider's own program lists. That can take it seconds, so a list is read once
+/// for each version. One that could not be read is asked for again the next time.
+fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo> {
+    static KNOWN: Mutex<Vec<(String, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
+    let key = format!("{} {version}", provider.id());
+    let known = |all: &[(String, Vec<ModelInfo>)]| {
+        let found = all.iter().find(|(k, _)| *k == key)?;
+        Some(found.1.clone())
     };
-    ProviderInfo {
-        id: "kimi",
-        name: "Kimi Code",
-        available: false,
-        version: None,
-        reason: Some(reason.into()),
-        reading_reason: Some(reason.into()),
-        helpers_reason: None,
-        asks_edits: false,
-        efforts: &[],
-        models: Vec::new(),
+    if let Some(found) = known(&KNOWN.lock().unwrap()) {
+        return found;
     }
+    let ask = |about: &[&str], read: fn(&str) -> Vec<ModelInfo>| {
+        let said = probe(program, about, PROBE_TIMEOUT).unwrap_or_default();
+        read(&said)
+    };
+    let found = match provider {
+        Provider::Claude => return ask::claude_names(),
+        Provider::Grok => ask(&["models"], ask::grok_models),
+        Provider::Gemini => ask(&["models"], ask::gemini_models),
+        // They come with the look for the sign-in.
+        Provider::Kimi => return Vec::new(),
+        Provider::Codex => std::thread::scope(|s| {
+            // The list for this account, or else the one that came with the program.
+            let own = s.spawn(|| ask(&["debug", "models"], ask::codex_models));
+            let bundled = ask(&["debug", "models", "--bundled"], ask::codex_models);
+            let own = own.join().unwrap_or_default();
+            if own.is_empty() {
+                bundled
+            } else {
+                own
+            }
+        }),
+    };
+    if !found.is_empty() {
+        KNOWN.lock().unwrap().push((key, found.clone()));
+    }
+    found
 }
 
 /// The same texts that the agents are given before a message.
@@ -503,6 +762,7 @@ pub fn thread_delete(
     thread_id: String,
 ) -> Result<()> {
     let was = threads::delete_thread(&store, &agents, &thread_id)?;
+    agents.pool().forget(&thread_id);
     tell_changed(
         &agents,
         &was.workspace_id,
@@ -521,6 +781,7 @@ pub fn thread_move(
 ) -> Result<Thread> {
     let (before, moved) = threads::move_thread(&store, &agents, &thread_id, &workspace_id)?;
     if before != moved.workspace_id {
+        agents.pool().forget(&thread_id);
         agents.changed(&before, &moved.id);
     }
     agents.changed(&moved.workspace_id, &moved.id);
@@ -573,11 +834,14 @@ pub fn ask_start(
         AskRequest {
             place: place_of(thread),
             message: Message {
+                waiting: None,
                 model,
                 effort,
+                fast: None,
                 text,
                 prompt,
                 context,
+                current: None,
                 earlier,
             },
             provider,
@@ -597,10 +861,12 @@ pub fn agent_start(
     provider: String,
     model: Option<String>,
     effort: Option<String>,
+    fast: Option<bool>,
     text: String,
     prompt: String,
     context: Vec<ContextAttachment>,
     earlier: Vec<String>,
+    current: Option<String>,
     continue_run_id: Option<String>,
     helpers: bool,
     helpers_at_once: Option<usize>,
@@ -622,11 +888,14 @@ pub fn agent_start(
             permission,
             place: place_of(thread),
             message: Message {
+                waiting: None,
                 model,
                 effort,
+                fast,
                 text,
                 prompt,
                 context,
+                current,
                 earlier,
             },
             provider,

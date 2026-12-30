@@ -4,6 +4,7 @@ import { elsewhere, isAway, say } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { previewFrom } from "../build";
 import { type RevealProblem, setNotice, startTask, takePrepared, threadId } from "../conversation";
+import { newBuild } from "../t3";
 import type { ShellActions } from "./types";
 import {
   type NarrowPane,
@@ -21,8 +22,7 @@ import {
  */
 export function goToLayout(layout: Layout): boolean {
   if (elsewhere(layout)) return false;
-  // Research and Build are work, so going there ends You Time.
-  setSession(layout === "browse" ? { layout } : { layout, youTime: null });
+  setSession("layout", layout);
   setNarrowPane("document");
   saveSession();
   return true;
@@ -41,6 +41,8 @@ export async function showPage(
   tabId: string | null,
   actions: Pick<ShellActions, "newTab" | "selectTab">,
 ): Promise<void> {
+  // The new Build has no page beside it, so there a page is shown in Browse.
+  if (session.layout === "build" && newBuild()) goToLayout("browse");
   const building = session.layout === "build";
   if (building) openTool("browser");
   else {
@@ -96,6 +98,13 @@ export function goToBuild(focusComposer: () => void): void {
   if (isAway("build")) {
     const [items, workspaceId] = [takePrepared(), workspace()?.id];
     elsewhere("build", { kind: "build", items, fresh: items.length > 0, workspaceId });
+    return;
+  }
+  if (newBuild()) {
+    // What was prepared is looked over first, and starts from there.
+    const items = takePrepared();
+    if (items.length) void import("../handoff/start").then((s) => s.buildFrom(items));
+    else goToLayout("build");
     return;
   }
   if (session.layout !== "build") goToLayout("build");

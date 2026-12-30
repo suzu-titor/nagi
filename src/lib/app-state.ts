@@ -78,10 +78,7 @@ function change(work: () => Promise<void>): Promise<void> {
 
 /** A saved session as this window can show it: only its own modes, and only tabs that it has. */
 function suited(state: SessionState, own: readonly Tab[]): SessionState {
-  if (isAway(state.layout)) {
-    state.layout = modesHere()[0] ?? "browse";
-    state.youTime = null;
-  }
+  if (isAway(state.layout)) state.layout = modesHere()[0] ?? "browse";
   if (ownWindow() || isAway("browse")) {
     const has = (id: string | null) => own.some((t) => t.id === id);
     if (!has(state.splitTabId)) state.splitTabId = null;
@@ -92,35 +89,53 @@ function suited(state: SessionState, own: readonly Tab[]): SessionState {
 const latestOf = (all: readonly Tab[]) =>
   [...all].sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]?.id ?? null;
 
+/** Where in a project to arrive, over what it was left with. */
+export interface Arrival {
+  layout?: Layout;
+  tabId?: string;
+}
+
+const load = (workspaceId: string) =>
+  Promise.all([
+    call("session_load", { workspaceId }),
+    call("tab_list", { workspaceId }),
+    call("tab_group_list", { workspaceId }),
+  ]);
+
 /**
  * Opens a project. `follows` is for a window that goes along with another one, and `state` is
  * what a new window starts from instead of what was saved.
  */
 export function openWorkspace(
   target: Pick<Workspace, "id">,
-  { follows, state }: { follows?: boolean; state?: SessionState | null } = {},
+  { follows, state, at }: { follows?: boolean; state?: SessionState | null; at?: Arrival } = {},
 ): Promise<void> {
   return change(async () => {
-    if (workspace()) {
-      await flushSession();
-      await call("browser_hide_all");
-    }
+    const here = workspace();
+    // Another project is read while this one is put away. The same one has to be saved first.
+    const early = here && here.id !== target.id ? load(target.id) : null;
+    early?.catch(() => {});
+    if (here) await flushSession();
+    // This also hides the pages of the project that was open here.
     const touched = await call("workspace_touch", {
       id: target.id,
       ...(follows ? { follows } : {}),
     });
-    const [saved, savedTabs, savedGroups] = await Promise.all([
-      call("session_load", { workspaceId: target.id }),
-      call("tab_list", { workspaceId: target.id }),
-      call("tab_group_list", { workspaceId: target.id }),
-    ]);
+    const [saved, savedTabs, savedGroups] = await (early ?? load(target.id));
+    const next = normalizeSession(state ?? saved);
+    if (at?.layout) next.layout = at.layout;
+    if (at?.tabId && savedTabs.some((t) => t.id === at.tabId)) {
+      if (next.splitTabId === at.tabId) next.splitTabId = null;
+      next.activeTabId = at.tabId;
+    }
     batch(() => {
       setTabGroups(reconcile(savedGroups ?? []));
       setTabs(reconcile(savedTabs));
       setRuntime(reconcile({}));
-      setSession(reconcile(suited(normalizeSession(state ?? saved), savedTabs)));
+      setSession(reconcile(suited(next, savedTabs)));
       setWorkspace(touched);
     });
+    if (at) saveSession();
     if (ownWindow()) await syncTabs();
   });
 }

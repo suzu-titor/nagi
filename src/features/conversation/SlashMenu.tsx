@@ -1,8 +1,14 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { Portal } from "solid-js/web";
+import { session } from "../../lib/app-state";
 import { AppError, call } from "../../lib/ipc";
-import { Icon, showToast } from "../../ui";
-import { PERMISSIONS } from "./permission";
+import { showToast } from "../../ui";
+import { calledIn, defaultOf } from "../providers/names";
+import { write } from "../tasks/state";
+import { OfferedRows, useOffered } from "./Offered";
+import { asks, PERMISSIONS } from "./permission";
+import { branches, choosePlace, PLACES, placeNow, placeSettled } from "./place";
+import { lookForSkills, ownCommands } from "./skills";
 import { offerFor, type SlashCommand, type Typed, typedCommand, without } from "./slash";
 import {
   activeRun,
@@ -45,7 +51,7 @@ const mark = (how: "settle" | "archive", said: string) => () => {
 };
 
 /** Only what can be done right now, so nothing here ever answers "not possible". */
-function commandsNow(): SlashCommand[] {
+function commandsNow(typed: string): SlashCommand[] {
   const using = chosenProvider();
   const building = draft().mode === "build";
   const efforts = effortsOf(using, chosenModel());
@@ -80,8 +86,8 @@ function commandsNow(): SlashCommand[] {
           .filter((p) => canUse(p, draft().mode))
           .flatMap((p) =>
             [null, ...p.models.map((m) => m.id)].map((model) => ({
-              word: `${p.name} ${model ?? "default"}`,
-              label: model ? fullName(p, model) : `${p.name}, its own default`,
+              word: `${calledIn(p, draft().mode)} ${model ?? "default"}`,
+              label: model ? fullName(p, model, draft().mode) : defaultOf(p, draft().mode),
               checked: using?.id === p.id && chosenModel() === model,
               run: () => choose({ provider: p.id, model }),
             })),
@@ -123,7 +129,7 @@ function commandsNow(): SlashCommand[] {
         ],
       },
     building &&
-      using?.id !== "codex" && {
+      asks(using) && {
         name: "permissions",
         note: "Choose what it may do without asking",
         choices: () =>
@@ -132,6 +138,23 @@ function commandsNow(): SlashCommand[] {
             label,
             checked: permission() === value,
             run: () => void setPermission(value),
+          })),
+      },
+    building && {
+      name: "schedule",
+      note: "Have this done at a time you choose",
+      run: () => write({ text: draft().text.trim() }),
+    },
+    building &&
+      session.layout === "build" &&
+      !placeSettled() && {
+        name: "place",
+        note: "Choose where the build works",
+        choices: () =>
+          PLACES.filter((p) => p.value !== "worktree" || branches().length > 0).map((p) => ({
+            ...{ word: p.value, label: p.label, note: p.says },
+            checked: placeNow().kind === p.value,
+            run: () => choosePlace(p.value),
           })),
       },
     {
@@ -157,7 +180,9 @@ function commandsNow(): SlashCommand[] {
       run: () => void call("agent_cancel", { runId: answering.id }).catch(tell),
     },
   ];
-  return list.filter((c): c is SlashCommand => !!c);
+  const own = list.filter((c): c is SlashCommand => !!c);
+  // Nagi's own come first, also where the agent has one of the same name.
+  return [...own, ...ownCommands(typed).filter((c) => !own.some((o) => o.name === c.name))];
 }
 
 /** Where a character of a text box is on screen, measured on a copy of the box. */
@@ -185,12 +210,11 @@ function placeOf(box: HTMLTextAreaElement, at: number): { left: number; top: num
 const WIDTH = 300;
 
 /**
- * What "/" offers, over the place it was typed. The message box keeps the keyboard:
- * the arrows choose, Enter and Tab take, Escape closes.
+ * What "/" offers. In Build it is a drawer on the box, elsewhere it stands over the place it
+ * was typed.
  */
-export function SlashMenu(props: { box: () => HTMLTextAreaElement }) {
+export function SlashMenu(props: { box: () => HTMLTextAreaElement; drawer?: boolean }) {
   const [typed, setTyped] = createSignal<Typed | null>(null);
-  const [at, setAt] = createSignal(0);
   /** Closed with Escape. Opens again with the next "/". */
   const [closed, setClosed] = createSignal<number | null>(null);
 
@@ -211,7 +235,7 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement }) {
   };
   const offer = createMemo(() => {
     const now = typed();
-    return now && closed() !== now.start ? offerFor(now, commandsNow(), enter) : null;
+    return now && closed() !== now.start ? offerFor(now, commandsNow(now.name), enter) : null;
   });
   const take = (index: number) => {
     const now = offer();
@@ -219,7 +243,8 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement }) {
     if (!now || !item) return;
     // The commands themselves only move on to their choices.
     const moves =
-      !now.command && commandsNow().some((c) => `/${c.name}` === item.label && c.choices);
+      !now.command &&
+      commandsNow(now.typed.name).some((c) => `/${c.name}` === item.label && c.choices);
     if (!moves) {
       const { value, selectionStart } = props.box();
       const left = without(value, now.typed, selectionStart);
@@ -236,13 +261,14 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement }) {
     }
   };
 
+  lookForSkills(() => typed() !== null);
   const look = () => {
     const box = props.box();
     const next =
       box.selectionStart === box.selectionEnd ? typedCommand(box.value, box.selectionStart) : null;
     const before = typed();
     if (!next || next.start !== closed()) setClosed(null);
-    if (next?.name !== before?.name || next?.rest !== before?.rest) setAt(0);
+    if (next?.name !== before?.name || next?.rest !== before?.rest) list.first();
     setTyped(next);
   };
   /** "/build " at the start of a message is enough. The menu is for who does not know it yet. */
@@ -250,54 +276,23 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement }) {
     look();
     const now = typed();
     if (now?.start !== 0 || now.rest !== "") return;
-    const command = commandsNow().find((c) => c.name === now.name);
+    const command = commandsNow(now.name).find((c) => c.name === now.name);
     if (!command?.run) return;
     const { value, selectionStart } = props.box();
     write(value.slice(selectionStart), 0);
     command.run();
   };
-  const onKey = (e: KeyboardEvent) => {
-    const now = offer();
-    if (!now || e.isComposing || e.altKey || e.ctrlKey || e.shiftKey) return;
-    const last = now.items.length - 1;
-    if (e.key === "ArrowDown") setAt(at() === last ? 0 : at() + 1);
-    else if (e.key === "ArrowUp") setAt(at() === 0 ? last : at() - 1);
-    else if (e.key === "Enter" || e.key === "Tab") take(at());
-    else if (e.key === "Escape") setClosed(now.typed.start);
-    else return;
-    // The box itself would send the message, and the surface around it would close.
-    e.preventDefault();
-    e.stopPropagation();
-  };
-  const onLeave = () => setTyped(null);
-
-  onMount(() => {
-    const box = props.box();
-    const hears = { input: onInput, keydown: onKey, click: look, blur: onLeave } as const;
-    for (const [name, hear] of Object.entries(hears)) {
-      box.addEventListener(name, hear as EventListener);
-    }
-    box.setAttribute("aria-autocomplete", "list");
-    onCleanup(() => {
-      for (const [name, hear] of Object.entries(hears)) {
-        box.removeEventListener(name, hear as EventListener);
-      }
-    });
-  });
-  createEffect(() => {
-    const box = props.box();
-    if (offer()) {
-      box.setAttribute("aria-controls", "cv-slash");
-      box.setAttribute("aria-activedescendant", `cv-slash-${at()}`);
-    } else {
-      box.removeAttribute("aria-controls");
-      box.removeAttribute("aria-activedescendant");
-    }
+  const list = useOffered({
+    ...{ id: "cv-slash", box: () => props.box(), take },
+    rows: () => offer()?.items ?? null,
+    close: () => setClosed(offer()?.typed.start ?? null),
+    look: (wrote) => (wrote ? onInput() : look()),
+    leave: () => setTyped(null),
   });
 
-  const spot = createMemo(() => {
+  const spot = createMemo((): JSX.CSSProperties => {
     const start = offer()?.typed.start;
-    if (start === undefined) return {};
+    if (start === undefined || props.drawer) return {};
     const box = props.box();
     const edge = box.getBoundingClientRect();
     const caret = placeOf(box, start);
@@ -310,47 +305,28 @@ export function SlashMenu(props: { box: () => HTMLTextAreaElement }) {
       "max-height": `${Math.max(120, caret.top - 20)}px`,
     };
   });
-
-  return (
+  const rows = () => (
     <Show when={offer()}>
       {(now) => (
-        <Portal>
-          <div class="cv-slash" id="cv-slash" role="listbox" aria-label="Commands" style={spot()}>
-            <Show when={now().command}>
-              {(command) => <p class="cv-slash-head">{command().note}</p>}
-            </Show>
-            <For each={now().items.map((i) => i.key)}>
-              {(key, i) => {
-                const item = () => now().items.find((x) => x.key === key);
-                return (
-                  // biome-ignore lint/a11y/useFocusableInteractive: the message box keeps the keyboard
-                  // biome-ignore lint/a11y/useKeyWithClickEvents: and hears the keys for the menu
-                  <div
-                    id={`cv-slash-${i()}`}
-                    ref={(el) =>
-                      createEffect(() => i() === at() && el.scrollIntoView?.({ block: "nearest" }))
-                    }
-                    role="option"
-                    class="cv-slash-row"
-                    aria-selected={i() === at()}
-                    // Pressing must not take the keyboard from the message box.
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => take(i())}
-                  >
-                    <span>{item()?.label}</span>
-                    <Show when={item()?.note}>
-                      <small>{item()?.note}</small>
-                    </Show>
-                    <Show when={item()?.checked}>
-                      <Icon name="check" size={14} />
-                    </Show>
-                  </div>
-                );
-              }}
-            </For>
-          </div>
-        </Portal>
+        <div
+          class={props.drawer ? "bc-menu" : "cv-slash"}
+          id="cv-slash"
+          role="listbox"
+          aria-label="Commands"
+          style={spot()}
+        >
+          <Show when={now().command}>
+            {(command) => <p class="cv-slash-head">{command().note}</p>}
+          </Show>
+          <OfferedRows id="cv-slash" rows={now().items} now={list.now()} onTake={take} />
+        </div>
       )}
+    </Show>
+  );
+
+  return (
+    <Show when={props.drawer} fallback={<Portal>{rows()}</Portal>}>
+      {rows()}
     </Show>
   );
 }

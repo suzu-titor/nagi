@@ -92,7 +92,39 @@ pub(super) unsafe fn prepare(
         })),
         &mut token,
     )?;
+    core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(media::MEDIA_JS), None)?;
     for_new_documents(core, id, instance, volume)
+}
+
+/// Runs a script in the page, which is document 0, and in the frames inside it, or in only one
+/// of them. Each answers with its number.
+pub(super) unsafe fn run(
+    core: &ICoreWebView2,
+    (id, instance): (&str, u64),
+    js: &str,
+    only: Option<usize>,
+    said: &mpsc::Sender<(usize, String)>,
+) -> windows_core::Result<()> {
+    let js = HSTRING::from(js);
+    let answer = |at: usize| {
+        let said = said.clone();
+        ExecuteScriptCompletedHandler::create(Box::new(move |_, result: String| {
+            let _ = said.send((at, result));
+            Ok(())
+        }))
+    };
+    if only.is_none_or(|at| at == 0) {
+        core.ExecuteScript(&js, &answer(0))?;
+    }
+    let frames = with(id, instance, |s| s.frames.clone()).unwrap_or_default();
+    for (at, frame) in (1..).zip(frames) {
+        if only.is_none_or(|only| at == only) {
+            if let Ok(frame) = frame.cast::<ICoreWebView2Frame2>() {
+                let _ = frame.ExecuteScript(&js, &answer(at));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Keeps the volume for every document the tab opens from now on.

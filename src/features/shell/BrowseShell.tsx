@@ -1,10 +1,11 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
-import { runtime, saveSession, session, setSession, tabs } from "../../lib/app-state";
+import { runtime, saveSession, session, setSession, settings, tabs } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Side, sidebarSide } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
 import { isAway, isMain, tabsOnly } from "../../lib/windows";
 import {
+  Button,
   IconButton,
   type MenuItem,
   modalOpen,
@@ -27,11 +28,12 @@ import { threadId } from "../conversation";
 import { incognitoItems } from "../incognito/open";
 import { NewTab } from "../newtab";
 import { managerName, openManager } from "../passwords/manager";
+import { Player } from "../player/Player";
 import { openSettings } from "../settings/state";
 import { userMenu } from "../users/state";
-import { modeItems } from "../windows/ModeSwitch";
+import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
-import { attempt, patchPanels } from "./data";
+import { attempt, patchPanels, saveSection } from "./data";
 import { EdgeRail } from "./EdgeRail";
 import { LAYOUTS } from "./layouts";
 import { noteItem } from "./NoteButton";
@@ -52,7 +54,7 @@ import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
-import { TabStrip } from "./TabList";
+import { TabStrip } from "./TabStrip";
 import { TalkHead } from "./TalkHead";
 import { Toolbar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
@@ -77,7 +79,6 @@ import {
 } from "./view";
 import { pageFullscreen } from "./window-frame";
 import { isBrowsing } from "./workspaces";
-import { inYouTime, toggleYouTime } from "./you-time";
 
 const DEFAULTS = defaultSession().panels;
 const PANELS: PanelName[] = ["agent", "notebook"];
@@ -309,12 +310,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     ];
   };
 
-  /** The three modes, and what the one on screen can do about its window. */
+  /** Browse, Research and Build, and what the one on screen can do about its window. */
   const layoutItems = (): MenuItem[] =>
     tabsOnly()
       ? []
       : [
-          { heading: "Layout" },
+          { heading: "Spaces" },
           ...LAYOUTS.map((l) => ({
             label: l.label,
             icon: l.icon,
@@ -322,7 +323,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             hint: isAway(l.value) && isMain() ? "In its own window" : undefined,
             onSelect: () => void goToLayout(l.value),
           })),
-          ...(inYouTime() ? [] : modeItems(layout())),
+          ...modeItems(layout()),
         ];
   const openUrl = (url: string) =>
     void attempt("Couldn't open that page", () => showPage(url, null, props.shell.actions));
@@ -352,13 +353,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       ...layoutItems(),
       ...(isMain()
         ? [
-            {
-              label: "You Time",
-              icon: "calm" as const,
-              checked: inYouTime(),
-              onSelect: () => void toggleYouTime(props.shell.actions),
-            },
-            "separator" as const,
             {
               label: isBrowsing(props.shell.project()) ? "Go to the start screen" : "Close project",
               icon: "home" as const,
@@ -408,6 +402,18 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       const t = shownTab();
       return t && (runtime[t.id]?.url ?? t.url) !== NEW_TAB ? t.id : undefined;
     };
+    const showAskHint = () => {
+      if (p.side !== "main" || tabsOnly() || !showDocument() || studying() || visible("agent")) {
+        return false;
+      }
+      if (!settings() || settings()?.general.askHintSeen) return false;
+      const t = shownTab();
+      if (!t) return false;
+      const live = runtime[t.id];
+      const url = live?.url ?? t.url;
+      return /^https?:\/\//i.test(url) && !live?.loading && !live?.error && !live?.warning;
+    };
+    const dismissAskHint = () => void saveSection("general", { askHintSeen: true });
     return (
       <section
         class="sh-half sheet"
@@ -442,6 +448,19 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               />
             </Show>
           </header>
+        </Show>
+        <Show when={showAskHint()}>
+          <div class="sh-ask-hint" role="note" aria-label="Ask Nagi tip">
+            <span>
+              Ask about this page anytime with <strong>Ask</strong> <kbd>{keysOf("ask")}</kbd>
+            </span>
+            <div class="sh-ask-hint-actions">
+              <Button kind="quiet" onClick={() => props.shell.askNagi()}>
+                Try Ask
+              </Button>
+              <IconButton icon="close" size={14} label="Dismiss hint" onClick={dismissAskHint} />
+            </div>
+          </div>
         </Show>
         <div class="sh-half-body">
           {/* Native surfaces leave the page when hidden. */}
@@ -545,6 +564,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         <TabStrip
           onSelect={props.shell.selectTab}
           onNewTab={() => void props.shell.newTab()}
+          onTrust={props.shell.askTrust}
           actions={props.shell.actions}
         />
       </Show>
@@ -570,7 +590,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                 props.shell.openSite(site);
               }}
               onTrust={props.shell.askTrust}
-              onOpenProject={() => void props.shell.openFolder()}
               research={layout() === "research" ? props.panes.researchList : undefined}
             />
           </EdgeRail>
@@ -584,7 +603,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             onNewTab={() => void props.shell.newTab()}
             onOpenSite={props.shell.openSite}
             onTrust={props.shell.askTrust}
-            onOpenProject={() => void props.shell.openFolder()}
             research={layout() === "research" ? props.panes.researchList : undefined}
           />
         </Show>
@@ -618,7 +636,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                 aria-label="Research"
               >
                 <div class="sh-half-body">
-                  <props.panes.research onBuild={props.shell.continueInBuild} />
+                  <props.panes.research />
                 </div>
               </section>
             </div>
@@ -667,7 +685,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
                           : () => closePanel("notebook")
                       }
                       onOpenUrl={openUrl}
-                      onBuild={props.shell.continueInBuild}
                     />
                   </Keep>
                 </Show>
@@ -689,6 +706,14 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
           )}
         </For>
       </div>
+
+      {/* A compact sidebar brings them along when it comes out, and leaves the page all the room. */}
+      <Show when={props.shown && !narrow() && !tabsOnly() && !compact() && !showRail()}>
+        <div class="sh-foot" data-region="switcher">
+          <ModeSwitch />
+          <Player actions={props.shell.actions} onSelectTab={props.shell.selectTab} />
+        </div>
+      </Show>
 
       <Show when={props.shown && narrow()}>
         <nav class="sh-switcher" aria-label="Panes" data-region="switcher">

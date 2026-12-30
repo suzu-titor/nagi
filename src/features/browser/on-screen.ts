@@ -4,6 +4,8 @@ import { runtime } from "../../lib/app-state";
 /** The tabs whose pages can be seen now, wherever in the window they are. */
 const [onScreen, setOnScreen] = createSignal<readonly string[]>([]);
 
+export const isOnScreen = (id: string) => onScreen().includes(id);
+
 export function comesOnScreen(id: string): () => void {
   setOnScreen((all) => [...all, id]);
   return () =>

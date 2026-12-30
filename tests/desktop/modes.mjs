@@ -18,11 +18,12 @@ part("modes", async ({ run, docs, ui, step }) => {
   const named = async (title) => (await list()).find((t) => t.title === title);
   const mark = (title, from) => ui.railRow(title).getByTitle(`From ${from}`);
   const heading = (title) => page().getByRole("heading", { name: title, exact: true });
-  const mode = () =>
-    page()
-      .getByRole("radiogroup", { name: "What this message does" })
-      .getByRole("radio", { checked: true })
-      .textContent();
+  /** Build's box says it when it only asks. */
+  const onlyAsks = () =>
+    ui
+      .composer()
+      .getByRole("button", { name: /^Only asks/ })
+      .waitFor();
   /** Shows the mode, and whether the conversation in it is the expected one. */
   const goes = async (name) => {
     await ui.layout(name).click();
@@ -53,14 +54,14 @@ part("modes", async ({ run, docs, ui, step }) => {
   await step("it is under All with the sign of Browse", async () => {
     await ui.railShow("All");
     await mark(ASKED, "Browse").waitFor();
-    assert.match(await ui.railSays(ASKED), /^From Browse, /);
+    assert.match(await ui.railSays(ASKED), /, From Browse, /);
     await run.shot("All with the sign of Browse");
   });
 
   await step("opened in Build it cannot build by itself", async () => {
     await ui.railRow(ASKED).click();
     await heading(ASKED).waitFor();
-    assert.equal((await mode()).trim(), "Ask");
+    await onlyAsks();
     const before = run.agent("run").length;
     await ui.box("Ask").fill("And at low water?");
     await ui.send().click();
@@ -72,9 +73,9 @@ part("modes", async ({ run, docs, ui, step }) => {
     await until(async () => (await named(ASKED)).state === "done", "the answer");
     // Choosing Build is for one message. After it the next one is a question again.
     await ui.say("Add a line to the harbour page.", "Build");
-    await button("Allow once").click({ timeout: 30_000 });
+    await ui.yes().click({ timeout: 30_000 });
     await until(async () => (await named(ASKED)).reviewOpen, "the proposed changes");
-    assert.equal((await mode()).trim(), "Ask");
+    await onlyAsks();
     await button("Discard changes").click();
     await until(() => run.workingCopies().length === 0, "the copy to go");
   });
@@ -115,7 +116,9 @@ part("modes", async ({ run, docs, ui, step }) => {
     await run.start();
     await ui.openProject(project.name);
     await heading(BUILT).waitFor();
-    await button("Show: Research").waitFor();
+    await page()
+      .getByRole("button", { name: /Show: Research$/ })
+      .waitFor();
     await ui.railRow(RESEARCHED).waitFor();
     await goes("Browse");
     await heading(ASKED).waitFor();
@@ -126,7 +129,7 @@ part("modes", async ({ run, docs, ui, step }) => {
     await until(async () => (await ui.box().inputValue()) === "Not sent yet", "the draft");
     assert.equal(run.agent("run").length, started, "nothing runs by itself");
     await goes("Build");
-    await ui.railShow("This mode");
+    await ui.railShow("This place");
   });
 
   await step("the name in the Ask panel leads to the others", async () => {
@@ -198,28 +201,18 @@ part("modes", async ({ run, docs, ui, step }) => {
   await step("a research becomes a Build task that is not sent", async () => {
     const started = run.agent("run").length;
     const before = (await list()).length;
-    const earlier = (await ui.thread(project.id, "build"))?.thread.id;
     await ui.talkDo("Make a Build task");
-    await ui.box("Build").waitFor();
-    await ui
-      .context()
-      .getByText(/^Brief: /)
-      .waitFor();
+    const sheet = page().getByRole("dialog", { name: "Start a build" });
+    await sheet.getByRole("button", { name: /^Brief: / }).click();
+    const brief = await sheet.getByRole("textbox", { name: /^The words of Brief: / }).inputValue();
+    assert.ok(brief.includes(ASKED));
+    const sent = await sheet.locator(".ho-exact pre").textContent();
+    assert.ok(sent.includes(docs.guide), "its source is not named");
     assert.equal(run.agent("run").length, started);
-    await until(async () => (await list()).length === before + 1, "a conversation of its own");
-    const made = await until(async () => {
-      const open = await ui.thread(project.id, "build");
-      return open && open.thread.id !== earlier && open;
-    }, "Build's new conversation to be saved");
-    assert.equal(made.thread.origin, "build");
-    assert.equal(made.runs.length, 0);
-    const brief = await until(
-      async () => (await ui.thread(project.id, "build")).draft.attachments[0],
-      "the brief to be saved",
-    );
-    assert.ok(brief.content.includes(ASKED));
-    assert.ok(brief.sources.some((s) => s.url === docs.guide));
+    assert.equal((await list()).length, before);
     await run.shot("a task from a research");
+    await button("Cancel", sheet).click();
+    await goes("Build");
     // Build's earlier conversation is as it was.
     await ui.railRow(BUILT).waitFor();
     assert.equal((await named(BUILT)).state, "done");

@@ -2,7 +2,8 @@
  * Which pages are up, and what is seen while they change places. A page that comes is shown
  * under the interface first, where it draws, and whatever was there stays until it has.
  */
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal } from "solid-js";
+import { runtime } from "../../lib/app-state";
 
 /** The pages that lie over the interface now. */
 const [up, setUp] = createSignal<ReadonlySet<string>>(new Set());
@@ -15,11 +16,36 @@ export function markUp(id: string, on: boolean): void {
   setUp(next);
 }
 
+/** A page that has drawn itself is there within moments. More is not worth an unseen window. */
+const SOON = 800;
+/** Resolves once a page is seen, or at once if there is none yet that could be. */
+export function pageThere(id: string | null): Promise<void> {
+  if (!id || !runtime[id]?.drawn) return Promise.resolve();
+  return new Promise((done) =>
+    createRoot((stop) => {
+      const finish = () => {
+        clearTimeout(late);
+        stop();
+        // It was raised just now, and is on the screen with the next pictures.
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));
+      };
+      const late = setTimeout(finish, SOON);
+      createEffect(() => isUp(id) && finish());
+    }),
+  );
+}
+
 /** How many panes want each page on screen. In a split, two halves can trade theirs. */
 const wanted = new Map<string, number>();
+const returns = new Map<string, () => void>();
+/** Resolves when a page that is let go of is wanted after all, so that nothing holds it up. */
+export const wantedAgain = (id: string) =>
+  isWanted(id) ? Promise.resolve() : new Promise<void>((done) => returns.set(id, done));
 export const isWanted = (id: string) => wanted.has(id);
 export function want(id: string): () => void {
   wanted.set(id, (wanted.get(id) ?? 0) + 1);
+  returns.get(id)?.();
+  returns.delete(id);
   return () => {
     const left = (wanted.get(id) ?? 1) - 1;
     if (left) wanted.set(id, left);

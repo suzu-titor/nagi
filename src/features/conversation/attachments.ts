@@ -1,4 +1,4 @@
-import type { ContextAttachment, Note, PageSource } from "../../lib/contracts";
+import type { ContextAttachment, Note, Notebook, PageSource } from "../../lib/contracts";
 import {
   charCount,
   MAX_ATTACHMENT_CHARS,
@@ -11,6 +11,20 @@ import {
 import { contextKey } from "./turn";
 
 export const ATTACHMENT_MIME = "application/x-nagi-context-attachment";
+export const NOTEBOOK_DRAG_MIME = "application/x-nagi-notebook";
+export const SOURCE_DRAG_MIME = "application/x-nagi-research-source";
+
+export interface DroppedNotebookRef {
+  workspaceId: string;
+  notebookId: string;
+  title: string;
+}
+
+export interface DroppedSourceRef {
+  workspaceId: string;
+  sourceId: string;
+  title: string;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -58,6 +72,52 @@ export function noteToAttachment(note: Note): ContextAttachment {
   };
 }
 
+/** Bundles a notebook's pages into one bounded attachment so the person can inspect it before sending. */
+export function notebookToAttachment(
+  book: Pick<Notebook, "id" | "title">,
+  pages: readonly Note[],
+): { attachment: ContextAttachment; omitted: number } {
+  const title = book.title.trim() || "Untitled";
+  const parts: string[] = [];
+  const sources: PageSource[] = [];
+  const seen = new Set<string>();
+  let used = 0;
+  let omitted = 0;
+  const ceiling = MAX_ATTACHMENT_CHARS - 240;
+
+  for (const page of pages) {
+    const heading = `## ${page.title.trim() || "Untitled"}`;
+    const body = page.body.trim();
+    const section = body ? `${heading}\n\n${body}` : heading;
+    if (used + section.length + 2 > ceiling) {
+      omitted += 1;
+      continue;
+    }
+    parts.push(section);
+    used += section.length + 2;
+    for (const s of page.sources) {
+      if (seen.has(s.id) || sources.length >= 200) continue;
+      seen.add(s.id);
+      sources.push(s);
+    }
+  }
+  if (omitted > 0) {
+    parts.push(
+      `(${omitted} ${omitted === 1 ? "page was" : "pages were"} left out to stay within the attachment limit.)`,
+    );
+  }
+  return {
+    attachment: {
+      kind: "note",
+      id: `notebook:${book.id}`,
+      title: `Notebook: ${title}`,
+      content: parts.join("\n\n") || "(This notebook has no pages yet.)",
+      sources,
+    },
+    omitted,
+  };
+}
+
 export function writeAttachmentDrag(event: DragEvent, attachment: ContextAttachment): void {
   const transfer = event.dataTransfer;
   if (!transfer) return;
@@ -66,10 +126,36 @@ export function writeAttachmentDrag(event: DragEvent, attachment: ContextAttachm
   transfer.effectAllowed = "copy";
 }
 
+export function writeNotebookDrag(
+  event: DragEvent,
+  book: Pick<Notebook, "id" | "workspaceId" | "title">,
+): void {
+  const transfer = event.dataTransfer;
+  if (!transfer) return;
+  const title = book.title.trim() || "Untitled";
+  const payload: DroppedNotebookRef = { workspaceId: book.workspaceId, notebookId: book.id, title };
+  transfer.setData(NOTEBOOK_DRAG_MIME, JSON.stringify(payload));
+  transfer.setData("text/plain", title);
+  transfer.effectAllowed = "copyMove";
+}
+
+export function writeSourceDrag(event: DragEvent, ref: DroppedSourceRef): void {
+  const transfer = event.dataTransfer;
+  if (!transfer) return;
+  transfer.setData(SOURCE_DRAG_MIME, JSON.stringify(ref));
+  transfer.setData("text/plain", ref.title);
+  transfer.effectAllowed = "copyMove";
+}
+
 export function hasAttachmentDrag(event: DragEvent): boolean {
   const types = event.dataTransfer?.types;
   if (!types) return false;
-  return Array.from(types).includes(ATTACHMENT_MIME);
+  const list = Array.from(types);
+  return (
+    list.includes(ATTACHMENT_MIME) ||
+    list.includes(NOTEBOOK_DRAG_MIME) ||
+    list.includes(SOURCE_DRAG_MIME)
+  );
 }
 
 /** Reads a dropped attachment. Anything malformed, oversized or foreign is ignored. */
@@ -83,6 +169,43 @@ export function readDroppedAttachment(event: DragEvent): ContextAttachment | nul
   } catch {
     return null;
   }
+}
+
+function readRef(event: DragEvent, mime: string, idKey: "notebookId" | "sourceId") {
+  const raw = event.dataTransfer?.getData(mime);
+  if (!raw || raw.length > 4_096) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRecord(parsed)) return null;
+    if (!isBoundedString(parsed.workspaceId, 80) || !parsed.workspaceId) return null;
+    if (!isBoundedString(parsed[idKey], 80) || !parsed[idKey]) return null;
+    if (!isBoundedString(parsed.title, MAX_TITLE_CHARS)) return null;
+    return parsed as Record<string, string>;
+  } catch {
+    return null;
+  }
+}
+
+export function readDroppedNotebook(event: DragEvent): DroppedNotebookRef | null {
+  const ref = readRef(event, NOTEBOOK_DRAG_MIME, "notebookId");
+  return ref
+    ? {
+        workspaceId: ref.workspaceId as string,
+        notebookId: ref.notebookId as string,
+        title: ref.title as string,
+      }
+    : null;
+}
+
+export function readDroppedSource(event: DragEvent): DroppedSourceRef | null {
+  const ref = readRef(event, SOURCE_DRAG_MIME, "sourceId");
+  return ref
+    ? {
+        workspaceId: ref.workspaceId as string,
+        sourceId: ref.sourceId as string,
+        title: ref.title as string,
+      }
+    : null;
 }
 
 /** Adds an attachment once. Says why when there is no room for it. */

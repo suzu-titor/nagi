@@ -35,13 +35,13 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     await goes(main(), "Build");
     await ui.box("Build").fill(TASK);
     await ui.send().click();
-    await ui.button("Allow once").waitFor({ timeout: 30_000 });
+    await ui.yes().waitFor({ timeout: 30_000 });
     await pull(main(), mode(main(), "Build"), free, { hold: 500 });
     await windows("Build");
     const page = await other();
     const there = inside(page);
     assert.equal(await mode(main(), "Browse").getAttribute("aria-checked"), "true");
-    await there.button("Allow once").click({ timeout: 30_000 });
+    await there.yes().click({ timeout: 30_000 });
     await there.proposal().waitFor({ timeout: 30_000 });
     await app().screenshot(`${run.output}/build-done.png`, named("Build"));
     await there.button("Discard changes").click();
@@ -73,7 +73,7 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     await ui.send().click();
     const card = main().getByRole("region", { name: /^Build: / });
     await ui.button("Open in Build", card).click();
-    await page.getByRole("button", { name: "Allow once", exact: true }).click({ timeout: 30_000 });
+    await inside(page).yes().click({ timeout: 30_000 });
     await inside(page).proposal().waitFor({ timeout: 30_000 });
     assert.equal(await mode(main(), "Browse").getAttribute("aria-checked"), "true");
     await inside(page).button("Discard changes").click();
@@ -82,23 +82,15 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
 
   await step("another project in one is another project in both", async () => {
     const page = await other();
-    const change = async (from, to) => {
-      await main()
-        .getByRole("button", { name: new RegExp(`^${from}`) })
-        .first()
-        .click();
-      await main()
-        .getByRole("menuitem", { name: new RegExp(`^${to}`) })
-        .or(main().getByRole("menuitemradio", { name: new RegExp(`^${to}`) }))
-        .first()
-        .click();
+    const change = async (to) => {
+      await main().locator(`[data-place-name="${to}"]`).click();
       const there = async () =>
         (await page.locator(".bw-head").textContent()).includes(to) &&
         (await titles(main())).length === (to === project.name ? 1 : 0);
       await until(there, `${to} in both windows`);
     };
-    await change(project.name, "Pier gauge");
-    await change("Pier gauge", project.name);
+    await change("Pier gauge");
+    await change(project.name);
   });
 
   await step(
@@ -133,7 +125,9 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
   );
 
   await step("a terminal goes on in Build's window, and comes back with it", async () => {
-    const shell = (page) => page.getByRole("region", { name: "Terminal" });
+    // Those of other conversations are there as well, out of sight.
+    const shell = (page) =>
+      page.getByRole("region", { name: "Terminal" }).locator("div.build-fill:not([hidden])");
     const written = (page) => shell(page).locator(".xterm-rows").textContent();
     const says = (page, text) =>
       until(async () => (await written(page)).includes(text), `"${text}" in the terminal`, 30_000);
@@ -161,7 +155,23 @@ part("windows-modes", async ({ run, docs, ui, step }) => {
     await type(main(), "'back from the ' + $place");
     await says(main(), "back from the pier");
     await run.shot("the terminal is back");
-    await main().getByRole("button", { name: "Terminal", exact: true }).click();
+
+    // Every conversation has its own, also one that is only being begun.
+    const drawer = main().getByRole("button", { name: "Terminal", exact: true });
+    await ui.rail().getByRole("button", { name: "New conversation", exact: true }).click();
+    await shell(main()).waitFor({ state: "hidden" });
+    await drawer.click();
+    await until(ready, "a prompt of its own", 30_000);
+    assert.ok(!(await written(main())).includes("pier"));
+    await type(main(), "'a new ' + 'berth'");
+    await says(main(), "a new berth");
+    await ui.box("Build").fill("Paint the berth.");
+    await until(async () => (await ui.thread(project.id, "build")) !== null, "a conversation");
+    await sleep(500);
+    await says(main(), "a new berth");
+    await ui.railRow("Crossing the harbour sill").first().click();
+    await says(main(), "back from the pier");
+    await drawer.click();
   });
 
   await step("the notebook is written in Research's window and read everywhere", async () => {

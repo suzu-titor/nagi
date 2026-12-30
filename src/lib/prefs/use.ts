@@ -11,6 +11,8 @@ export interface General {
   askWhereToSave: boolean;
   /** Asks GitHub once a day whether there is a new version. */
   updates: boolean;
+  /** True once the one-line Ask hint on a real page was seen or dismissed. */
+  askHintSeen: boolean;
 }
 export const GENERAL: General = {
   startup: "greeting",
@@ -18,6 +20,7 @@ export const GENERAL: General = {
   downloads: null,
   askWhereToSave: false,
   updates: true,
+  askHintSeen: false,
 };
 export function normalizeGeneral(saved: unknown): General {
   const general = fill(GENERAL, saved);

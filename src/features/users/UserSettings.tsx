@@ -15,7 +15,7 @@ export function UserSettings() {
     <>
       <Group
         title="On this computer"
-        note="Each user has their own projects, notebooks, conversations, history, passwords, website sign-ins, themes and settings. This keeps things apart, not secret: anyone who uses this Windows account can open any user. Assistants such as Claude Code keep one sign-in for everybody."
+        note="Each user keeps their own modes, projects, notebooks, conversations, history, website sign-ins and settings on this computer. Add or switch users here, from the user mark on the start screen, or from the More menu. Users stay separate, not secret: anyone using this Windows account can open any user, and assistants such as Claude Code keep one sign-in for everybody."
       >
         <For each={users()?.users}>
           {(u) => (

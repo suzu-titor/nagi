@@ -32,3 +32,6 @@ test-results/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Build, made by vendor/t3code/build.mjs
+/src-tauri/t3code/

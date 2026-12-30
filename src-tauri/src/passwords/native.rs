@@ -6,8 +6,8 @@ use crate::{
 };
 use std::{
     sync::{
-        atomic::{AtomicU32, Ordering},
-        mpsc,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc, Mutex, PoisonError,
     },
     time::Duration,
 };
@@ -48,8 +48,10 @@ pub fn apply(core: &ICoreWebView2, app: &AppHandle) {
     }
 }
 
-/// Takes out managers that are no longer chosen and puts in the one that is. It is put in again
-/// at each start, which is how a newer copy replaces an older one; what it has saved stays.
+/// Takes out managers that are no longer chosen and puts in the one that is. The browser keeps it
+/// from then on. Putting the same copy in again would start the manager anew and cut it off from
+/// the pages that are open, which it could then not fill in, so that is only done for a newer one.
+/// What a manager has saved stays.
 unsafe fn settle(
     app: &AppHandle,
     profile: &ICoreWebView2Profile7,
@@ -57,6 +59,7 @@ unsafe fn settle(
 ) -> windows_core::Result<()> {
     let chosen = super::folder(app);
     let keeper = app.state::<Passwords>().lock().keeper.manager();
+    let mut there = false;
     let mut count = 0;
     list.Count(&mut count)?;
     for i in 0..count {
@@ -69,12 +72,25 @@ unsafe fn settle(
             extension.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(
                 |_| Ok(()),
             )))?;
+        } else if ours {
+            let mut on = BOOL::default();
+            extension.IsEnabled(&mut on)?;
+            there = on.as_bool();
         }
     }
     if let Some((_, folder)) = chosen {
+        if there && super::is_in(&folder) {
+            return Ok(());
+        }
+        let copy = folder.clone();
         profile.AddBrowserExtension(
             &HSTRING::from(folder.as_path()),
-            &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|_, _| Ok(()))),
+            &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |status, _| {
+                if status.is_ok() {
+                    super::put_in(&copy);
+                }
+                Ok(())
+            })),
         )?;
     }
     Ok(())
@@ -120,12 +136,24 @@ fn ask_again(page: tauri::Webview, target: HSTRING) {
     });
 }
 
-/// The number of the manager's page that is open, which is part of its name. A page that was closed
-/// a moment ago may still have the last one.
+/// The number of the manager's page, which is part of its name. One that was closed a moment ago
+/// may still have the last one.
 static TURN: AtomicU32 = AtomicU32::new(0);
+/// In which window there is a page, and of which manager. Never taken on the main thread, which
+/// making a page waits for.
+static WHOSE: Mutex<Option<(String, &'static str)>> = Mutex::new(None);
+/// The sheet is on screen.
+static OPEN: AtomicBool = AtomicBool::new(false);
+/// The page has something to show.
+static READY: AtomicBool = AtomicBool::new(false);
 
 fn name(turn: u32) -> String {
     format!("passwords-{turn}")
+}
+
+/// The manager's page. It stays ready while the sheet is closed.
+fn now(app: &AppHandle) -> Option<tauri::Webview> {
+    app.get_webview(&name(TURN.load(Ordering::Relaxed)))
 }
 
 fn rectangle(place: Place) -> tauri::Rect {
@@ -135,16 +163,41 @@ fn rectangle(place: Place) -> tauri::Rect {
     }
 }
 
-/// The manager's own page inside a sheet of the interface, as a menu of the browser. It reaches
-/// nothing of Nagi's, and links in it to the web open in Nagi's tabs, never here. It is not seen
-/// before it has something to show.
-pub fn open(window: &Window, manager: &PasswordManager, place: Place) -> Result<String> {
+fn show_ready(page: &tauri::Webview) {
+    if OPEN.load(Ordering::Relaxed) && READY.load(Ordering::Relaxed) {
+        let _ = page.show();
+        crate::frame::fit_corners(page.app_handle(), page.label());
+        let _ = page.set_focus();
+    }
+}
+
+/// The page of this manager in this window, made if there is none or only another one. Hidden
+/// until the sheet asks for it.
+fn ensure(
+    window: &Window,
+    manager: &'static PasswordManager,
+    place: Place,
+) -> Result<tauri::Webview> {
+    let app = window.app_handle();
+    let mut whose = WHOSE.lock().unwrap_or_else(PoisonError::into_inner);
+    let wanted = Some((window.label().to_owned(), manager.id));
+    if *whose == wanted {
+        if let Some(page) = now(app) {
+            return Ok(page);
+        }
+    }
+    take_away(app);
+    *whose = None;
+    let page = make(window, manager, place)?;
+    *whose = wanted;
+    Ok(page)
+}
+
+fn make(window: &Window, manager: &PasswordManager, place: Place) -> Result<tauri::Webview> {
     let app = window.app_handle().clone();
-    close(&app);
-    // It has to be in the profile before its page can open.
-    crate::browser::with_pages_profile(&app, |_| Ok(()))?;
+    READY.store(false, Ordering::Relaxed);
     let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
-    let label = name(turn);
+    crate::browser::with_pages_profile(&app, |_| Ok(()))?;
     let own = format!("chrome-extension://{}/", manager.id);
     let address = format!("{own}{}", manager.popup);
     let start = manager
@@ -154,7 +207,7 @@ pub fn open(window: &Window, manager: &PasswordManager, place: Place) -> Result<
     let (from_link, from_window) = ((app.clone(), ui.clone()), (app.clone(), ui.clone()));
     let smart_screen = crate::browser::smart_screen_active(&app);
     let mut builder = WebviewBuilder::new(
-        &label,
+        name(turn),
         WebviewUrl::External("about:blank".parse().expect("a fixed address")),
     )
     .data_directory(app.state::<Store>().1.join("pages"))
@@ -179,6 +232,7 @@ pub fn open(window: &Window, manager: &PasswordManager, place: Place) -> Result<
     let page = window.add_child(builder, bounds.position, bounds.size)?;
     page.hide()?;
     let ready = page.clone();
+    let own_app = app.clone();
     page.with_webview(move |platform| unsafe {
         let controller = platform.controller();
         let Ok(core) = controller.CoreWebView2() else {
@@ -204,6 +258,11 @@ pub fn open(window: &Window, manager: &PasswordManager, place: Place) -> Result<
             // The browser may still be putting the manager in, and blocks its pages until then.
             if !arrived.as_bool() && tries > 0 {
                 tries -= 1;
+                // It is not merely on its way. The browser may have lost it.
+                if tries == TRIES / 2 {
+                    super::take_out(&own_app);
+                    apply(&core, &own_app);
+                }
                 ask_again(again.clone(), target.clone());
                 return Ok(());
             }
@@ -211,11 +270,9 @@ pub fn open(window: &Window, manager: &PasswordManager, place: Place) -> Result<
                 let nothing = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
                 core.ExecuteScript(&HSTRING::from(start), &nothing)?;
             }
-            // Not when it was closed while it loaded.
             if TURN.load(Ordering::Relaxed) == turn {
-                let _ = ready.show();
-                crate::frame::fit_corners(ready.app_handle(), ready.label());
-                let _ = ready.set_focus();
+                READY.store(true, Ordering::Relaxed);
+                show_ready(&ready);
             }
             Ok(())
         }));
@@ -235,25 +292,103 @@ pub fn open(window: &Window, manager: &PasswordManager, place: Place) -> Result<
         let _ = controller.add_AcceleratorKeyPressed(&keys, &mut 0);
         let _ = core.Navigate(&HSTRING::from(address));
     })?;
-    Ok(label)
+    Ok(page)
+}
+
+/// Makes the kept page the one of the choice. On a thread of its own, since this may be asked for
+/// on the main one.
+pub fn follow(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || prepare(&app));
+}
+
+/// Keeps the manager's page ready and hidden while a manager is chosen.
+pub fn prepare(app: &AppHandle) -> Result<()> {
+    let Some((manager, _)) = super::folder(app) else {
+        destroy(app);
+        return Ok(());
+    };
+    // The one of another window is ready too, and may be on screen there.
+    let kept = {
+        let whose = WHOSE.lock().unwrap_or_else(PoisonError::into_inner);
+        whose.as_ref().is_some_and(|(_, id)| *id == manager.id)
+    };
+    if kept && now(app).is_some() {
+        return Ok(());
+    }
+    let window = app
+        .get_window(crate::MAIN_WINDOW)
+        .ok_or_else(|| AppError::Unavailable("Nagi's window is gone.".into()))?;
+    let hidden = Place {
+        x: -100,
+        y: -100,
+        width: 1,
+        height: 1,
+    };
+    ensure(&window, manager, hidden)?;
+    Ok(())
+}
+
+/// Wakes the manager's background, for when the pointer rests on its button.
+pub fn wake(app: &AppHandle) {
+    let Some(page) = now(app) else {
+        let _ = prepare(app);
+        return;
+    };
+    let _ = page.with_webview(|platform| unsafe {
+        if let Ok(core) = platform.controller().CoreWebView2() {
+            let nothing = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+            let _ = core.ExecuteScript(&HSTRING::from("void 0"), &nothing);
+        }
+    });
+}
+
+/// The manager's own page inside a sheet of the interface, as a menu of the browser. It reaches
+/// nothing of Nagi's, and links in it to the web open in Nagi's tabs, never here. It is not seen
+/// before it has something to show.
+pub fn open(window: &Window, manager: &'static PasswordManager, place: Place) -> Result<String> {
+    OPEN.store(true, Ordering::Relaxed);
+    let page = ensure(window, manager, place)?;
+    page.set_bounds(rectangle(place))?;
+    show_ready(&page);
+    Ok(page.label().into())
 }
 
 /// Follows the sheet it is in.
 pub fn place(app: &AppHandle, at: Place) -> Result<()> {
-    let label = name(TURN.load(Ordering::Relaxed));
-    if let Some(page) = app.get_webview(&label) {
+    if let Some(page) = now(app) {
         page.set_bounds(rectangle(at))?;
-        crate::frame::fit_corners(app, &label);
+        if OPEN.load(Ordering::Relaxed) {
+            crate::frame::fit_corners(app, page.label());
+        }
     }
     Ok(())
 }
 
 pub fn close(app: &AppHandle) {
-    let label = name(TURN.fetch_add(1, Ordering::Relaxed));
-    crate::frame::drop_corners(app, &label);
-    if let Some(page) = app.get_webview(&label) {
+    OPEN.store(false, Ordering::Relaxed);
+    if let Some(page) = now(app) {
+        crate::frame::drop_corners(app, page.label());
         let _ = page.hide();
-        let _ = page.close();
+    }
+    crate::browser::front_again(app);
+}
+
+fn take_away(app: &AppHandle) {
+    READY.store(false, Ordering::Relaxed);
+    let Some(page) = now(app) else { return };
+    TURN.fetch_add(1, Ordering::Relaxed);
+    crate::frame::drop_corners(app, page.label());
+    let _ = page.hide();
+    let _ = page.close();
+}
+
+/// Takes the kept page away, when no manager is chosen.
+fn destroy(app: &AppHandle) {
+    let mut whose = WHOSE.lock().unwrap_or_else(PoisonError::into_inner);
+    if whose.take().is_some() {
+        OPEN.store(false, Ordering::Relaxed);
+        take_away(app);
     }
 }
 

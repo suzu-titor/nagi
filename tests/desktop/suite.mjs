@@ -158,6 +158,8 @@ export function steps(t, run, { inOrder = false } = {}) {
         await work();
         passed = true;
       } catch (error) {
+        // Said at once: a run that is ended for hanging later on never gets to its summary.
+        console.log(`${name}: ${error.message}`);
         await run.shot(`failed ${name}`);
         throw error;
       }
@@ -284,6 +286,7 @@ export function site() {
   });
   return new Promise((done) => {
     server.listen(0, "127.0.0.1", () => {
+      server.unref();
       const origin = `http://127.0.0.1:${server.address().port}`;
       done({
         guide: `${origin}/guide`,

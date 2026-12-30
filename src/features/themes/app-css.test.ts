@@ -46,3 +46,20 @@ describe("Motion set to Less", () => {
     expect(looping.filter((s) => !stopped.includes(`:root[data-motion="less"] ${s}`))).toEqual([]);
   });
 });
+
+describe("the short name every part begins its classes with", () => {
+  it("belongs to one feature, as all style sheets are loaded together", () => {
+    const owners = new Map<string, Set<string>>();
+    for (const dir of readdirSync("src/features") as string[]) {
+      // Themes restyle the parts of others on purpose.
+      if (dir.includes(".") || dir === "themes") continue;
+      for (const css of sources(`src/features/${dir}`, ".css")) {
+        for (const [, name] of css.matchAll(/^\.([a-z]{2,3}) \{/gm)) {
+          owners.set(name as string, (owners.get(name as string) ?? new Set()).add(dir));
+        }
+      }
+    }
+    expect(owners.get("md")).toEqual(new Set(["markdown"]));
+    expect([...owners].filter(([, dirs]) => dirs.size > 1).map(([name]) => name)).toEqual([]);
+  });
+});

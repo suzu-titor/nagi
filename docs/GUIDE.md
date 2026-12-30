@@ -1,6 +1,22 @@
 # A short guide
 
-Thirteen things people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+What people usually want first. Keys can be changed in **Settings**, **Keyboard**.
+
+## Begin with a mode
+
+A mode is a place for one part of your life. **Internet** is for just browsing, **Study** and **Work** are there from the first day, and **New mode** makes another with a name, an icon and a colour. Each keeps its own tabs, notes and conversations, and holds projects.
+
+The modes stand at the top of the sidebar. Press one to go there, or press **Ctrl+Shift** and its number. **Ctrl+Shift+`** takes you back. Everything is as you left it, and what an agent was doing goes on.
+
+Press the open mode for its menu: add a project, change its name and look, archive it or remove it. **Arrange modes** has their order and the ones you put away. Removing a mode never deletes a project. The mode itself can come back for 30 days.
+
+You stay signed in to the same sites in every mode. For separate accounts add another user in **Settings**, **Users**, and for browsing that leaves nothing behind open an incognito window.
+
+## Keep projects in the sidebar
+
+In Browse, each project is a container with its tabs. Press its name to go to it. The arrow beside the name shows its tabs without loading them. Tabs that belong to no project are at the end, under **No project**.
+
+Drag a tab onto another project to move it there, or right-click it and choose **Move to project**. Drag a project up or down to order them, or onto a mode to move it there. With the keyboard, the arrow keys go through the list, and **Alt** with an arrow moves a project.
 
 ## Open a page
 
@@ -12,15 +28,15 @@ Nagi can warn you about dangerous sites. Microsoft checks each address for that,
 
 Right-click a tab and choose **Add to new group**, then give it a name. Drag tabs in and out of a group, or press **Alt** and an arrow key. Click the name to fold the group away, and right-click it for its colour and the rest. Groups are there again after a restart.
 
-The same menu on a tab has a **Volume** slider and **Mute tab**. The volume belongs to that tab, and stays with it from page to page.
+The same menu on a tab has a **Volume** slider, **Mute tab**, and **Pin tab** to keep it as a tile at the top of the sidebar. The volume belongs to that tab, and stays with it from page to page. When a tab plays audio or video out of sight, a player appears in the sidebar to pause, skip, seek, change volume or float the video.
 
-## Take a tab, or a whole mode, out of the window
+## Take a tab, or all of Build, out of the window
 
 Drag a tab away from the others and let go. It becomes a window of its own, on any screen, and the page goes on as it was. Drag it back onto the other tabs to put it back. Closing that window closes the tabs in it.
 
-Hold **Browse**, **Research** or **Build** for a moment, then drag the button to wherever you want it. It opens up into a window with that mode in it, and what is running there goes along, a terminal too. To bring it back, drop the button on the others, press the button beside it, or close the window. The main window always keeps one of the three.
+Hold **Browse**, **Research** or **Build** for a moment, then drag the button to wherever you want it. It opens up into a window of its own, and what is running there goes along, a terminal too. To bring it back, drop the button on the others, press the button beside it, or close the window. The main window always keeps one of the three.
 
-Without the mouse, right-click a tab or a mode, or press **Ctrl+K** and type "window".
+Without the mouse, right-click a tab or one of the three, or press **Ctrl+K** and type "window".
 
 ## Browse without leaving a trace here
 
@@ -36,15 +52,17 @@ The numbers stay on this computer and say nothing about the pages you opened. Cl
 
 ## Ask about the page
 
-Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
+Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. Just ask: when your question is about the page beside it, the page goes along. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
 
 The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text on this PC. Nothing is sent until you send it. The first time, Nagi asks before it fetches the speech model.
 
 ## Keep it in a notebook
 
-Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a reply, **Save to notebook** keeps the answer with its sources. Open the notebook from the toolbar, or with **Ctrl+K** and **Show notebook**. Each project has its own notebooks.
+Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a reply, **Save to notebook** keeps the answer with its sources. Open the notebook from the toolbar, or with **Ctrl+K** and **Show notebook**. Each project has its own **Bag** of notebooks in Research: pin, reorder, search, archive, copy or move notebooks across projects and modes, switch with **Ctrl+Shift+B**, or drag a notebook, page or source into a conversation.
 
-In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
+In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown, such as an Obsidian vault, or the zip that Notion exports. Right-click a notebook and choose **Hide from AI** to keep it from every assistant.
+
+To keep a notebook to yourself, right-click it and choose **Hide from AI**. From then on no assistant reads it: its pages, sources and highlights are not attached, searched or handed to Build, and Nagi says so when you try. You can still save an answer into it. What you sent before stays in those conversations, so delete them if they should not keep it. **Let AI see it** turns this off again.
 
 ## Write a sticky note
 
@@ -60,31 +78,27 @@ If you add pages or files first, the button says **Ask**, and the answer is from
 
 ## Say research this, or build this
 
-In Ask Nagi, write what you want, such as "research this" or "build this". The line above the message says that Send will start a research or a build, and whether the page, this conversation, or both go along. Change that on the line if it is wrong, or choose **Just ask instead**. Nothing starts until you send.
+In Ask Nagi, write what you want, such as "research this" or "build me...". The line above the message says that Send will start a research or a build, and whether the page, this conversation, or both go along. You can read a research answer right in the conversation with its sources, and then ask to build from it. Choose **See what goes along** to inspect and edit what will be sent, or **Just ask instead**. Nothing starts until you send.
+
+For two independent tasks, try “Build a timer and also research frogs”. Each starts in its own conversation. For a build that needs the results, write “Research indoor herbs, then build a planner”. The build waits for the research.
+
+Your assistant writes a short prompt for each task. **See what goes along** lets you edit each prompt or choose **Use my words**. If the assistant is unavailable or takes more than 20 seconds, Nagi uses your own words for that task. Choose **What it was asked** on a card to read the prompt again.
 
 ## Hand a task to Build
 
-Switch to **Build**, open a trusted project, and write the task. Claude Code or Grok works in a copy of your files and asks before it runs commands. Nothing reaches your files until you add it. From a page or a conversation, "build this" does the same. A build can start as many helpers as it needs. **Settings**, **AI and agents**, **Helpers at once** sets a limit.
+Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) (MIT), built into Nagi. Switch to **Build**, open a trusted project, and write the task for Claude Code, Codex, Grok, Gemini or Kimi Code. Folders with or without Git work, with nothing to set up and no first commit to make.
+
+After a turn, choose **See changes** to inspect the diff, **Keep** to accept it, or **Undo files** to revert only that turn's file changes without losing your conversation or edits you made since. Choose **Open page** to open what a build made in a tab that keeps its address after a restart and follows later changes.
 
 ## Choose what a build may do
 
-The button with a lock, a pencil or a shield under your message sets how much a build may do by itself. It counts for that conversation, also while the build works. **Settings**, **AI and agents**, **Wait for you before** sets it for new ones.
-
-- **Ask for everything**: every command and every change to a file waits for you.
-- **Ask before commands**: files change freely in Nagi's copy, and commands wait for you.
-- **Full autopilot**: nothing waits. Commands run with your own rights on this computer, so use it for projects and tasks you trust.
-
-In each of them the changes wait for your review before they reach your project.
+In Build, you set how much a conversation may do by itself, from asking before actions up to full access. A build started from Browse or Research changes files in its own project by itself (with file undo) and asks before running commands. A build that wants to search the web asks first unless you gave it full access.
 
 When a build needs an answer while you are somewhere else, Nagi plays a short sound and shows the request in the corner of the window. Allow it, refuse it, or choose **Say something else** and write what it should do instead. The page you were on goes on behind it. Both can be turned off in **Settings**, **AI and agents**.
 
 ## See who is at work
 
-When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. Open it to see what each one is doing, and go there.
-
-## Take You Time
-
-In Browse, choose **You Time** in the sidebar, or **Ctrl+K** and **You Time**. Work goes on behind it, with tabs of its own. The corner still says who is at work. One click takes you back.
+When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. A mode or a project where something works has a sign too. Open the corner to see what each one is doing, answer it, or go there. A button there takes you back.
 
 ## Change how the window is laid out
 
@@ -92,6 +106,6 @@ Right-click the sidebar or the tab strip to put tabs, the app rail, Ask Nagi and
 
 ## Bring work over
 
-On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. If you use T3 Code, **Settings**, **General**, **From T3 Code** copies the threads you choose into their projects. T3 Code keeps its own copy, and nothing leaves this computer.
+On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. The first start also finds your Obsidian vaults, takes a Notion export and asks where your passwords are kept. If you use T3 Code, **From T3 Code** (during first start or in **Settings**, **General**) copies the threads you choose into their projects and trusts those projects so you can carry on in Build. T3 Code keeps its own copy, and nothing leaves this computer.
 
 If more than one person uses this Windows account, **Settings**, **Users** can add a user. Each user has their own projects, history and settings. Switching saves the work and opens Nagi again. Anyone signed in to Windows as you can open any user.

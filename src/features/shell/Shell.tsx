@@ -14,6 +14,8 @@ import { runById } from "../conversation";
 import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
 import { StickyNote, toggleNote } from "../sticky";
+import { newBuild } from "../t3";
+import { T3Shell } from "../t3/T3Shell";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
 import { starting } from "./between";
@@ -32,6 +34,7 @@ import { NEW_TAB } from "./sites";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { arrangement, focusedTabId, resetView } from "./view";
+import { cameFrom, goBack, nthMode } from "./way-back";
 import { pageFullscreen } from "./window-frame";
 
 /** Only for who asks for it, so the first screen does not wait for Research. */
@@ -55,7 +58,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
    * what is written on them is new. The switch between them glides by itself.
    */
   const SHEETS = ".sheet > *";
-  const AROUND = ".sb > :not(.sb-foot), .sh-address, .bw-name, .bw-tools, .sh-strip-scroll";
+  const AROUND =
+    ".sb > :not(.sb-foot), .sh-address, .bw-name, .bw-tools, .sh-strip-scroll, .t3 > .bw-head > *, .t3-wait";
   const arrive = (parts: string) => {
     // A workspace that was never open is made in this same turn, just after this.
     queueMicrotask(() => {
@@ -95,7 +99,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       };
       const shown = ".sh-layout:not([hidden])";
       if (now.sidebar !== before.sidebar) come(`${shown} .sb`, now.sidebar);
-      else if (now.tabs !== before.tabs) appear(root.querySelectorAll(`${shown} .sb-section`));
+      else if (now.tabs !== before.tabs)
+        appear(root.querySelectorAll(`${shown} :is(.sb-section, .sb-places)`));
       if (now.tabs === "top" && before.tabs !== "top") appear(root.querySelectorAll(".sh-strip"));
       if (now.apps !== before.apps) come(":scope .sh-frame > [data-side]", now.apps);
       if (now.ask !== before.ask) come(`${shown} [data-panel="agent"]`, now.ask);
@@ -207,6 +212,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     onCleanup(
       bindShortcuts({
         tabNumber: shell.nthTab,
+        modeNumber: (n) => (tabsOnly() ? false : nthMode(n, props.actions)),
+        modeBefore: () => (tabsOnly() || !cameFrom() ? false : goBack(props.actions)),
         address: () => {
           if (shell.building()) shell.revealBrowser();
           shell.focusAddress();
@@ -252,7 +259,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     <div
       ref={root}
       class="sh"
-      data-layout={session.layout}
+      data-layout={shell.building() && newBuild() ? "build-page" : session.layout}
       data-narrow={narrow() ? "" : undefined}
       data-sidebar={sidebarSide(arrangement())}
       data-compact-tabs={arrangement().compactTabs ? "" : undefined}
@@ -269,7 +276,12 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />
         </Keep>
         <Keep when={shell.building()} class="sh-layout">
-          <BuildShell shell={shell} panes={props.panes} shown={shell.building()} />
+          <Show
+            when={newBuild()}
+            fallback={<BuildShell shell={shell} panes={props.panes} shown={shell.building()} />}
+          >
+            <T3Shell shell={shell} shown={shell.building()} />
+          </Show>
         </Keep>
       </div>
 

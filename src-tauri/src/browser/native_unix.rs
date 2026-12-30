@@ -104,8 +104,29 @@ pub(super) fn end_find(w: &Webview) -> Result<()> {
         .map_err(|_| failed_view())
 }
 
+/// What the page itself answers to a script. Frames are not asked here.
+pub(super) fn in_documents(
+    w: &Webview,
+    _id: &str,
+    _instance: u64,
+    js: String,
+    only: Option<usize>,
+    timeout: Duration,
+) -> Result<Vec<(usize, String)>> {
+    if only.is_some_and(|at| at != 0) {
+        return Ok(Vec::new());
+    }
+    let said = eval_page(w, &js, timeout, 64 * 1024)?;
+    Ok(vec![(0, said.to_string())])
+}
+
+/// The system decides here whether this counts as a press by the person.
+pub(super) fn pressed(w: &Webview, js: &str, timeout: Duration) -> Result<()> {
+    eval_page(w, js, timeout, 64 * 1024).map(drop)
+}
+
 /// Without one the page is drawn again when it comes back.
-pub(super) fn keepsake(_w: &Webview) -> Result<Option<String>> {
+pub(crate) fn keepsake(_w: &Webview) -> Result<Option<String>> {
     Ok(None)
 }
 
@@ -340,7 +361,7 @@ fn shortcut(app: &AppHandle, id: &str, combo: &str) {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
+pub(crate) mod linux {
     use super::*;
     use gtk::prelude::WidgetExt;
     use javascriptcore::ValueExt;
@@ -442,7 +463,7 @@ mod linux {
         });
     }
 
-    fn combo_of(event: &gdk::EventKey) -> Option<String> {
+    pub(crate) fn combo_of(event: &gdk::EventKey) -> Option<String> {
         let key = event.keyval();
         let name = key.name()?.to_string().to_ascii_lowercase();
         let key = match name.as_str() {

@@ -1,13 +1,19 @@
 //! Real worktrees on a branch beside the project, named from the task.
 use crate::{
+    agent::process::Tree,
     error::{AppError, Result},
     files::{plain, project_root, require_trusted},
     git,
+    preview::shell,
+    scripts,
     store::Store,
 };
-use rusqlite::OptionalExtension;
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+};
 use tauri::State;
 
 #[derive(Debug, Serialize)]
@@ -269,71 +275,46 @@ pub fn remove(store: &Store, workspace_id: &str, path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Setup scripts run only after the project is trusted.
-pub fn run_setup(store: &Store, workspace_id: &str, path: &Path) -> Result<Vec<String>> {
+/// Runs the scripts the person marked for new worktrees, one after another.
+/// `hold` learns of each, so that stopping the run stops it too.
+pub fn run_setup(
+    store: &Store,
+    workspace_id: &str,
+    path: &Path,
+    hold: impl Fn(Arc<Tree>) -> bool,
+) -> Result<()> {
     require_trusted(store, workspace_id)?;
-    let scripts = load_scripts(store, workspace_id);
-    let mut said = Vec::new();
+    let scripts = scripts::list(store, workspace_id)?;
     for script in scripts.into_iter().filter(|s| s.on_worktree) {
-        let out = std::process::Command::new(if cfg!(windows) { "cmd" } else { "sh" })
-            .args(if cfg!(windows) {
-                ["/C", &script.command]
-            } else {
-                ["-c", &script.command]
-            })
+        let child = shell(&script.command)
             .current_dir(plain(path))
-            .output()?;
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        said.push(text.trim().to_string());
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let tree = Tree::new(&child);
+        if !hold(tree.clone()) {
+            tree.kill();
+            return Err(AppError::Invalid("This was stopped.".into()));
+        }
+        let out = child.wait_with_output()?;
         if !out.status.success() {
+            let said = [out.stdout, out.stderr].concat();
             return Err(AppError::Unavailable(format!(
-                "The setup script \"{}\" failed. {}",
+                "The script \"{}\" failed in the new worktree. {}",
                 script.name,
-                text.trim()
+                last_words(&String::from_utf8_lossy(&said))
             )));
         }
     }
-    Ok(said)
+    Ok(())
 }
 
-struct Script {
-    name: String,
-    command: String,
-    on_worktree: bool,
-}
-
-fn load_scripts(store: &Store, workspace_id: &str) -> Vec<Script> {
-    let conn = store.conn();
-    let raw: Option<String> = conn
-        .query_row(
-            "SELECT scripts FROM workspaces WHERE id = ?1",
-            [workspace_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    let Some(raw) = raw else {
-        return Vec::new();
-    };
-    serde_json::from_str::<Vec<serde_json::Value>>(&raw)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|v| {
-            Some(Script {
-                name: v.get("name")?.as_str()?.into(),
-                command: v.get("command")?.as_str()?.into(),
-                on_worktree: v
-                    .get("onWorktree")
-                    .and_then(|x| x.as_bool())
-                    .unwrap_or(false),
-            })
-        })
-        .collect()
+/// The end of a long output, where the reason stands.
+fn last_words(said: &str) -> String {
+    let said = said.trim();
+    let from = said.char_indices().rev().nth(599).map_or(0, |(at, _)| at);
+    said[from..].to_string()
 }
 
 #[tauri::command(async)]
@@ -342,7 +323,13 @@ pub fn worktree_list(store: State<'_, Store>, workspace_id: String) -> Result<Ve
 }
 
 #[tauri::command(async)]
-pub fn worktree_remove(store: State<'_, Store>, workspace_id: String, path: String) -> Result<()> {
+pub fn worktree_remove(
+    store: State<'_, Store>,
+    agents: State<'_, crate::agent::Agents>,
+    workspace_id: String,
+    path: String,
+) -> Result<()> {
+    agents.free_folders(&workspace_id);
     remove(&store, &workspace_id, &path)
 }
 

@@ -5,6 +5,7 @@ pub mod incognito;
 #[cfg(windows)]
 pub(crate) mod links;
 mod lookup;
+mod media;
 #[cfg(windows)]
 mod native;
 #[cfg(not(windows))]
@@ -35,14 +36,17 @@ use crate::{
 pub use absent::{incognito, outside, trail, trust};
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use lookup::*;
+pub use media::*;
+#[cfg(target_os = "linux")]
+pub(crate) use native::linux::combo_of;
 /// What the application rail and other `pages` webviews share with tabs.
 #[cfg(windows)]
 pub(crate) use native::{
-    apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,
+    apply_reputation_check, disable_ui_reputation_check, keepsake, read_stream_capped, scheme,
     set_memory_low, snapshot, Course, Outcome,
 };
 #[cfg(not(windows))]
-pub(crate) use native::{disable_ui_reputation_check, snapshot};
+pub(crate) use native::{disable_ui_reputation_check, keepsake, snapshot};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -320,7 +324,7 @@ pub(super) enum SuspendAction {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Runtime {
-    id: String,
+    pub(crate) id: String,
     url: String,
     title: String,
     favicon: Option<String>,
@@ -866,9 +870,12 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
     app.get_webview(&format!("tab-{id}")).ok_or_else(missing)
 }
 /// What a script finds in a tab's page, when that page is really this site's. It runs in a world
-/// of its own that the page cannot reach. Nothing while the page loads or another is open.
+/// of its own that the page cannot reach. Nothing while the page loads or another is open, nor
+/// before the tab has a page at all, which is a moment after it was made, and while it sleeps.
 pub(crate) fn look(app: &AppHandle, id: &str, host: &str, script: &str) -> Result<Vec<String>> {
-    let w = view(app, id)?;
+    let Ok(w) = view(app, id) else {
+        return Ok(Vec::new());
+    };
     let here = w.url()?;
     if here.scheme() != "https" || here.host_str() != Some(host) {
         return Ok(Vec::new());
@@ -892,7 +899,7 @@ fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn script_with_limit(
+pub(crate) fn script_with_limit(
     w: &Webview,
     js: &str,
     timeout: Duration,
@@ -981,8 +988,102 @@ fn hide(app: &AppHandle, id: &str) -> Result<()> {
             let _ = native::set_memory_low_view(&w, true);
         }
         save_scroll(app, id);
+        // The page that is still in front should stay the one extensions see.
+        let window = window_of(app, id);
+        if let Some(next) = still_shown(app, &window, id) {
+            if let (Ok(page), Some(host)) = (view(app, &next), app.get_window(&window)) {
+                take_front(app, &host, &page);
+            }
+        }
     }
     Ok(())
+}
+
+/// A page of this window that is still on screen, other than `except`.
+fn still_shown(app: &AppHandle, window: &str, except: &str) -> Option<String> {
+    let b = app.state::<Browser>();
+    let pages = b.pages();
+    pages
+        .values()
+        .find(|page| {
+            page.hidden.is_none() && page.id != except && window_of(app, &page.id) == window
+        })
+        .map(|page| page.id.clone())
+}
+
+/// Whether Nagi's own interface has the keyboard, so a field being written in keeps it.
+fn keyboard_in_ui(app: &AppHandle, window: &Window) -> bool {
+    #[cfg(windows)]
+    {
+        let label = crate::windowing::ui_of(window.label());
+        let Some(ui) = app.get_webview(&label) else {
+            return true;
+        };
+        let (tx, rx) = mpsc::channel();
+        let _ = ui.with_webview(move |platform| {
+            let mut host = windows::Win32::Foundation::HWND::default();
+            let typed = unsafe { platform.controller().ParentWindow(&mut host) }.is_ok()
+                && crate::frame::native::has_keyboard(host);
+            let _ = tx.send(typed);
+        });
+        rx.recv_timeout(Duration::from_millis(200)).unwrap_or(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, window);
+        true
+    }
+}
+
+/// The tab whose page was last put in front, so a sheet that closes can give it back.
+static FRONT_TAB: Mutex<Option<String>> = Mutex::new(None);
+
+/// Makes this page the one extensions see as in front. The keyboard stays in Nagi's fields
+/// when someone is writing there: the page's window is activated, then the interface takes
+/// the keys back. The pages' profile still counts that page as last focused.
+pub(crate) fn take_front(app: &AppHandle, window: &Window, page: &Webview) {
+    if let Some(id) = page.label().strip_prefix("tab-") {
+        *FRONT_TAB.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_owned());
+    }
+    // Only a password manager asks which page that is. Without one nothing takes the keyboard,
+    // not even for a moment.
+    if !crate::passwords::has_manager(app) {
+        return;
+    }
+    let ui_typed = keyboard_in_ui(app, window);
+    let _ = page.set_focus();
+    if ui_typed {
+        let label = crate::windowing::ui_of(window.label());
+        if let Some(ui) = app.get_webview(&label) {
+            let _ = ui.set_focus();
+        }
+    }
+}
+
+/// The page extensions should treat as in front, after a sheet of Nagi's own has closed.
+pub(crate) fn front_again(app: &AppHandle) {
+    let window = MAIN_WINDOW;
+    let Some(host) = app.get_window(window) else {
+        return;
+    };
+    let wanted = FRONT_TAB.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let shown: Vec<String> = {
+        let b = app.state::<Browser>();
+        let pages = b.pages();
+        pages
+            .values()
+            .filter(|page| page.hidden.is_none() && window_of(app, &page.id) == window)
+            .map(|page| page.id.clone())
+            .collect()
+    };
+    let id = wanted
+        .filter(|id| shown.iter().any(|one| one == id))
+        .or_else(|| shown.into_iter().next());
+    if let Some(id) = id {
+        if let Ok(page) = view(app, &id) {
+            take_front(app, &host, &page);
+        }
+    }
 }
 /// The tabs with a page whose home is this window.
 fn in_window(app: &AppHandle, window: &str) -> Vec<String> {
@@ -990,9 +1091,12 @@ fn in_window(app: &AppHandle, window: &str) -> Vec<String> {
     ids.retain(|id| window_of(app, id) == window);
     ids
 }
-/// Hides every page of a window. The caller holds the gate.
+/// Hides every page of a window that is not hidden yet. The caller holds the gate.
 pub(crate) fn hide_in(app: &AppHandle, window: &str) -> Result<()> {
-    for id in in_window(app, window) {
+    let mut ids = in_window(app, window);
+    let b = app.state::<Browser>();
+    ids.retain(|id| b.pages().get(id).is_some_and(|p| p.hidden.is_none()));
+    for id in ids {
         hide(app, &id)?
     }
     Ok(())
@@ -1249,7 +1353,8 @@ const PAGE_INIT: &str = r#"(() => {
 })()"#;
 
 fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
-    let url = web_url(&t.url)?;
+    let moved = crate::preview::again(app, &t.url);
+    let url = web_url(moved.as_deref().unwrap_or(&t.url))?;
     let id = t.id.clone();
     let handle = app.clone();
     let instance = app.state::<Browser>().next_instance();
@@ -1266,6 +1371,8 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     .on_navigation(|u| web_url(u.as_str()).is_ok())
     .on_new_window(|_, _| NewWindowResponse::Deny)
     .initialization_script(PAGE_INIT);
+    #[cfg(not(windows))]
+    let builder = builder.initialization_script(media::MEDIA_JS);
     #[cfg(not(windows))]
     let builder = builder.on_download(crate::downloads::watch(handle.clone()));
     let mut builder = builder.on_document_title_changed(move |_, title| {
@@ -1386,6 +1493,10 @@ pub fn browser_show(
             }
             Ok(w.show()?)
         });
+    if shown.is_ok() {
+        // After it is on screen, so hiding the page before does not leave that one in front.
+        take_front(&app, &window, &w);
+    }
     if let Err(e) = shown {
         if created {
             let _ = destroy(&app, &id);
@@ -1552,6 +1663,13 @@ fn suspend_policy(minutes: u64, env_seconds: Option<&str>) -> (Duration, Option<
     (Duration::from_secs(15), threshold)
 }
 
+/// How long a page of a project that no window shows stays awake: long enough to go there and
+/// back again, and never longer than the person lets any other page.
+const AWAY: Duration = Duration::from_secs(5 * 60);
+fn sleeps_after(threshold: Option<Duration>, shown: bool) -> Option<Duration> {
+    threshold.map(|limit| if shown { limit } else { limit.min(AWAY) })
+}
+
 pub fn start(app: AppHandle) {
     tabs::forget_previews(&app.state::<Store>());
     tools::start_zoom(&app);
@@ -1577,8 +1695,10 @@ pub fn start(app: AppHandle) {
             }
             let minutes = prefs.suspend_after_minutes;
             let (_, threshold) = suspend_policy(minutes, env_seconds.as_deref());
+            let shown = b.gate().shown();
             for page in pages {
                 let id = page.id.clone();
+                let threshold = sleeps_after(threshold, shown.contains(&page.workspace_id));
                 if page.hidden.is_none() {
                     if page.live {
                         save_scroll(&app, &id);
@@ -1691,6 +1811,16 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn pages_of_projects_out_of_sight_sleep_sooner() {
+        let half_an_hour = Some(Duration::from_secs(1_800));
+        assert_eq!(sleeps_after(half_an_hour, true), half_an_hour);
+        assert_eq!(sleeps_after(half_an_hour, false), Some(AWAY));
+        let minute = Some(Duration::from_secs(60));
+        assert_eq!(sleeps_after(minute, false), minute);
+        assert_eq!(sleeps_after(None, false), None, "never means never");
     }
 
     #[test]

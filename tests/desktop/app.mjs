@@ -55,7 +55,7 @@ export async function until(work, what, ms = 15_000) {
 export function pathWithoutAgents() {
   const dirs = (process.env.PATH ?? "").split(delimiter).filter((dir) => {
     if (!dir) return false;
-    return !["claude", "codex", "grok", "kimi"].some((name) =>
+    return !["claude", "codex", "grok", "agy", "kimi"].some((name) =>
       ["exe", "cmd"].some((extension) => existsSync(join(dir, `${name}.${extension}`))),
     );
   });
@@ -74,7 +74,7 @@ function environment(path, extra = {}) {
   for (const [name, value] of Object.entries(process.env)) {
     if (!/^(path$|claude|nagi_|webview2_|simulated_)/i.test(name)) env[name] = value;
   }
-  return { ...env, Path: path, ...extra };
+  return { ...env, Path: path, NAGI_PLAIN_SAMPLE: "1", NAGI_ONLY_PATH: "1", ...extra };
 }
 
 /** Every app this process started and has not seen exit. */
@@ -135,9 +135,11 @@ async function answers(folder) {
     .catch(() => false);
 }
 
+const PROFILES = ["ui", "pages", "build-view"];
+
 /** WebView2 holds a lock on its folder until its last process has gone. */
 function released(data) {
-  return ["ui", "pages"].every((profile) => {
+  return PROFILES.every((profile) => {
     try {
       rmSync(join(data, profile, "EBWebView", "lockfile"), { force: true });
       return true;
@@ -179,13 +181,15 @@ export async function launch({
     throw new Error("No app to test. Build it with `pnpm build`, or set NAGI_EXE to a built one.");
   }
   await until(() => released(data), "the last run's WebView2 to exit", 240_000);
-  for (const profile of ["ui", "pages"]) {
+  for (const profile of PROFILES) {
     rmSync(join(data, profile, "EBWebView", "DevToolsActivePort"), { force: true });
   }
 
   const log = openSync(join(output, "app.log"), "a");
   const child = spawn(exe, args, {
     env: environment(path, {
+      // The other tests are about Nagi's own Build. Those of the service say where it is.
+      ...(env.NAGI_BUILD_DIR ? {} : { NAGI_OLD_BUILD: "1" }),
       ...env,
       NAGI_DATA_DIR: data,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
@@ -227,7 +231,7 @@ export async function launch({
     ui.on("pageerror", (e) => errors.push(String(e)));
     await ui.waitForSelector(".gr, .sh, .user-chooser", { timeout: 45_000 });
     if (!welcome && (await ui.locator(".wl").count())) {
-      await ui.getByRole("button", { name: "Skip setup", exact: true }).click();
+      await ui.getByRole("button", { name: /^Skip (all|setup)$/ }).click();
       await ui.waitForSelector(".gr:not(.wl)");
     }
 
@@ -247,6 +251,8 @@ export async function launch({
       child,
       ui,
       errors,
+      /** Closes this connection with the app. One left open keeps the page's processes alive. */
+      keep: (browser) => browsers.push(browser),
       pages,
       /** The same, without waiting for a first one. */
       pagesNow: async () => ((await answers(join(data, "pages"))) ? pages() : []),
@@ -294,6 +300,19 @@ export async function launch({
         );
         if (result.error) throw new Error(`${command}: ${result.error}`);
         return result.value;
+      },
+      /** The sample project without what comes in it, and without its page. */
+      async openSample() {
+        const { name } = await this.invoke("workspace_create_sample");
+        const settings = await this.invoke("settings_load");
+        // The tip about Ask takes a line from the first page.
+        const general = { ...settings.general, askHintSeen: true };
+        await this.invoke("settings_save", { settings: { ...settings, general } });
+        await ui.reload();
+        // Several of these at once make the PC slow, and that is not what they look at.
+        const slow = { timeout: 60_000 };
+        await ui.getByRole("button", { name: `Resume ${name}`, exact: true }).click(slow);
+        await ui.waitForSelector(".sh", slow);
       },
       pid: child.pid,
       /** The window's size, in the pixels of an ordinary screen. */

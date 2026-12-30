@@ -374,6 +374,30 @@ pub struct Sandbox {
 }
 
 impl Sandbox {
+    pub(crate) fn check_link(&self) -> Result<()> {
+        let link = std::fs::read_to_string(self.root.join(".git"))?;
+        let target = self
+            .root
+            .join(link.trim().trim_start_matches("gitdir:").trim());
+        if std::fs::canonicalize(target)? != std::fs::canonicalize(&self.git_dir)? {
+            return Err(AppError::Invalid(
+                "The copy's Git folder changed. Discard the copy first.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn working(root: PathBuf, base: String) -> Self {
+        let git_dir = git_line(&root, &["rev-parse", "--absolute-git-dir"])
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| root.join(".git"));
+        Self {
+            root,
+            base,
+            git_dir,
+            left_out: Vec::new(),
+        }
+    }
     /// An existing copy of `project`. The name of its folder is a run id, which
     /// is also what Git calls it.
     pub fn at(project: &Path, root: PathBuf, base: String) -> Self {

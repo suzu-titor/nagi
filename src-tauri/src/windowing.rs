@@ -70,6 +70,13 @@ use tauri::{
 const MOST: usize = 12;
 /// How long an interface gets to save before its window goes regardless.
 const LEAVE_LIMIT: Duration = Duration::from_secs(4);
+/// Starting an engine keeps the main thread for seconds on a slow computer. What waits for that
+/// thread gives up only after this long, or the tab would jump back to where it came from.
+const BUSY_LIMIT: Duration = Duration::from_secs(20);
+/// How long a new window may take to draw itself before it is seen as it is.
+const DRAW_LIMIT: Duration = Duration::from_secs(15);
+/// How long the old window gets to show another page, as nothing moves while the new one starts.
+const FIRST_LIMIT: Duration = Duration::from_millis(250);
 /// How long all of them get when Nagi itself closes, which has a limit of its own.
 const HOME_LIMIT: Duration = Duration::from_millis(2500);
 
@@ -337,7 +344,9 @@ fn parts(mode: Mode) -> (&'static [&'static str], &'static str) {
                 "activeFile",
                 "previewUrl",
                 "drafts",
+                "aside",
                 "buildTool",
+                "buildFrames",
             ],
             "build",
         ),
@@ -509,7 +518,7 @@ fn inside(window: &Window) -> Result<Area> {
         frame::on_window(window, move |hwnd| {
             let _ = tx.send(frame::native::inside(hwnd));
         });
-        rx.recv_timeout(LEAVE_LIMIT).map_err(|_| gone())
+        rx.recv_timeout(BUSY_LIMIT).map_err(|_| gone())
     }
     #[cfg(not(windows))]
     {
@@ -659,6 +668,12 @@ fn open(
         middle: matches!(what, What::Mode { .. }),
         moves: begin.moves,
     });
+    // The old window can switch tabs while WebView2 starts the new interface.
+    // On failure finish() returns the tab and announces that change too.
+    if let What::Tab { id } = &what {
+        announce(app);
+        wait_for_next_page(app, source.label(), id);
+    }
     let built = build(app, &label, area, n, false);
     // Its project may have been deleted meanwhile, and then nothing would ever close it.
     let wanted = all.lock().open.contains_key(&label);
@@ -672,6 +687,20 @@ fn open(
     settle_pages(app);
     announce(app);
     Ok(label)
+}
+
+/// Waits for the page that takes the place of a tab that left, if there is one.
+fn wait_for_next_page(app: &AppHandle, window: &str, left: &str) {
+    let end = Instant::now() + FIRST_LIMIT;
+    let pages = browser::live_in(app, window);
+    let next: Vec<_> = pages
+        .into_iter()
+        .map(|p| p.id)
+        .filter(|id| id != left)
+        .collect();
+    while !next.is_empty() && !frame::has_page_up(app, window, &next) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Makes the window and its interface, unseen until that has drawn itself.
@@ -706,6 +735,7 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64, private: bool) -> Res
         .unwrap_or_else(|e| e.into_inner())
         .clone();
     let mut builder = WebviewBuilder::new(format!("ui-{n}"), WebviewUrl::App("index.html".into()))
+        .on_navigation(crate::notices::navigation(app.config()))
         .data_directory(app.state::<Store>().1.join("ui"))
         .scroll_bar_style(crate::overlay_scrollbars())
         .disable_drag_drop_handler()
@@ -741,8 +771,8 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64, private: bool) -> Res
         }
         let _ = tx.send(done);
     })?;
-    rx.recv_timeout(LEAVE_LIMIT).map_err(|_| gone())??;
-    frame::open_unseen(&window)?;
+    rx.recv_timeout(BUSY_LIMIT).map_err(|_| gone())??;
+    frame::open_unseen(&window, DRAW_LIMIT)?;
     Ok(())
 }
 
@@ -784,8 +814,14 @@ pub(crate) fn drawn(window: &Window) {
         return;
     }
     let _ = window.set_focus();
-    let all = window.app_handle().state::<Windowing>();
-    all.ghost.uncover(window.label());
+    uncover(window);
+}
+
+/// Takes away the picture that stood in for a window.
+pub(crate) fn uncover(window: &Window) {
+    if let Some(all) = window.app_handle().try_state::<Windowing>() {
+        all.ghost.uncover(window.label());
+    }
 }
 
 /// Puts every page into the window that its tab is in now.

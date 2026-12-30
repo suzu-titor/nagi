@@ -49,6 +49,9 @@ export function HelperList(props: {
   helpers: Helper[];
   nameOf: (runId: string) => string;
   surface: ConversationProps;
+  build?: boolean;
+  onOpenFile?: (path: string, line: number | null) => void;
+  onOpenDiff?: (runId: string) => void;
 }) {
   const working = () => props.helpers.flatMap((h) => h.runs).filter((r) => isActive(r.state));
   return (
@@ -68,7 +71,16 @@ export function HelperList(props: {
         </Show>
       </header>
       <For each={props.helpers}>
-        {(h) => <HelperRow helper={h} nameOf={props.nameOf} surface={props.surface} />}
+        {(h) => (
+          <HelperRow
+            helper={h}
+            nameOf={props.nameOf}
+            surface={props.surface}
+            build={props.build}
+            onOpenFile={props.onOpenFile}
+            onOpenDiff={props.onOpenDiff}
+          />
+        )}
       </For>
     </section>
   );
@@ -79,6 +91,9 @@ function HelperRow(props: {
   helper: Helper;
   nameOf: (runId: string) => string;
   surface: ConversationProps;
+  build?: boolean;
+  onOpenFile?: (path: string, line: number | null) => void;
+  onOpenDiff?: (runId: string) => void;
 }) {
   const run = () => props.helper.runs.at(-1);
   const [open, setOpen] = createSignal(false);
@@ -102,7 +117,13 @@ function HelperRow(props: {
             {(r) => (
               <>
                 <p class="cv-task">{r.text}</p>
-                <Reply run={r} onOpenUrl={props.surface.onOpenUrl} />
+                <Reply
+                  run={r}
+                  onOpenUrl={props.surface.onOpenUrl}
+                  build={props.build}
+                  onOpenFile={props.onOpenFile}
+                  onOpenDiff={props.onOpenDiff}
+                />
                 <Show when={r.message}>{(m) => <p class="cv-state">{m()}</p>}</Show>
                 <Show when={isActive(r.state)}>
                   <div class="cv-actions">

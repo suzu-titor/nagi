@@ -1,17 +1,27 @@
-import { type Component, createEffect, createSignal, For, type JSX, on, Show } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  type JSX,
+  on,
+  Show,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { session, settings } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { Shortcut } from "../../lib/contracts";
-import { Button, Icon, IconButton, openMenu, play } from "../../ui";
+import { Icon, IconButton, play, useSwapIn } from "../../ui";
 import { newTabMenu } from "../incognito/open";
+import { Player } from "../player";
+import { isInternet, spaceHere } from "../spaces";
 import { ModeSwitch } from "../windows/ModeSwitch";
-import { removeSite } from "./data";
+import { ModeStrip } from "./ModeStrip";
+import { PinnedTiles } from "./PinnedTiles";
 import { ProjectHead } from "./ProjectHead";
-import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
+import { Projects } from "./Projects";
 import { keysOf } from "./shortcuts";
 import { TabList } from "./TabList";
 import type { ShellActions } from "./types";
-import { cameFrom, inYouTime, leaveYouTime } from "./you-time";
 
 function Section(props: {
   title: string;
@@ -62,116 +72,85 @@ export function Sidebar(props: {
   onNewTab: () => void;
   onOpenSite: (site: Shortcut) => void;
   onTrust: () => void;
-  onOpenProject: () => void;
   /** Research's own list, above the tabs or in their place. */
   research?: Component;
 }) {
-  const [edit, setEdit] = createSignal<SiteEdit | null>(null);
   const readingList = () =>
     !!props.research && session.research.id !== null && session.research.list !== "tabs";
   /** The home of Research has lists of its own, so the tabs are one line there. */
   const folded = () => !!props.research && session.research.id === null;
-  const siteMenu = (at: MouseEvent, site: Shortcut) =>
-    openMenu(at, site.title, [
-      { label: "Edit", icon: "edit", onSelect: () => setEdit({ list: "pinnedSites", site }) },
-      {
-        label: "Remove from sidebar",
-        icon: "trash",
-        onSelect: () => removeSite("pinnedSites", site),
-      },
-    ]);
+  let root!: HTMLElement;
+  /** Another mode has other projects and research, which come in under its name. */
+  useSwapIn(
+    () => root.querySelector(":scope > :is(.sb-places, .rs-side)"),
+    createMemo(() => spaceHere()?.id),
+    [
+      { opacity: 0, translate: "0 4px" },
+      { opacity: 1, translate: "0 0" },
+    ],
+  );
 
   return (
     <nav
+      ref={root}
       id="nagi-rail"
       class="sb"
       aria-label="Project"
       data-region="rail"
       style={props.width === null ? undefined : { width: `${props.width}px` }}
     >
-      <ProjectHead
-        actions={props.actions}
-        onTrust={props.onTrust}
-        onOpenProject={props.onOpenProject}
-      />
+      <ModeStrip actions={props.actions} />
+      <Show when={props.research && !isInternet(workspace())}>
+        <ProjectHead actions={props.actions} onTrust={props.onTrust} />
+      </Show>
 
-      <Show when={props.research}>{(list) => <Dynamic component={list()} />}</Show>
-      <div class="sb-scroll" hidden={readingList()}>
-        <Show when={!props.tabsAbove}>
-          <Section
-            title="Tabs"
-            folded={folded()}
-            grow
-            action={
-              <IconButton
-                icon="plus"
-                label="New tab"
-                onContextMenu={(e) => newTabMenu(e, props.onNewTab)}
-                keys={keysOf("newTab")}
-                onClick={() => props.onNewTab()}
-              />
-            }
-          >
-            <TabList onSelect={props.onSelectTab} actions={props.actions} />
-          </Section>
-        </Show>
-        <Section
-          title="Pinned sites"
-          folded={folded()}
-          action={
-            <IconButton
-              icon="plus"
-              label="Pin a site"
-              onClick={() => setEdit({ list: "pinnedSites" })}
-            />
-          }
-        >
-          <ul class="sb-list" aria-label="Pinned sites">
-            <For
-              each={settings()?.pinnedSites}
-              fallback={<li class="sb-empty">Pin a site to keep it here in every project.</li>}
-            >
-              {(site) => (
-                <li class="sb-row">
-                  <button
-                    type="button"
-                    class="sb-row-main"
-                    title={site.url}
-                    onClick={() => props.onOpenSite(site)}
-                    onContextMenu={(e) => siteMenu(e, site)}
-                  >
-                    <SiteMark url={site.url} title={site.title} />
-                    <span class="sb-label" dir="auto">
-                      {site.title}
-                    </span>
-                  </button>
-                  <IconButton
-                    icon="more"
-                    size={14}
-                    label={`Change ${site.title}`}
-                    aria-haspopup="menu"
-                    onClick={(e) => siteMenu(e, site)}
-                  />
-                </li>
-              )}
-            </For>
-          </ul>
-        </Section>
-      </div>
+      <Show when={!readingList()}>
+        <PinnedTiles onOpen={props.onOpenSite} actions={props.actions} />
+      </Show>
 
+      <Show
+        when={props.research}
+        fallback={
+          <Projects
+            tabsAbove={props.tabsAbove}
+            actions={props.actions}
+            onSelectTab={props.onSelectTab}
+            onNewTab={props.onNewTab}
+            onTrust={props.onTrust}
+          />
+        }
+      >
+        {(list) => (
+          <>
+            <Dynamic component={list()} />
+            <div class="sb-scroll" hidden={readingList()}>
+              <Show when={!props.tabsAbove}>
+                <Section
+                  title="Tabs"
+                  folded={folded()}
+                  grow
+                  action={
+                    <IconButton
+                      icon="plus"
+                      label="New tab"
+                      onContextMenu={(e) => newTabMenu(e, props.onNewTab)}
+                      keys={keysOf("newTab")}
+                      onClick={() => props.onNewTab()}
+                    />
+                  }
+                >
+                  <TabList onSelect={props.onSelectTab} actions={props.actions} />
+                </Section>
+              </Show>
+            </div>
+          </>
+        )}
+      </Show>
+
+      <Player actions={props.actions} onSelectTab={props.onSelectTab} />
       <div class="sb-foot">
-        <Show
-          when={!inYouTime()}
-          fallback={
-            <Button kind="quiet" icon="back" onClick={() => void leaveYouTime(props.actions)}>
-              {cameFrom() ? `Back to ${cameFrom()?.name}` : "Leave You Time"}
-            </Button>
-          }
-        >
-          <ModeSwitch />
-        </Show>
+        <ModeSwitch />
       </div>
-      <SiteDialog edit={edit()} onClose={() => setEdit(null)} />
     </nav>
   );
 }

@@ -65,6 +65,22 @@ fn decode(data: &str) -> Result<(&'static str, Vec<u8>)> {
     Ok((kind(&bytes).ok_or_else(refused)?, bytes))
 }
 
+/// Copies a cover picture file under a fresh name for a copied notebook.
+/// Returns None if the original file is missing on disk.
+pub(crate) fn copy_picture(store: &Store, name: &str) -> Result<Option<String>> {
+    let source = folder(store).join(name);
+    let Ok(bytes) = fs::read(&source) else {
+        return Ok(None);
+    };
+    let Some(ext) = kind(&bytes) else {
+        return Ok(None);
+    };
+    let fresh = format!("{}.{ext}", new_id());
+    fs::create_dir_all(folder(store))?;
+    fs::write(folder(store).join(&fresh), bytes)?;
+    Ok(Some(fresh))
+}
+
 /// Removes pictures that no notebook has any more. A deleted notebook can come
 /// back, so it still counts. What cannot be removed now is tried again later.
 pub(crate) fn sweep(store: &Store, conn: &Connection) {

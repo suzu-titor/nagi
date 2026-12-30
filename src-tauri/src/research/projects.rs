@@ -144,7 +144,7 @@ pub fn list(store: &Store, workspace_id: &str) -> Result<Vec<Research>> {
     Ok(found)
 }
 
-/// Makes the research together with its notebook.
+/// Makes the research together with its notebook, or inside an existing one.
 pub fn create(
     store: &Store,
     workspace_id: &str,
@@ -152,13 +152,31 @@ pub fn create(
     question: &str,
     cover: Cover<'_>,
 ) -> Result<Research> {
+    create_in(store, workspace_id, title, question, cover, None)
+}
+
+/// Makes the research inside `notebook_id` when given, or creates a new notebook for it.
+pub fn create_in(
+    store: &Store,
+    workspace_id: &str,
+    title: &str,
+    question: &str,
+    cover: Cover<'_>,
+    notebook_id: Option<&str>,
+) -> Result<Research> {
     check(title, question)?;
     notes::check_cover(cover)?;
     let mut conn = store.conn();
     notes::require_workspace(&conn, workspace_id)?;
     let tx = conn.transaction()?;
     let (id, now) = (new_id(), now_ms());
-    let book = notes::insert_notebook(&tx, workspace_id, title.trim(), cover, now)?;
+    let book_id = match notebook_id {
+        Some(existing) => {
+            notes::load_notebook(&tx, workspace_id, existing, false)?;
+            existing.to_string()
+        }
+        None => notes::insert_notebook(&tx, workspace_id, title.trim(), cover, now)?.id,
+    };
     tx.execute(
         "INSERT INTO research
             (id, workspace_id, title, question, notebook_id, created_at, updated_at, opened_at)
@@ -168,7 +186,7 @@ pub fn create(
             workspace_id,
             title.trim(),
             question.trim(),
-            book.id,
+            book_id,
             now
         ],
     )?;
@@ -381,6 +399,7 @@ pub fn research_list(store: State<'_, Store>, workspace_id: String) -> Result<Ve
 }
 
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn research_create(
     store: State<'_, Store>,
     workspace_id: String,
@@ -389,13 +408,21 @@ pub fn research_create(
     color: String,
     symbol: String,
     texture: String,
+    notebook_id: Option<String>,
 ) -> Result<Research> {
     let cover = Cover {
         color: &color,
         symbol: &symbol,
         texture: &texture,
     };
-    create(&store, &workspace_id, &title, &question, cover)
+    create_in(
+        &store,
+        &workspace_id,
+        &title,
+        &question,
+        cover,
+        notebook_id.as_deref(),
+    )
 }
 
 #[tauri::command(async)]

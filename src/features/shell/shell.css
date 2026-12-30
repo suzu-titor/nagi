@@ -10,11 +10,13 @@
   /* Equal sides keep the address in the middle of the window, whatever the sides hold. */
   --more: 0px;
   --keeper: 0px;
-  --side: calc(var(--caption-room) + 125px + var(--more) + var(--keeper));
+  --ask-word: 34px;
+  --side: calc(var(--caption-room) + 125px + var(--more) + var(--keeper) + var(--ask-word));
   position: absolute;
   inset: 0 0 auto;
   display: grid;
-  grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(var(--side), 1fr);
+  /* The end also never gets less than it holds, since what is said there has no fixed length. */
+  grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(max-content, 1fr);
   align-items: center;
   gap: 12px;
   height: var(--toolbar);
@@ -24,15 +26,40 @@
 :root[data-platform="macos"] .sh-toolbar {
   padding-left: var(--traffic-room);
 }
+.sh-ask-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 10px 0 8px;
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.sh-ask-label {
+  white-space: nowrap;
+}
+@media (max-width: 979px) {
+  .sh-toolbar {
+    --ask-word: 0px;
+  }
+  .sh-ask-btn {
+    width: var(--control);
+    padding: 0;
+  }
+  .sh-ask-label {
+    display: none;
+  }
+}
 /* The downloads button joins the end only while there is something to show. */
 .sh-toolbar:has(.dl-button) {
   --more: 34px;
 }
 /* So does the one that says who is at work. */
-.sh-toolbar:has(.yt-button) {
+.sh-toolbar:has(.aw-button) {
   --more: 106px;
 }
-.sh-toolbar:has(.yt-button):has(.dl-button) {
+.sh-toolbar:has(.aw-button):has(.dl-button) {
   --more: 140px;
 }
 .sh-toolbar:has(.pw-button) {
@@ -49,11 +76,11 @@
 }
 /* With the sidebar on the right, its button joins the others at that end. */
 .sh[data-sidebar="right"] .sh-toolbar {
-  --side: calc(var(--caption-room) + 157px + var(--more) + var(--keeper));
+  --side: calc(var(--caption-room) + 157px + var(--more) + var(--keeper) + var(--ask-word));
 }
 /* Equal sides would push the buttons under the window's own while that button is there. */
 @media (max-width: 1180px) {
-  .sh .sh-toolbar:has(.yt-button) {
+  .sh .sh-toolbar:has(.aw-button) {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 }
@@ -239,6 +266,20 @@
     box-shadow: inset 0 -1px 0 var(--line);
   }
 }
+.sh-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--desk);
+  padding-top: var(--desk);
+}
+.sh[data-sidebar="right"] .sh-foot {
+  flex-direction: row-reverse;
+}
+.sh-foot > .wn-switch {
+  flex: none;
+  width: 196px;
+}
 .sh-switcher {
   flex: none;
   padding-top: var(--desk);
@@ -258,6 +299,54 @@
 }
 .sh-gate p {
   max-width: 46ch;
+}
+.sh-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* One-line discovery hint above the first real loaded web page (never overlays native WebView2). */
+.sh-ask-hint {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 36px;
+  padding: 4px 8px 4px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.sh-ask-hint strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.sh-ask-hint kbd {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--track);
+  color: var(--ink);
+  font: 500 11px / 1.4 var(--font-ui);
+}
+.sh-ask-hint-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sh-ask-hint-actions .ui-button {
+  height: 26px;
+  padding: 0 9px;
+  font-size: var(--text-s);
+}
+.sh-ask-hint-actions .ui-icon-button {
+  width: 24px;
+  height: 24px;
 }
 
 /* Address field */
@@ -535,6 +624,10 @@
   font-weight: 600;
   line-height: 1;
 }
+.sh-mark[data-icon]:not([data-large]) {
+  background: none;
+  color: var(--ink-2);
+}
 .sh-site-icon {
   flex: none;
   width: 16px;
@@ -550,6 +643,10 @@
   color: var(--ink-2);
   font-size: 18px;
   font-weight: 500;
+}
+.sh-mark[data-large] .sh-site-icon {
+  width: 24px;
+  height: 24px;
 }
 
 /* Sidebar ------------------------------------------------------------ */
@@ -615,6 +712,51 @@ button.sb-project:hover {
 }
 .sb-browsing .ui-button {
   height: 28px;
+}
+/* Sites that are always at hand: equal tiles, as many beside each other as there is room for. */
+.sb-tiles {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+/* One or two keep the width they have in a row of three. */
+.sb-tiles:not(:has(> :nth-child(3))) {
+  grid-template-columns: repeat(3, 1fr);
+}
+.sb-tile {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--track);
+  transition:
+    background var(--t-hover) var(--ease),
+    scale var(--t-press) var(--ease);
+}
+.sb-tile:is(:hover, [data-beside]) {
+  background: var(--lit);
+}
+.sb-tile:active {
+  scale: var(--press-scale);
+}
+.sb-tile[aria-current] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+}
+.sb-tile .sh-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.sb-tile .sh-site-icon {
+  width: 18px;
+  height: 18px;
 }
 .sb-scroll {
   flex: 1;
@@ -804,10 +946,10 @@ button.sb-project:hover {
   font-size: var(--text-s);
   font-variant-numeric: tabular-nums;
 }
-.sb-section .sb-row[data-color] {
+:is(.sb-section, .sb-places) .sb-row[data-color] {
   margin-left: 24px;
 }
-.sb-section .sb-row[data-color]::before {
+:is(.sb-section, .sb-places) .sb-row[data-color]::before {
   position: absolute;
   inset: 0 auto 0 -9px;
   width: 2px;
@@ -815,7 +957,7 @@ button.sb-project:hover {
   content: "";
 }
 /* The thread ends with the last of them. */
-.sb-section .sb-row[data-color]:not(:has(+ .sb-row[data-color]))::before {
+:is(.sb-section, .sb-places) .sb-row[data-color]:not(:has(+ .sb-row[data-color]))::before {
   bottom: 7px;
   border-radius: 0 0 1px 1px;
 }
@@ -1005,7 +1147,7 @@ button.sb-project:hover {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 40px 56px;
-  padding: 88px 0 56px;
+  padding: 56px 0;
 }
 .gr-lists[data-one] {
   grid-template-columns: minmax(0, 1fr);
@@ -1059,7 +1201,7 @@ button.sb-project:hover {
 }
 .gr-project .gr-row {
   display: grid;
-  grid-template-columns: minmax(120px, 0.65fr) minmax(0, 1.85fr) 136px;
+  grid-template-columns: minmax(160px, 1.15fr) minmax(0, 1.35fr) 128px;
   gap: 16px;
 }
 .gr-project .gr-when::first-letter {
@@ -1069,7 +1211,14 @@ button.sb-project:hover {
   text-align: right;
 }
 .gr-project .gr-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-weight: 500;
+}
+.gr-space {
+  flex: none;
+  display: flex;
 }
 .gr-path {
   direction: rtl;
@@ -1187,6 +1336,7 @@ button.sb-project:hover {
     border: 1px solid;
   }
   .sb-row[data-current],
+  .sb-tile[aria-current],
   .sh-suggest-row[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;

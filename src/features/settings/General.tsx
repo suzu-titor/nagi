@@ -5,6 +5,7 @@ import { call } from "../../lib/ipc";
 import { isWindows } from "../../lib/platform";
 import { GENERAL } from "../../lib/prefs/use";
 import { Button, Dialog } from "../../ui";
+import { Notes, showAllNews } from "../news";
 import { attempt, saveSection } from "../shell/data";
 import { BringDialog } from "../welcome/BringDialog";
 import { showWelcome } from "../welcome/state";
@@ -99,6 +100,7 @@ function Version() {
       </Row>
       <Dialog
         open={asking()}
+        size="medium"
         title={`Update to Nagi ${found()?.version ?? ""}?`}
         onClose={() => setAsking(false)}
         footer={
@@ -124,8 +126,7 @@ function Version() {
           still working stop.
         </p>
         <Show when={found()?.notes}>
-          <h3 class="se-new">New in {found()?.version}</h3>
-          <p class="se-notes">{found()?.notes}</p>
+          <Notes version={found()?.version ?? ""} text={found()?.notes ?? ""} />
         </Show>
       </Dialog>
     </>
@@ -218,6 +219,13 @@ export function GeneralSettings() {
       </Group>
       <Group title="Updates">
         <Version />
+        <Row
+          label="What's new"
+          note="What each version of Nagi brought."
+          also="changelog release notes history changes"
+        >
+          <Button onClick={showAllNews}>Show</Button>
+        </Row>
         <Toggle
           label="Look for new versions"
           note="Asks GitHub once a day. Nothing is downloaded until you choose to update."

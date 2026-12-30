@@ -1,18 +1,50 @@
 import { For, Show } from "solid-js";
 import type { Highlight, ResearchSource } from "../../lib/commands/research";
+import type { ContextAttachment } from "../../lib/contracts";
 import { Icon, IconButton, openMenu } from "../../ui";
+import { addContext, focusComposer, writeAttachmentDrag } from "../conversation";
+import { passageToMarkdown } from "../notebook/keep-selection";
+import { showPanel } from "../shell/view";
+import { citationOf } from "./ask";
 import { openSource } from "./place";
-import { attempt, deleteHighlight, highlights, inOrder, sources } from "./state";
+import { attempt, deleteHighlight, highlights, inOrder, sourceOf, sources } from "./state";
 import { toNotebook } from "./to-notebook";
 
 export const highlightsOf = (source: ResearchSource) =>
   inOrder(highlights.filter((h) => h.sourceId === source.id));
 
+/** Turns a highlight into an inspectable attachment for a conversation. */
+export function highlightToAttachment(h: Highlight): ContextAttachment {
+  const source = sourceOf(h.sourceId);
+  const cited = citationOf(h);
+  const quote = cited ? `${passageToMarkdown(h.text)}[^${cited.id}]` : passageToMarkdown(h.text);
+  const content = h.note.trim() ? `${quote}\n\n${h.note.trim()}` : quote;
+  return {
+    kind: "note",
+    id: `highlight:${h.id}`,
+    title: source ? `Highlight from ${source.title}` : "Highlight",
+    content,
+    sources: cited ? [cited] : [],
+    part: true,
+  };
+}
+
 /** One highlight, as a strip of its colour beside the words. */
 export function HighlightRow(props: { highlight: Highlight }) {
   const h = () => props.highlight;
+  const sendToConversation = () => {
+    showPanel("agent");
+    addContext(highlightToAttachment({ ...h() }));
+    focusComposer();
+  };
   const menu = (at: MouseEvent | HTMLElement) =>
     openMenu(at, "This highlight", [
+      {
+        label: "Add to conversation",
+        icon: "agent",
+        hint: "A",
+        onSelect: sendToConversation,
+      },
       {
         label: "Add to the notebook",
         icon: "notebook",
@@ -31,7 +63,20 @@ export function HighlightRow(props: { highlight: Highlight }) {
   };
   return (
     <li class="rs-highlight" data-color={h().color}>
-      <button type="button" onClick={open} onContextMenu={(e) => menu(e)}>
+      <button
+        type="button"
+        draggable={true}
+        aria-keyshortcuts="A"
+        onDragStart={(e) => writeAttachmentDrag(e, highlightToAttachment({ ...h() }))}
+        onKeyDown={(e) => {
+          if (e.key === "a" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            sendToConversation();
+          }
+        }}
+        onClick={open}
+        onContextMenu={(e) => menu(e)}
+      >
         <q>{h().text}</q>
         <Show when={h().note}>
           <span>{h().note}</span>

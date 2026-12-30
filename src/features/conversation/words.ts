@@ -45,6 +45,15 @@ export function firstLine(text: string, most = 80): string {
 export function wants(tool: string): string {
   if (/^(bash|powershell|shell)$/i.test(tool)) return "wants to run a command";
   if (/^(write|edit|multiedit|notebookedit)$/i.test(tool)) return "wants to change a file";
+  if (tool === "web research") return "wants to search the web";
   if (/^web/i.test(tool)) return "wants to use the internet";
   return `wants to use ${tool}`;
+}
+
+/** Short heading for an inline approval card in Build. */
+export function approvalTitle(tool: string): string {
+  if (/^(bash|powershell|shell)$/i.test(tool)) return "Command approval";
+  if (/^(write|edit|multiedit|notebookedit)$/i.test(tool)) return "File change approval";
+  if (/^web/i.test(tool)) return "Web request approval";
+  return "Permission request";
 }

@@ -55,6 +55,7 @@ async function sounds() {
     res.end(`<!doctype html><title>Radio</title>${player}<iframe src="${other}"></iframe>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return {
     at: (path) => `http://127.0.0.1:${server.address().port}${path}`,
     close: () => {
@@ -168,7 +169,7 @@ part("groups", async ({ run, docs, ui, step }) => {
       };
       await drag(row("Radio"), row(titles[1]));
       await shows(["# Harbour", `- ${titles[0]}`, "- Radio", `- ${titles[1]}`]);
-      await drag(row("Radio"), row(titles[1]), 40);
+      await drag(row("Radio"), row(titles[1]), 26);
       await shows(["# Harbour", `- ${titles[0]}`, `- ${titles[1]}`, "Radio"]);
     });
 

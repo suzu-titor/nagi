@@ -1,5 +1,6 @@
 import type { ResearchSource } from "../../lib/commands/research";
 import type { MenuItem } from "../../ui";
+import { askAcross } from "./ask";
 import { openLive, readAgain, reading } from "./collect";
 import { setEditingSource, setNaming } from "./dialog-state";
 import { attempt, deleteSource, folders, moveSource, sources, updateSource } from "./state";
@@ -23,6 +24,13 @@ export function sourceMenu(source: ResearchSource): MenuItem[] {
   const at = group.findIndex((s) => s.id === source.id);
   const others = folders.filter((f) => f.id !== source.folderId);
   return [
+    {
+      label: "Add to conversation",
+      icon: "agent",
+      hint: "A",
+      disabled: !source.characters,
+      onSelect: () => void askAcross([source]),
+    },
     ...(source.url
       ? [
           {

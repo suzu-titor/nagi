@@ -39,13 +39,7 @@ function setup(options: { mounted?: boolean; open?: boolean; body?: string } = {
   render(() => (
     <>
       {options.mounted !== false && (
-        <Notebook
-          workspaceId="w1"
-          full={true}
-          onFull={() => {}}
-          onOpenUrl={() => {}}
-          onBuild={() => {}}
-        />
+        <Notebook workspaceId="w1" full={true} onFull={() => {}} onOpenUrl={() => {}} />
       )}
       <SaveToNotebook />
     </>

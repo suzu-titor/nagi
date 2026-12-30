@@ -13,7 +13,7 @@ const forPlatform = (keys: (string | undefined)[]) =>
 
 describe("shortcuts a page hands over before Nagi has spoken", () => {
   it("are the ones Nagi comes with", () => {
-    const own = [...KEY_ACTIONS.flatMap((a) => a.keys), ...WINDOW_KEYS];
+    const own = [...KEY_ACTIONS.filter((a) => !a.when).flatMap((a) => a.keys), ...WINDOW_KEYS];
     expect(forPlatform(listed("DEFAULTS")).sort()).toEqual(own.sort());
   });
   it("leave finding and zooming to apps and PDFs", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentsAsAttachments, fileTree, parseDiff, wordsOf } from "./diff";
+import { commentsAsAttachments, fileTree, findInDiff, parseDiff, wordsOf } from "./diff";
 
 describe("parseDiff", () => {
   it("numbers added, removed and unchanged lines", () => {
@@ -95,5 +95,15 @@ describe("words, tree and comments", () => {
       },
     ]);
     expect(chips[0]).toMatchObject({ kind: "comment", path: "src/tides.ts", from: 3, to: 4 });
+  });
+
+  it("finds matching lines across parsed diff files case-insensitively", () => {
+    const files = parseDiff(
+      "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n-const oldClamp = 1;\n+const newClamp = 2;\n return newClamp;\n",
+    );
+    const hits = findInDiff(files, "CLAMP");
+    expect(hits).toHaveLength(3);
+    expect(hits[0]).toMatchObject({ path: "a.ts", hunkIndex: 0, lineIndex: 0 });
+    expect(findInDiff(files, "   ")).toEqual([]);
   });
 });

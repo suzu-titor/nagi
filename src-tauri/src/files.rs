@@ -4,6 +4,7 @@ use crate::{
     error::{AppError, Result},
     store::Store,
 };
+use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::OptionalExtension;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -15,8 +16,17 @@ use std::{
 use tauri::State;
 
 const MAX_TEXT: u64 = 4 * 1024 * 1024;
+const MAX_IMAGE: u64 = 10 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5_000;
 const HIDDEN: &[&str] = &[".git", "node_modules", "target", "dist", ".venv"];
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileImage {
+    pub path: String,
+    pub data_url: String,
+    pub bytes: u64,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +301,54 @@ pub fn file_list(
     list(&project_root(&store, &workspace_id)?, &path)
 }
 
+fn image_mime(relative: &str) -> Option<&'static str> {
+    let ext = Path::new(relative)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        _ => None,
+    }
+}
+
+/// Reads an allowlisted raster image inside the project as a `data:` URI for preview.
+pub fn read_image(root: &Path, relative: &str) -> Result<FileImage> {
+    let mime = image_mime(relative).ok_or_else(|| {
+        AppError::Invalid("That file type cannot be previewed as an image.".into())
+    })?;
+    let path = resolve(root, relative)?;
+    let meta = fs::metadata(&path)
+        .map_err(|_| AppError::NotFound("That file no longer exists.".into()))?;
+    if !meta.is_file() {
+        return Err(AppError::Invalid("That is not a file.".into()));
+    }
+    if meta.len() > MAX_IMAGE {
+        return Err(AppError::Invalid("This image is larger than 10 MB.".into()));
+    }
+    let bytes = fs::read(&path)?;
+    let len = bytes.len() as u64;
+    Ok(FileImage {
+        path: relative.into(),
+        data_url: format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
+        bytes: len,
+    })
+}
+
+#[tauri::command(async)]
+pub fn file_read_image(
+    store: State<'_, Store>,
+    workspace_id: String,
+    path: String,
+) -> Result<FileImage> {
+    read_image(&project_root(&store, &workspace_id)?, &path)
+}
+
 #[tauri::command(async)]
 pub fn file_read(
     store: State<'_, Store>,
@@ -314,6 +372,152 @@ pub fn file_write(
         &text,
         base_hash.as_deref(),
     )
+}
+
+fn require_non_empty(relative: &str) -> Result<&str> {
+    let trimmed = relative.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Invalid("Give the file or folder a name.".into()));
+    }
+    Ok(trimmed)
+}
+
+pub fn create(root: &Path, relative: &str, folder: bool) -> Result<()> {
+    let relative = require_non_empty(relative)?;
+    let target = resolve(root, relative)?;
+    if target == root {
+        return Err(AppError::Forbidden(
+            "Cannot create the project folder.".into(),
+        ));
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(AppError::Invalid(
+            "Something with that name already exists.".into(),
+        ));
+    }
+    if folder {
+        fs::create_dir_all(&target)?;
+    } else {
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)?;
+    }
+    Ok(())
+}
+
+pub fn rename(root: &Path, path: &str, to: &str) -> Result<()> {
+    let path = require_non_empty(path)?;
+    let to = require_non_empty(to)?;
+    let from = resolve(root, path)?;
+    let dest = resolve(root, to)?;
+    if from == root || dest == root {
+        return Err(AppError::Forbidden(
+            "Cannot rename the project folder.".into(),
+        ));
+    }
+    if fs::symlink_metadata(&from).is_err() {
+        return Err(AppError::NotFound("That item no longer exists.".into()));
+    }
+    let same_case_insensitive = from
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&dest.to_string_lossy());
+    if !same_case_insensitive && fs::symlink_metadata(&dest).is_ok() {
+        return Err(AppError::Invalid(
+            "Something with that name already exists.".into(),
+        ));
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&from, &dest)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) fn move_to_recycle_bin(target: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
+        SHFILEOPSTRUCTW,
+    };
+
+    let clean = plain(target);
+    let mut wide: Vec<u16> = clean.as_os_str().encode_wide().collect();
+    wide.push(0);
+    wide.push(0);
+    let mut op = SHFILEOPSTRUCTW {
+        hwnd: Default::default(),
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(wide.as_ptr()),
+        pTo: PCWSTR::null(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16,
+        fAnyOperationsAborted: Default::default(),
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: PCWSTR::null(),
+    };
+    // SAFETY: `wide` is double-NUL terminated and outlives the synchronous call.
+    let status = unsafe { SHFileOperationW(&raw mut op) };
+    if status != 0 || op.fAnyOperationsAborted.as_bool() {
+        return Err(AppError::Unavailable(
+            "Could not move that item to the Recycle Bin.".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn move_to_recycle_bin(target: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(target)?;
+    if meta.is_dir() {
+        fs::remove_dir_all(target)?;
+    } else {
+        fs::remove_file(target)?;
+    }
+    Ok(())
+}
+
+pub fn delete(root: &Path, path: &str) -> Result<()> {
+    let path = require_non_empty(path)?;
+    let target = resolve(root, path)?;
+    if target == root {
+        return Err(AppError::Forbidden(
+            "Cannot delete the project folder.".into(),
+        ));
+    }
+    if fs::symlink_metadata(&target).is_err() {
+        return Err(AppError::NotFound("That item no longer exists.".into()));
+    }
+    move_to_recycle_bin(&target)
+}
+
+#[tauri::command(async)]
+pub fn file_create(
+    store: State<'_, Store>,
+    workspace_id: String,
+    path: String,
+    folder: bool,
+) -> Result<()> {
+    create(&project_root(&store, &workspace_id)?, &path, folder)
+}
+
+#[tauri::command(async)]
+pub fn file_rename(
+    store: State<'_, Store>,
+    workspace_id: String,
+    path: String,
+    to: String,
+) -> Result<()> {
+    rename(&project_root(&store, &workspace_id)?, &path, &to)
+}
+
+#[tauri::command(async)]
+pub fn file_delete(store: State<'_, Store>, workspace_id: String, path: String) -> Result<()> {
+    delete(&project_root(&store, &workspace_id)?, &path)
 }
 
 #[cfg(test)]
@@ -457,6 +661,18 @@ mod tests {
     }
 
     #[test]
+    fn reads_allowlisted_images_and_refuses_svg_or_escape() {
+        let (_dir, root) = project();
+        fs::write(root.join("icon.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(root.join("vec.svg"), "<svg/>").unwrap();
+        let img = read_image(&root, "icon.png").unwrap();
+        assert!(img.data_url.starts_with("data:image/png;base64,"));
+        assert_eq!(img.bytes, 8);
+        assert!(read_image(&root, "vec.svg").is_err());
+        assert!(read_image(&root, "../secret.png").is_err());
+    }
+
+    #[test]
     fn refuses_writing_over_an_oversized_file() {
         let (_dir, root) = project();
         let big = root.join("huge.txt");
@@ -472,5 +688,35 @@ mod tests {
             Err(AppError::Invalid(_))
         ));
         assert_eq!(fs::metadata(&big).unwrap().len(), MAX_TEXT + 1);
+    }
+
+    #[test]
+    fn creates_renames_and_deletes_inside_the_project() {
+        let (_dir, root) = project();
+        create(&root, "src/notes", true).unwrap();
+        assert!(root.join("src/notes").is_dir());
+        create(&root, "src/notes/hello.txt", false).unwrap();
+        assert!(root.join("src/notes/hello.txt").is_file());
+        // Duplicate create is refused.
+        assert!(create(&root, "src/notes/hello.txt", false).is_err());
+
+        rename(&root, "src/notes/hello.txt", "src/notes/world.txt").unwrap();
+        assert!(!root.join("src/notes/hello.txt").exists());
+        assert!(root.join("src/notes/world.txt").is_file());
+
+        delete(&root, "src/notes/world.txt").unwrap();
+        assert!(!root.join("src/notes/world.txt").exists());
+    }
+
+    #[test]
+    fn refuses_create_rename_delete_outside_or_reserved() {
+        let (_dir, root) = project();
+        create(&root, "safe.txt", false).unwrap();
+        for bad in ["../escape.txt", ".git/hooks/x", "CON.txt", "NUL", ""] {
+            assert!(create(&root, bad, false).is_err(), "create {bad}");
+            assert!(rename(&root, "safe.txt", bad).is_err(), "rename to {bad}");
+            assert!(delete(&root, bad).is_err(), "delete {bad}");
+        }
+        assert!(delete(&root, ".").is_err());
     }
 }

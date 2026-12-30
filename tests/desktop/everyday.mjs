@@ -53,6 +53,7 @@ async function localSite() {
       <a href="/setup.exe" download="setup.exe">Get installer</a>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return {
     origin: `http://127.0.0.1:${server.address().port}`,
     finishDownloads: () => {

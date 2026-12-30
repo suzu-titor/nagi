@@ -406,3 +406,15 @@ describe("the sound of a tab", () => {
     await screen.findByRole("button", { name: "Reload page" });
   });
 });
+
+describe("the space switch when the sidebar is away", () => {
+  it("stays visible at the foot of the window", async () => {
+    await open({});
+    expect(document.querySelector(".sh-foot")).toBeNull();
+    setSession("panels", "browse", "railOpen", false);
+    await waitFor(() => expect(rail()).toBeNull());
+    const foot = document.querySelector<HTMLElement>(".sh-foot");
+    expect(foot).toBeTruthy();
+    expect(within(foot as HTMLElement).getByRole("radiogroup", { name: "Layout" })).toBeTruthy();
+  });
+});

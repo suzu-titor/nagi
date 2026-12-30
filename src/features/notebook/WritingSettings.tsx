@@ -4,7 +4,7 @@ import type { Workspace } from "../../lib/contracts";
 import type { Writing } from "../../lib/prefs/use";
 import { Choice, Group } from "../settings/parts";
 import { saveSection } from "../shell/data";
-import { isBrowsing } from "../shell/workspaces";
+import { isInternet } from "../spaces/state";
 import { loadedProject, loadNotebooks, nameOf, notebooks, tell } from "./pages";
 import { writing } from "./writing";
 
@@ -49,7 +49,7 @@ export function WritingSettings() {
     return notebooks.some((b) => b.id === id) ? (id as string) : "";
   };
   const where = (project: Workspace) =>
-    isBrowsing(project) ? "while no project is open" : `in ${project.name}`;
+    isInternet(project) ? "while no project is open" : `in ${project.name}`;
 
   return (
     <>

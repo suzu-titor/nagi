@@ -27,7 +27,8 @@ use tauri::{
     webview::{NewWindowFeatures, NewWindowResponse, WebviewBuilder},
     window::WindowBuilder,
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
-    Rect, Theme, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Rect, Theme, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 
 #[cfg(windows)]
@@ -514,6 +515,57 @@ fn sign_in_window(
     Some(window)
 }
 
+/// A page of its own to sign in on, over the window it was asked for in. It is of the tabs'
+/// profile, so whoever is signed in there presses once. `closed` hears when the person closes it.
+pub(crate) fn sign_in_page(
+    app: &AppHandle,
+    over: &Window,
+    url: Url,
+    title: &str,
+    closed: impl Fn() + Send + 'static,
+) -> Option<String> {
+    const SIZE: (f64, f64) = (520.0, 700.0);
+    let n = app.state::<SideApps>().next.fetch_add(1, Ordering::Relaxed);
+    let label = format!("signin-{n}");
+    let handle = app.clone();
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
+        .data_directory(app.state::<Store>().1.join("pages"))
+        .browser_extensions_enabled(true)
+        .inner_size(SIZE.0, SIZE.1)
+        .min_inner_size(360.0, 400.0)
+        .title(format!("Sign in to {title}"))
+        .scroll_bar_style(crate::overlay_scrollbars())
+        .on_navigation(|u| u.as_str() == "about:blank" || web_url(u.as_str()).is_ok())
+        // "Continue with Google" and the like open one of their own.
+        .on_new_window(move |url, features| {
+            sign_in_window(&handle, &url, features).map_or(NewWindowResponse::Deny, |window| {
+                NewWindowResponse::Create { window }
+            })
+        });
+    if let Some(args) = browser::pages_browser_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
+    let place = over.scale_factor().ok().zip(over.outer_position().ok());
+    if let Some(((scale, at), size)) = place.zip(over.outer_size().ok()) {
+        let (at, size) = (at.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+        let x = at.x + (size.width - SIZE.0) / 2.0;
+        let y = at.y + ((size.height - SIZE.1) / 2.0).max(0.0);
+        builder = builder.position(x, y);
+    }
+    #[cfg(windows)]
+    if let Ok(owner) = over.hwnd() {
+        builder = builder.owner_raw(owner);
+    }
+    let window = builder.build().ok()?;
+    native::install_popup(&window, app);
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            closed();
+        }
+    });
+    Some(label)
+}
+
 /// Starts the one thread that puts closed panels to sleep and later ends their pages.
 fn watch(app: &AppHandle) {
     let apps = app.state::<SideApps>();
@@ -626,6 +678,9 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds, under: Option<bool>
         crate::frame::fit_corners(&app, &id);
     }
     w.show()?;
+    if let Some(window) = app.get_window(MAIN_WINDOW) {
+        browser::take_front(&app, &window, &w);
+    }
     tell(&app, state_of(&app, &id));
     Ok(())
 }
@@ -681,6 +736,7 @@ pub fn apps_hide(app: AppHandle, id: String) -> Result<()> {
     if browser::save_memory_enabled(&app) && !audible && !background {
         native::use_less_memory(&w);
     }
+    browser::front_again(&app);
     Ok(())
 }
 
@@ -753,7 +809,8 @@ pub(crate) fn move_to(app: &AppHandle, page: &Webview, window: &tauri::Window) -
     app.run_on_main_thread(move || {
         let _ = tx.send(page.reparent(&window));
     })?;
-    rx.recv_timeout(Duration::from_secs(10))
+    // Without it the page is lost with all that is in it, so a busy computer gets its time.
+    rx.recv_timeout(Duration::from_secs(30))
         .map_err(|_| AppError::Unavailable("The app's page did not move.".into()))??;
     Ok(())
 }

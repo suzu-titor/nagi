@@ -52,7 +52,12 @@ pub fn recover(store: &Store) -> Result<()> {
 fn mark(store: &Store) -> Result<()> {
     let mut conn = store.conn();
     let tx = conn.transaction()?;
+    tx.execute("UPDATE threads SET queue_held=1,send_after=NULL WHERE id IN (SELECT thread_id FROM waiting_messages)",[])?;
     let now = now_ms();
+    tx.execute(
+        "UPDATE agent_runs SET choices=NULL WHERE choices IS NOT NULL",
+        [],
+    )?;
     tx.execute(
         "UPDATE approvals SET answer = 'expired', answered_at = ?1 WHERE answer IS NULL",
         [now],
@@ -79,7 +84,13 @@ fn mark(store: &Store) -> Result<()> {
          WHERE state IN ('queued', 'running', 'waiting')",
         params![now, NEVER_STARTED, CUT_OFF],
     )?;
-    tx.execute("DELETE FROM threads WHERE temporary = 1", [])?;
+    // One that handed on a research or a build stays: that work still leads back to it.
+    tx.execute(
+        "DELETE FROM threads WHERE temporary = 1
+           AND id NOT IN (SELECT thread_id FROM handoffs WHERE thread_id IS NOT NULL)
+           AND id NOT IN (SELECT from_thread_id FROM handoffs WHERE from_thread_id IS NOT NULL)",
+        [],
+    )?;
     tx.commit()?;
     Ok(())
 }

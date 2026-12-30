@@ -1,4 +1,5 @@
 import type { Component } from "solid-js";
+import type { Arrival } from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
 import type { ConversationProps } from "../conversation";
 
@@ -11,8 +12,6 @@ export interface NotebookPaneProps {
   /** Hides the notebook, where there is something behind it. */
   onClose?: () => void;
   onOpenUrl: (url: string) => void;
-  /** Continues in Build with what the notebook prepared. */
-  onBuild: () => void;
 }
 
 /** What the shell decides about a conversation. The app adds the rest. */
@@ -29,7 +28,7 @@ export interface ShellPanes {
   notebook: Component<NotebookPaneProps>;
   conversation: Component<ConversationPaneProps>;
   /** Research's home, a source or a comparison, where the page would be. */
-  research: Component<{ onBuild: () => void }>;
+  research: Component;
   /** Research's own part of the sidebar. */
   researchList: Component;
   changes: Component;
@@ -56,7 +55,8 @@ export interface ShellActions {
   toggleBookmark: (tabId: string) => Work;
   /** Keeps the page's selected passage in the notebook. */
   keepSelection: (tabId: string) => Work;
-  openWorkspace: (target: Workspace) => Work;
+  /** `at` is where in it to arrive. Without it everything is as it was left there. */
+  openWorkspace: (target: Workspace, at?: Arrival) => Work;
   closeWorkspace: () => Work;
   setTabPinned: (id: string, pinned: boolean) => Work;
 }

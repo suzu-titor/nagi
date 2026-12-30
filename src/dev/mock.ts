@@ -17,7 +17,8 @@
  * ?tabs=left|right and ?compact=1 arrange the sidebar, ?apps=, ?ask= and ?notebook= take a side,
  * ?small=1 makes tabs compact, ?panels=agent,notebook opens them, and ?face=stacked, or any other,
  * chooses the clock. ?wall=sky puts the start screen's sky behind the new tab page.
- * ?groups=1 puts some of the tabs in groups.
+ * ?groups=1 puts some of the tabs in groups, and ?full=1 fills one mode with 8 projects and 60 tabs.
+ * ?buildpage=1 has the page of Build as a drawing, and ?buildpage=slow only after a while.
  * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
@@ -41,14 +42,21 @@ import { defaultSession } from "../lib/session";
 import { SETTINGS } from "../lib/settings";
 import { appHandlers, mockApps } from "./mock-apps";
 import { buildP1Handlers } from "./mock-build-p1";
+import { buildP2Handlers } from "./mock-build-p2";
+import { buildP3Handlers } from "./mock-build-p3";
+import { buildP4Handlers } from "./mock-build-p4";
 import { buildP6Handlers } from "./mock-build-p6";
+import { buildP7Handlers } from "./mock-build-p7";
+import { buildSpaceHandlers } from "./mock-build-space";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
 import { notebookHandlers } from "./mock-notebook";
 import { mockAi, pageHandlers } from "./mock-pages";
+import { song } from "./mock-player";
 import { researchHandlers } from "./mock-research";
 import { settingsHandlers } from "./mock-settings";
+import { spaceHandlers } from "./mock-spaces";
 import { systemHandlers } from "./mock-system";
 import { themeHandlers } from "./mock-themes";
 import { threadHandlers } from "./mock-threads";
@@ -75,6 +83,13 @@ let projects: Workspace[] = first
       project("Field recorder", "field-recorder", 76),
       project("Paper weights", "studio\\paper-weights", 200),
       project("Northbound", "northbound", 420),
+      ...(options.has("full")
+        ? [
+            project("Workshop shelves", "workshop-shelves", 500),
+            project("Recipes from the coast", "recipes", 600),
+            project("Parser", "parser", 700),
+          ]
+        : []),
     ];
 const [tide] = projects;
 
@@ -108,6 +123,24 @@ let tabs: Tab[] = tide
       tab(tide.id, "Tide tables preview", "http://localhost:5173/", 4),
     ]
   : [];
+// The other projects have tabs of their own, seen when they are unfolded.
+const OTHERS = [
+  ["Trail map tiles", "https://maps.example.org/tiles"],
+  ["Lamp shade patterns", "https://craft.example.net/shades"],
+  ["Weather for the ridge", "https://weather.example.org/ridge"],
+  ["Forum: quiet motors", "https://forum.example.com/motors"],
+  ["Sample rates explained", "https://audio.example.org/rates"],
+  ["Order 2210", "https://shop.example.com/orders"],
+  ["Opening hours", "https://library.example.org/hours"],
+  ["Glossary", "https://words.example.net/"],
+] as const;
+projects.slice(1).forEach(({ id }, n) => {
+  const many = options.has("full") ? 5 + ((n * 3) % 8) : 2 + (n % 3);
+  for (let i = 0; i < many; i += 1) {
+    const [title, url] = OTHERS[(n + i) % OTHERS.length] ?? OTHERS[0];
+    tabs.push(tab(id, title, url, i));
+  }
+});
 const closed: Tab[] = [];
 let tabGroups: TabGroup[] = [];
 // ?groups=1 puts some of the tabs in groups.
@@ -119,7 +152,7 @@ if (tide && new URLSearchParams(location.search).has("groups")) {
     ...{ id: id("group"), workspaceId: tide.id, name: name as string, collapsed: false },
     color: color as GroupColor,
   }));
-  tabs.forEach((t, i) => {
+  tabs.slice(0, 4).forEach((t, i) => {
     t.groupId = [null, tabGroups[0]?.id, tabGroups[0]?.id, tabGroups[1]?.id][i] ?? null;
   });
 }
@@ -252,7 +285,7 @@ for (const t of tabs) titles.set(t.url, t.title);
 
 const browsing: Workspace = {
   id: "browsing",
-  name: "Browsing",
+  name: "Internet",
   path: null,
   trusted: false,
   createdAt: now,
@@ -263,10 +296,7 @@ const pages = pageHandlers(() => tabs, tabs[1]?.id ?? "");
 
 const books = notebookHandlers(known);
 const baseThreads = threadHandlers(known, tabs[1]);
-const handlers: Handlers = {
-  ...books,
-  ...handoffHandlers(),
-  ...researchHandlers(known, books),
+const p1Threads: Handlers = {
   ...baseThreads,
   ...buildP1Handlers(baseThreads, {
     list: () => projects,
@@ -274,14 +304,40 @@ const handlers: Handlers = {
       projects = [w, ...projects];
     },
   }),
+};
+const p3 = buildP3Handlers(p1Threads, tide?.id);
+if (tide && p3.initialThreadId) {
+  const s = sessions.get(tide.id);
+  if (s) s.talks.build.threadId = p3.initialThreadId;
+}
+const handlers: Handlers = {
+  ...books,
+  ...handoffHandlers(),
+  ...researchHandlers(known, books),
+  ...p1Threads,
+  ...buildP2Handlers(p1Threads),
+  ...p3.handlers,
   ...buildP6Handlers,
+  ...buildP7Handlers(tide?.id),
   ...pages.handlers,
+  ...buildP4Handlers,
   ...systemHandlers(() => settings, tide?.id ?? null),
   ...themeHandlers,
   ...settingsHandlers,
   ...newtabHandlers(closed),
   ...windowHandlers(),
+  ...buildSpaceHandlers(),
   ...appHandlers(),
+  ...spaceHandlers({
+    browsing,
+    projects: () => projects,
+    add: (home) => {
+      projects = [...projects, home];
+    },
+    tabs: () => tabs,
+    groups: () => tabGroups,
+    together: options.has("full"),
+  }),
   workspace_browsing: () => browsing,
   workspace_list: () => projects,
   workspace_open_folder: ({ path }) => {
@@ -358,6 +414,8 @@ const handlers: Handlers = {
     Object.assign(find(tabs, id), { volume, muted });
     return true;
   },
+  tab_media: () => song(),
+  tab_media_act: ({ act, to }) => song(act, to),
   tab_group_list: ({ workspaceId }) => tabGroups.filter((g) => g.workspaceId === workspaceId),
   tab_group_create: ({ workspaceId, color }) => {
     const made: TabGroup = { id: id("group"), workspaceId, name: "", color, collapsed: false };

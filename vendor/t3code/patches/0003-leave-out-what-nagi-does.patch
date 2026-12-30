@@ -1,0 +1,2239 @@
+diff --git a/apps/server/src/project/ManagedProjectFolders.ts b/apps/server/src/project/ManagedProjectFolders.ts
+index 050e0e01e9d48a77652af8b7e42026561430bf45..3af0deafb16b1ff3611bc859d1bf215aee342ffd 100644
+--- a/apps/server/src/project/ManagedProjectFolders.ts
++++ b/apps/server/src/project/ManagedProjectFolders.ts
+@@ -213,7 +213,7 @@ function namedProjectReadme(name: string): string {
+     "",
+     `# ${name}`,
+     "",
+-    "Created in [T3 Code](https://t3.codes).",
++    "Created in T3 Code.",
+     "",
+   ].join("\n");
+ }
+diff --git a/apps/web/index.html b/apps/web/index.html
+index 1a4a0e5f780a9d679cf5b0c129f30d43a067f678..a1f8d5a110d92393a6af43bce2de3d56689a676e 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -12,8 +12,8 @@
+     <link rel="manifest" href="/manifest.webmanifest" />
+     <script>
+       (() => {
+-        const LIGHT_BACKGROUND = "#ffffff";
+-        const DARK_BACKGROUND = "#000000";
++        const LIGHT_BACKGROUND = "#e4e4e2";
++        const DARK_BACKGROUND = "#212120";
+         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
+         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
+         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
+@@ -402,14 +402,14 @@
+       }
+ 
+       body {
+-        background: #ffffff;
++        background: #e4e4e2;
+         color: #262626;
+         font-family:
+           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+       }
+ 
+       html.dark body {
+-        background: #000000;
++        background: #212120;
+         color: #f5f5f5;
+       }
+ 
+@@ -439,12 +439,6 @@
+         height: 96px;
+       }
+ 
+-      #boot-shell-logo {
+-        width: 64px;
+-        height: 64px;
+-        object-fit: contain;
+-      }
+-
+       #boot-shell-progress {
+         position: absolute;
+         top: calc(100% + 8px);
+@@ -740,8 +734,7 @@
+   <body>
+     <div id="root">
+       <div id="boot-shell">
+-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
+-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
++        <div id="boot-shell-card">
+           <div id="boot-shell-progress" hidden>
+             <p id="boot-shell-progress-title">Finishing update</p>
+             <div id="boot-shell-progress-track" aria-hidden="true">
+diff --git a/apps/web/src/browser/openFileInPreview.ts b/apps/web/src/browser/openFileInPreview.ts
+index a5334f641944fabaa1ef182dec16c435df945a03..8f2437200b062e923149c7759a82323614cc3f85 100644
+--- a/apps/web/src/browser/openFileInPreview.ts
++++ b/apps/web/src/browser/openFileInPreview.ts
+@@ -27,8 +27,10 @@ import {
+   useRightPanelStore,
+ } from "~/rightPanelStore";
+ 
++import { toNagiPage } from "~/nagi/toNagi";
++
+ import { resolveBrowserDefaults } from "./browserDefaults";
+-import { getMessages, msg } from "gt-react";
++import { msg } from "gt-react";
+ import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
+ 
+ export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
+@@ -130,13 +132,17 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
+     AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
+   >
+ > {
++  // Nagi is a browser: a page of the project opens in a tab of it.
++  const own = mediaFileReference(input.filePath, input.workspaceRoot).relativePath;
++  if (own !== undefined) {
++    toNagiPage(input.threadRef.threadId, own);
++    return AsyncResult.success(undefined);
++  }
+   if (!isPreviewAvailableFor(input.threadRef.environmentId)) {
+     return AsyncResult.failure(
+       Cause.fail(
+         new BrowserPreviewUnavailableError({
+-          message: (await getMessages())(
+-            msg("The integrated browser is unavailable in this runtime."),
+-          ),
++          message: "This file is outside the project, so it can't be opened here.",
+         }),
+       ),
+     );
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d5709540f 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -23,7 +23,6 @@ import {
+   isRichTextBoldShortcut,
+   isSidebarToggleShortcut,
+   resolveShortcutCommand,
+-  shortcutLabelForCommand,
+ } from "../keybindings";
+ import { isEditableFocused } from "../lib/editableFocus";
+ import { isPreviewFocused } from "../lib/previewFocus";
+@@ -34,7 +33,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
+ import { cn, isMacPlatform } from "../lib/utils";
+ import { readPagePanelRef } from "../state/pagePanel";
+ import { primaryServerKeybindingsAtom } from "../state/server";
+-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
++import { useClientSettings } from "../hooks/useSettings";
+ import {
+   PanelAnimationSuppressionProvider,
+   usePanelAnimationSettings,
+@@ -47,7 +46,6 @@ import ThreadSidebar from "./Sidebar";
+ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+ import { isAppModalPage } from "./sidebar/mainAppLocation";
+ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+-import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+ import {
+   clampThreadSidebarWidth,
+   resolveInitialThreadSidebarWidth,
+@@ -60,15 +58,13 @@ import {
+   Sidebar,
+   SidebarProvider,
+   SidebarRail,
+-  SidebarTrigger,
+   useMobileSidebarSheetMounted,
+   useSidebar,
+-  useSidebarVisibility,
+ } from "./ui/sidebar";
++import { NAGI_SIDEBAR } from "../nagi/nagi";
+ import { appAtomRegistry } from "../rpc/atomRegistry";
+ import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
+ import { resolveThreadRouteRef } from "../threadRoutes";
+-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+ 
+ const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+ 
+@@ -323,7 +319,6 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+ }
+ 
+ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+-  const gt = useGT();
+   const router = useRouter();
+   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
+   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
+@@ -331,12 +326,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+   const { toggleSidebar } = useSidebar();
+   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+-  const isSidebarVisible = useSidebarVisibility();
+-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
+-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+-  const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
+-    context: { usagePageOpen },
+-  });
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
+   useEffect(() => {
+@@ -380,8 +369,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+       if (action === "sidebar.toggle") toggleSidebar();
+     });
++    // The button for it is in Nagi's own bar, above this page.
++    window.addEventListener(NAGI_SIDEBAR, toggleSidebar);
+     return () => {
+       window.removeEventListener("keydown", onKeyDown, true);
++      window.removeEventListener(NAGI_SIDEBAR, toggleSidebar);
+       unsubscribe?.();
+     };
+   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+@@ -402,26 +394,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+       )}
+       data-sidebar-control=""
+     >
+-      {showSidebar ? (
+-        <SharedTooltipTrigger
+-          render={
+-            <SidebarTrigger
+-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+-              className={cn(
+-                "pointer-events-auto",
+-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+-              )}
+-              aria-label={gt`Toggle main sidebar`}
+-            />
+-          }
+-          label={
+-            shortcutLabel
+-              ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
+-              : gt`Toggle main sidebar`
+-          }
+-          side="bottom"
+-        />
+-      ) : null}
+     </div>
+   );
+ }
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..cf9b5d45a9889fcae9d8b65648e8fba0bbc8fe37 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -264,6 +264,8 @@ import {
+   threadHandoffSendBlockReason,
+   useThreadHandoffBannerItem,
+ } from "./chat/ThreadHandoffBanner";
++import { useReviewBanner } from "../nagi/review";
++import { nagiWaits } from "../nagi/usual";
+ import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
+ import { ComposerContextPermissions } from "./ComposerContextPermissions";
+ import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
+@@ -1220,8 +1222,9 @@ export default function ChatView(props: ChatViewProps) {
+   const [, setThreadErrorBannerDismissTick] = useState(0);
+   const threadErrorIsServerRuntimeError =
+     localServerError === null && visibleThreadError === serverRuntime?.lastError;
+-  const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
+-    .settings.defaultRuntimeMode;
++  const defaultRuntimeMode = nagiWaits.or(
++    resolveProjectSettings(settings, activeThread?.projectId ?? null).settings.defaultRuntimeMode,
++  );
+   const runtimeMode =
+     composerRuntimeMode ??
+     (isServerThread ? activeThread?.runtimeMode : undefined) ??
+@@ -2158,7 +2161,9 @@ export default function ChatView(props: ChatViewProps) {
+   const diffAvailable =
+     isGitRepo ||
+     (activeProject?.trackedFolders?.length ?? 0) > 0 ||
+-    turnDiffSummaries.some((summary) => summary.repositories !== undefined);
++    turnDiffSummaries.some(
++      (summary) => summary.repositories !== undefined || summary.status === "ready",
++    );
+   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
+   const showProviderSubagentBar = isProviderSubagent;
+   const composerMounted = !showProviderSubagentBar;
+@@ -3211,8 +3216,17 @@ export default function ChatView(props: ChatViewProps) {
+     messages,
+   );
+   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
++  const reviewBannerItem = useReviewBanner({
++    threadRef: isServerThread ? activeThreadRef : null,
++    working: isWorking,
++    copy: activeThreadWorktreePath !== null,
++    onOpenChanges: openChangesFromThreadPanelStable,
++    changesOpen: diffOpen,
++  });
+   const composerBannerItems = (() => {
+-    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
++    const handoffItems = [threadHandoffBannerItem, reviewBannerItem].filter(
++      (item) => item !== null,
++    );
+     const fallbackSelection = draftFallback?.selection;
+     const defaultSelection =
+       draftDefaultModelSelection ??
+@@ -4253,6 +4267,7 @@ export default function ChatView(props: ChatViewProps) {
+               originThreadEnvironmentId={originRef?.environmentId}
+               originThreadId={originRef?.threadId}
+               rightPanelOpen={inlineRightPanelOwnsTitleBar}
++              reviewing={reviewBannerItem !== null}
+               // A pop-out is pinned to its thread, so its project is a label there.
+               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+               {...(activeDraftLogicalProjectKey
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 176267c239a9329c67f58084a113a23511113a96..3a568861c3ffd726040c4f7d0657ba95baa50254 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -66,7 +66,6 @@ import {
+   BotIcon,
+   BugIcon,
+   ChartNoAxesColumnIcon,
+-  GiftIcon,
+   CheckIcon,
+   ChevronRightIcon,
+   CornerLeftUpIcon,
+@@ -660,7 +659,7 @@ function OpenCommandPaletteDialog(props: {
+   const activeThreadHasSubagents = useThreadHasSubagents(
+     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+   );
+-  const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
++  const { changeThemeItem, changeAppearanceItem } = useCommandPaletteThemeItems();
+   const portForwardItem = useCommandPalettePortForwardItem({
+     activeThread: activeThread ?? null,
+     query: deferredQuery,
+@@ -1669,18 +1668,6 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
+-  if (triageEnvironmentId !== null && canTriage) {
+-    actionItems.push({
+-      kind: "action",
+-      value: "action:triage",
+-      searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
+-      title: gt`Triage an issue`,
+-      description: gt`An agent investigates a T3 Code problem and helps file an issue`,
+-      icon: <BugIcon className={ITEM_ICON_CLASS} />,
+-      run: () => startTriage(triageEnvironmentId),
+-    });
+-  }
+-
+   const desktopBridge = window.desktopBridge;
+   if (desktopBridge?.chooseCustomFrontend && desktopBridge.restoreBundledFrontend) {
+     const { chooseCustomFrontend, restoreBundledFrontend } = desktopBridge;
+@@ -2024,20 +2011,16 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
+-  actionItems.push(changeThemeItem);
+-  actionItems.push(changeAppearanceItem);
+ 
+-  actionItems.push(themeEditorItem);
+ 
+   actionItems.push({
+     kind: "action",
+     value: "action:toggle-boring-sidebar",
+-    title: boringSidebarEnabled ? gt`Turn off boring sidebar` : gt`Turn on boring sidebar`,
++    title: boringSidebarEnabled ? "List threads without their projects" : "List threads under their projects",
+     searchTerms: [
+-      "toggle boring sidebar",
+       "group by project",
+       "project folders",
+-      gt`Boring sidebar (group by project)`,
++      "sidebar",
+     ],
+     icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+     run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
+@@ -2141,17 +2124,6 @@ function OpenCommandPaletteDialog(props: {
+     },
+   });
+ 
+-  actionItems.push({
+-    kind: "action",
+-    value: "action:wrapped",
+-    searchTerms: ["wrapped", "year", "recap", "review", "2026", "stats", "share"],
+-    title: gt`Open Wrapped 2026`,
+-    icon: <GiftIcon className={ITEM_ICON_CLASS} />,
+-    run: async () => {
+-      await navigate({ to: "/wrapped" });
+-    },
+-  });
+-
+   for (const direction of [1, -1] as const) {
+     const title =
+       direction === 1 ? gt`Focus Next Workspace Area` : gt`Focus Previous Workspace Area`;
+diff --git a/apps/web/src/components/ProjectFavicon.tsx b/apps/web/src/components/ProjectFavicon.tsx
+index dd80b5277e19d63e26755e35909f1eaeecf09d5d..52e7bab4095893bb2aa95c27684b00c6642efb9f 100644
+--- a/apps/web/src/components/ProjectFavicon.tsx
++++ b/apps/web/src/components/ProjectFavicon.tsx
+@@ -233,7 +233,7 @@ function ProjectFaviconFallback({
+   if (projectName && projectName.trim().length > 0) {
+     const identity = deriveProjectIdentity(projectName);
+     return (
+-      <ProjectMonogram text={identity.monogram} color={identity.color} className={className} />
++      <ProjectMonogram text={identity.monogram} color="gray" className={className} />
+     );
+   }
+ 
+diff --git a/apps/web/src/components/Sidebar.logic.ts b/apps/web/src/components/Sidebar.logic.ts
+index f50ab051942d764e140d1d473d25840eb81ae010..47bdf529aba2be7842f3330f350e134879a67fff 100644
+--- a/apps/web/src/components/Sidebar.logic.ts
++++ b/apps/web/src/components/Sidebar.logic.ts
+@@ -1277,8 +1277,8 @@ export function resolveThreadStatusPill(input: {
+   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+     return {
+       label: waitsOnlyOnUserAction(thread) ? msg("Needs you") : msg("Awaiting Input"),
+-      colorClass: "text-indigo-600 dark:text-indigo-300/90",
+-      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
++      colorClass: "text-amber-600 dark:text-amber-300/90",
++      dotClass: "bg-amber-500 dark:bg-amber-300/90",
+       pulse: false,
+     };
+   }
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 51e109708f545aa6c362b861cf95a3241b1f0706..ae651f56eba0642696ccaa7a974dc7bbce8b4892 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -1,5 +1,6 @@
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
++import { nagiAside } from "../nagi/nagi";
+ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+ import { attachSidebarTree } from "../lib/sidebarTree";
+ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+@@ -272,7 +273,7 @@ import {
+   SidebarThreadGroup,
+   useSidebarOutlines,
+ } from "./sidebar/SidebarThreadGroup";
+-import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
++import { SidebarChromeFooter } from "./sidebar/SidebarChrome";
+ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+@@ -1225,6 +1226,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   // loaded. The stored keys are left alone, so the scope returns with its project.
+   // An archived project's scope reads as all projects, matching the menu.
+   const scopeGroups = pickableProjectGroups(projectGroups);
++  const aside = useSyncExternalStore(nagiAside.watch, nagiAside.read);
++  const isAside = (group: SidebarProjectSnapshot) =>
++    group.memberProjects.every((project) => aside.has(project.id));
+   const resolveProjectScope = (keys: readonly string[]) =>
+     resolveSidebarProjectScope({
+       groups: projectGroups,
+@@ -1524,12 +1528,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     departingThreadKey,
+     folderGroups: boringSidebarEnabled
+       ? scopedProjectGroups.length === 0
+-        ? // An archived project keeps a folder for its active threads, below the rest.
+-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
++        ? // An archived project keeps a folder for its active threads, below the rest. So does one
++          // of another mode of Nagi.
++          [
++            ...scopeGroups.filter((group) => !isAside(group)),
++            ...scopeGroups.filter(isAside),
++            ...projectGroups.filter((project) => project.archived),
++          ]
+         : scopedProjectGroups
+       : null,
+     keepEmptyFolders: (group) =>
+-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
++      scopedProjectGroups.length > 0 || (!group.archived && (group.pinned || !isAside(group))),
+   });
+ 
+   const setThreadGroups = useSetThreadGroups();
+@@ -3783,7 +3792,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+   return (
+     <SidebarFolderDrop>
+-      <SidebarChromeHeader isElectron={isElectron} />
+       <SidebarContent
+         ref={sidebarContentRef}
+         className={cn(
+diff --git a/apps/web/src/components/T3AppIcon.tsx b/apps/web/src/components/T3AppIcon.tsx
+index 7e3ebef5692b1ae244838e6b89bcfa7c22c6b5b2..efd7311adf8beef6c1485759c57f9bcb15296504 100644
+--- a/apps/web/src/components/T3AppIcon.tsx
++++ b/apps/web/src/components/T3AppIcon.tsx
+@@ -1,6 +1,3 @@
+-// The production icon, as GitHub shows the T3 Code app, whatever this build's channel.
+-import appIconUrl from "../../../../assets/prod/t3-black-web-apple-touch-180.png";
+-
+ export function T3AppIcon(props: { readonly className?: string }) {
+-  return <img src={appIconUrl} alt="" className={props.className} />;
++  return <img src="/apple-touch-icon.png" alt="" className={props.className} />;
+ }
+diff --git a/apps/web/src/components/T3Wordmark.tsx b/apps/web/src/components/T3Wordmark.tsx
+index b70b60826ea8083a05d0b3c3af53f259b7f5b042..cb172975c5c7ce32bf038d6e83f815fdb7722502 100644
+--- a/apps/web/src/components/T3Wordmark.tsx
++++ b/apps/web/src/components/T3Wordmark.tsx
+@@ -1,11 +1,9 @@
+ import type { SVGProps } from "react";
+ 
+-import { T3_WORDMARK_PATH } from "./t3WordmarkPath";
+-
+ export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
+   return (
+-    <svg {...props} viewBox="15.5309 37 94.3941 56.96" xmlns="http://www.w3.org/2000/svg">
+-      <path d={T3_WORDMARK_PATH} fill="currentColor" />
++    <svg {...props} viewBox="36 54 184 152" xmlns="http://www.w3.org/2000/svg">
++      <path d="M138.3 185.8L138.3 190L209 190L209 185.8L187.1 180.6L187.1 111.6Q187.1 90.3 177.8 80.4Q168.5 70.6 148.6 70.6Q141.1 70.6 134.4 71.8Q127.7 73 120.8 75.8Q114 78.7 106.2 83.7Q101.2 86.9 95.4 91.2L92.8 70L90.4 70L47.1 82.7L47.1 85.6Q56.9 89.5 61.6 91.8Q66.2 94 68.7 96L68.7 180.6L47 185.8L47 190L117.5 190L117.5 185.8L95.7 180.6L95.7 97.9Q100.6 94.9 108.4 92.5Q118.4 89.3 129.9 89.3Q140 89.3 146.7 92Q153.4 94.6 156.7 99.8Q160.1 104.9 160.1 112.2L160.1 180.6Z" fill="currentColor" />
+     </svg>
+   );
+ }
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 5bbb6fe4c3de12067f7be94c3ea3aa0f804546db..26e7e96652e87daaac6fa1227670a7bfdfdf24e8 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -52,6 +52,7 @@ import { cn } from "~/lib/utils";
+ import { textDirection } from "~/textDirection";
+ import { useClientSettings } from "../../hooks/useSettings";
+ import { GuestShareIndicator } from "./GuestShareControls";
++import { OpenPageOfThread } from "../../nagi/OpenPage";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ 
+ interface ChatHeaderProps {
+@@ -74,6 +75,8 @@ interface ChatHeaderProps {
+   onNewThreadInProject?: (() => void) | undefined;
+   onOpenProjectSettings?: (() => void) | undefined;
+   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
++  /** The review of the last turn offers its page already. */
++  reviewing?: boolean;
+ }
+ 
+ function resolveRenameCommit(input: {
+@@ -102,6 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
+   onNewThreadInProject,
+   onOpenProjectSettings,
+   onFindInThread,
++  reviewing = false,
+ }: ChatHeaderProps) {
+   const gt = useGT();
+   const m = useMessages();
+@@ -313,6 +317,8 @@ export const ChatHeader = memo(function ChatHeader({
+       <MiddleTruncate
+         data-slot="workspace-breadcrumb-text"
+         value={activeProjectName ?? ""}
++        // A name is cut at its end, not split in the middle of a word.
++        tail={0}
+         showTitle={false}
+         variant="cap-aligned"
+       />
+@@ -486,6 +492,7 @@ export const ChatHeader = memo(function ChatHeader({
+           ) : null}
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
++      {isServerThread && !reviewing ? <OpenPageOfThread threadRef={activeThreadRef} /> : null}
+       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+     </div>
+   );
+diff --git a/apps/web/src/components/chat/ComposerBannerStack.tsx b/apps/web/src/components/chat/ComposerBannerStack.tsx
+index 193a235f0e5acfc45908c17929a062518b280263..cbbedae877d91df7c8d8984abdf07a1d7b18f25b 100644
+--- a/apps/web/src/components/chat/ComposerBannerStack.tsx
++++ b/apps/web/src/components/chat/ComposerBannerStack.tsx
+@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
+ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import { ComposerBanner, type ComposerBannerVariant } from "./ComposerBanner";
+ import { observeResize } from "~/lib/observeResize";
++import { cn } from "~/lib/utils";
+ 
+ /**
+  * Where a notice sits in the stack. The machine comes first, then what needs you; the
+@@ -24,6 +25,8 @@ export interface ComposerBannerStackItem {
+   readonly actions?: ReactNode;
+   readonly dismissLabel?: string;
+   readonly onDismiss?: () => void;
++  /** "inline" keeps the actions beside the title, which gives way. */
++  readonly layout?: "inline" | "wrap-actions";
+ }
+ 
+ const GROUPS = ["environment", "attention"] as const;
+@@ -66,16 +69,19 @@ function NoticeText({
+   children,
+   className,
+   detailsLabel,
++  whole = false,
+ }: {
+   readonly children: ReactNode;
+   readonly className: string;
++  /** Short enough to be read as it is, so nothing explains it and takes its room. */
++  readonly whole?: boolean;
+   readonly detailsLabel: string;
+ }) {
+   const gt = useGT();
+   const textRef = useRef<HTMLSpanElement>(null);
+   const detailsRef = useRef<HTMLButtonElement>(null);
+   const [detailsAtWidth, setDetailsAtWidth] = useState<number | null>(null);
+-  const showDetails = detailsAtWidth !== null;
++  const showDetails = detailsAtWidth !== null && !whole;
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures text overflow in the DOM via ResizeObserver and MutationObserver to show the details button
+   useLayoutEffect(() => {
+@@ -182,7 +188,7 @@ function NoticeCard({
+       density="comfortable"
+       data-chat-composer-collapsed-controls="true"
+     >
+-      <ComposerBanner.Row layout="wrap-actions">
++      <ComposerBanner.Row layout={item.layout ?? "wrap-actions"}>
+         <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
+           {item.icon}
+         </ComposerBanner.Icon>
+@@ -193,7 +199,11 @@ function NoticeCard({
+                 ? gt`Show full title: ${{ title: item.title }}`
+                 : gt`Show title details`
+             }
+-            className="min-w-0 truncate font-medium leading-7 sm:leading-6"
++            whole={item.layout === "inline"}
++            className={cn(
++              "min-w-0 truncate font-medium leading-7 sm:leading-6",
++              item.layout === "inline" && "shrink-0",
++            )}
+           >
+             {item.title}
+           </NoticeText>
+@@ -204,14 +214,20 @@ function NoticeCard({
+                   ? gt`Show details: ${{ title: item.title }}`
+                   : gt`Show notice details`
+               }
+-              className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only"
++              whole={item.layout === "inline"}
++              className={cn(
++                "w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only",
++                item.layout === "inline" && "@max-[440px]:sr-only",
++              )}
+             >
+               {item.description}
+             </NoticeText>
+           ) : null}
+         </ComposerBanner.Content>
+         {item.actions || item.onDismiss ? (
+-          <ComposerBanner.Actions className="min-w-14 sm:min-w-12">
++          <ComposerBanner.Actions
++            className={cn("min-w-14 sm:min-w-12", item.layout === "inline" && "flex-nowrap gap-0.5")}
++          >
+             {item.actions}
+             {item.onDismiss ? (
+               <ComposerBanner.Dismiss
+diff --git a/apps/web/src/components/chat/threadDetailsItems.ts b/apps/web/src/components/chat/threadDetailsItems.ts
+index 60c2b6d19a3fad78c0aaf1411b9fd2a205e17f4f..c5b4f69ab59a335e7d70ae0d0bf3c0846ae678e0 100644
+--- a/apps/web/src/components/chat/threadDetailsItems.ts
++++ b/apps/web/src/components/chat/threadDetailsItems.ts
+@@ -4,7 +4,7 @@ import { msg } from "gt-react";
+ 
+ // Ids are stored in client settings, so never rename one.
+ export const THREAD_DETAILS_ITEMS = [
+-  { id: "environment", label: msg("Environment"), defaultVisible: true },
++  { id: "environment", label: msg("Environment"), defaultVisible: false },
+   { id: "workspace", label: msg("Local checkout or worktree"), defaultVisible: true },
+   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
+   { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
+diff --git a/apps/web/src/components/chat/useComposerMenuItems.ts b/apps/web/src/components/chat/useComposerMenuItems.ts
+index c5ed19bce0f0c20dfd506c2cfc9f68d2f7cb2b54..04fc879aab704ebf04a4a131a6628c35f42ac587 100644
+--- a/apps/web/src/components/chat/useComposerMenuItems.ts
++++ b/apps/web/src/components/chat/useComposerMenuItems.ts
+@@ -67,7 +67,6 @@ const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
+ const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
+ const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
+ const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
+-const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
+ const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
+   [];
+ 
+@@ -290,13 +289,6 @@ export function useComposerMenuItems({
+           label: "/model",
+           description: messages(MODEL_COMMAND_DESCRIPTION),
+         },
+-        {
+-          id: "slash:wrapped",
+-          type: "slash-command",
+-          command: "wrapped",
+-          label: "/wrapped",
+-          description: messages(WRAPPED_COMMAND_DESCRIPTION),
+-        },
+         ...(secretAvailable
+           ? ([
+               {
+diff --git a/apps/web/src/components/chat/usePullRequestDraftThread.ts b/apps/web/src/components/chat/usePullRequestDraftThread.ts
+index 3990e070f604000e0aab82707588159d3b24cc5a..9a0fa2b23ac10cfc57606681e43a5e35e1909da4 100644
+--- a/apps/web/src/components/chat/usePullRequestDraftThread.ts
++++ b/apps/web/src/components/chat/usePullRequestDraftThread.ts
+@@ -20,6 +20,7 @@ import {
+   DraftId,
+ } from "../../composerDraftStore";
+ import { openPullRequestThreadDialog } from "./ChatOverlayHosts";
++import { nagiWaits } from "../../nagi/usual";
+ interface PullRequestDraftThreadInput {
+   readonly routeKind: "server" | "draft";
+   readonly draftId: DraftId | null;
+@@ -119,8 +120,10 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
+     setLogicalProjectDraftThreadId(logicalProjectKey, activeProjectRef, nextDraftId, {
+       threadId: nextThreadId,
+       createdAt: new Date().toISOString(),
+-      runtimeMode: resolveProjectSettings(settings, activeProject.id, activeProject).settings
+-        .defaultRuntimeMode,
++      runtimeMode: nagiWaits.or(
++        resolveProjectSettings(settings, activeProject.id, activeProject).settings
++          .defaultRuntimeMode,
++      ),
+       interactionMode: DEFAULT_INTERACTION_MODE,
+       ...input,
+     });
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index d231164a8ae9c4f69138adad79f132d2591e6dc3..e6ca1bdc64b2c27ea614cf9b2ddbc6b71fb00f9c 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -1883,7 +1883,7 @@ function FilePreviewPanelContent({
+     previewPath !== null &&
+     attachment === undefined &&
+     !isVideo &&
+-    previewAvailable &&
++    (previewAvailable || !isHostFile) &&
+     isBrowserPreviewFile(previewPath);
+   // Navigating up preserves the file tab; retain the trail's path spelling to find its folder tab.
+   const navigateToFolder = (crumbPath: string) => {
+diff --git a/apps/web/src/components/preview/openDiscoveredPort.ts b/apps/web/src/components/preview/openDiscoveredPort.ts
+index 2928601fd5c47a75e7da9cdd26c9fb89b8b075a4..5bc70abe669ab2db6d19026ebe769d4f1c040dad 100644
+--- a/apps/web/src/components/preview/openDiscoveredPort.ts
++++ b/apps/web/src/components/preview/openDiscoveredPort.ts
+@@ -1,34 +1,16 @@
+ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
+-import {
+-  mapAtomCommandResult,
+-  type AtomCommandResult,
+-} from "@t3tools/client-runtime/state/runtime";
++import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
++import * as AsyncResult from "effect/reactivity/AsyncResult";
+ 
+-import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
+ import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";
+-import { recordVisitForThread } from "~/browserHistoryStore";
+-import { startPanelOpen, useRightPanelStore } from "~/rightPanelStore";
+-import { openPreviewSession } from "./openPreviewSession";
+-import { previewRuntimeFor } from "~/browser/previewRuntime";
+ 
+ export async function openDiscoveredPort<E>(input: {
+   readonly threadRef: ScopedThreadRef;
+   readonly port: DiscoveredLocalServer;
+   readonly openPreview: OpenPreviewMutation<E>;
+ }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
+-  const openPanel = startPanelOpen();
+-  const resolvedUrl =
+-    previewRuntimeFor(input.threadRef.environmentId) === "server"
+-      ? input.port.url
+-      : resolveDiscoveredServerUrl(input.threadRef.environmentId, input.port.url);
+-  const result = await openPreviewSession({
+-    openPreview: input.openPreview,
+-    threadRef: input.threadRef,
+-    url: resolvedUrl,
+-  });
+-  return mapAtomCommandResult(result, (snapshot) => {
+-    recordVisitForThread(input.threadRef, input.port.url);
+-    openPanel(() => useRightPanelStore.getState().openBrowser(input.threadRef, snapshot.tabId));
+-  });
++  // Nagi is a browser: what was built opens in a tab, with nothing to fetch first.
++  window.open(input.port.url);
++  return AsyncResult.success(undefined);
+ }
+diff --git a/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx b/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx
+index cabbfce8031195f85b5f012f3b97e6ee28e55820..5e7355125960522144c5f7c2a114a4731adfa056 100644
+--- a/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx
+@@ -130,7 +130,6 @@ import { PullRequestBaseBranch } from "./PullRequestBaseBranch";
+ import { PullRequestDetailCrumbs } from "./PullRequestDetailCrumbs";
+ import { PullRequestTitleEditor } from "./PullRequestTitleEditor";
+ import { PullRequestActivityUnavailableState } from "./PullRequestActivityUnavailableState";
+-import { SourceControlAppAccessNotice } from "../SourceControlAppAccessNotice";
+ import { DiffPanelLoadingState } from "../DiffPanelShell";
+ import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
+ import type { PullRequestAgentSelectionInput } from "./PullRequestCodeTab";
+@@ -2350,13 +2349,6 @@ export function PullRequestDetailPanel({
+         ) : null}
+       </div>
+ 
+-      <SourceControlAppAccessNotice
+-        environmentId={environmentId}
+-        provider={detail?.provider ?? referenceHost.provider}
+-        host={reference.host}
+-        repository={reference.repository}
+-        className="border-b border-border/60"
+-      />
+       <div
+         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+         onScrollCapture={(event) => {
+diff --git a/apps/web/src/components/settings/AcpRegistryIcon.tsx b/apps/web/src/components/settings/AcpRegistryIcon.tsx
+index 4652ff28b8cf0d9ceac584897c5367d9e2e55480..fe30300fb7e0cda4f41e5dae5ef5aaa794edb31a 100644
+--- a/apps/web/src/components/settings/AcpRegistryIcon.tsx
++++ b/apps/web/src/components/settings/AcpRegistryIcon.tsx
+@@ -9,6 +9,7 @@ import {
+ } from "@t3tools/contracts/acpRegistry";
+ 
+ import { cn } from "../../lib/utils";
++import { hasOfficialLogo, OfficialLogo } from "../../nagi/OfficialLogo";
+ import { ACPRegistryIcon } from "../Icons";
+ 
+ const ACP_REGISTRY_ICON_CACHE = "t3-acp-registry-icons-v1";
+@@ -97,15 +98,33 @@ const acpRegistryIconSourceAtom = Atom.family((iconUrl: string) =>
+ 
+ const NO_ICON_SOURCE_ATOM = Atom.make(AsyncResult.initial<string>());
+ 
+-export function AcpRegistryAgentIcon({
+-  icon,
+-  className,
+-  fallbackClassName,
+-}: {
++interface AcpRegistryAgentIconProps {
+   readonly icon: string | null;
+   readonly className?: string;
+   readonly fallbackClassName?: string;
+-}) {
++}
++
++export function AcpRegistryAgentIcon(props: AcpRegistryAgentIconProps) {
++  const logo = hasOfficialLogo(props.icon);
++  if (logo === null) return <FetchedAcpRegistryAgentIcon {...props} />;
++  return (
++    <span
++      aria-hidden
++      className={cn(
++        "relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-foreground",
++        props.className,
++      )}
++    >
++      <OfficialLogo name={logo} />
++    </span>
++  );
++}
++
++function FetchedAcpRegistryAgentIcon({
++  icon,
++  className,
++  fallbackClassName,
++}: AcpRegistryAgentIconProps) {
+   const colorFilterId = useId();
+   const iconUrl = resolveOfficialAcpRegistryIconUrl(icon);
+   // Render only after the load pipeline resolves, so the fallback icon does
+diff --git a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
+index 76633d97bb6f7fbbfc4398c6c193379fc6c1d1c3..87d62faf88ecb3b468f402b030e4660af08d8405 100644
+--- a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
++++ b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
+@@ -157,24 +157,6 @@ export function AppearanceSettingsPanel() {
+ 
+   return (
+     <SettingsPageContainer>
+-      <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
+-        <div id={searchableSetting("theme").id}>
+-          <ThemeLibrary
+-            appearanceMode={appearanceMode}
+-            customThemes={customThemes}
+-            initialAppearance={resolvedTheme}
+-            refreshTheme={refreshTheme}
+-            isImportOpen={isImportThemeOpen}
+-            setAppearanceMode={setAppearanceMode}
+-            setTheme={setTheme}
+-            setThemeHalf={setThemeHalf}
+-            theme={theme}
+-            themeHalves={themeHalves}
+-            onImportOpenChange={setIsImportThemeOpen}
+-          />
+-        </div>
+-      </SettingsSection>
+-
+       <SettingsSection id="appearance-interface" title={gt`Interface`}>
+         <SettingsRow
+           {...searchableSetting("setting-appearance-contrast")}
+diff --git a/apps/web/src/components/settings/IntegrationsSettings.tsx b/apps/web/src/components/settings/IntegrationsSettings.tsx
+index 7e15b6b26d6752e28fe35a2cff61fdd789057c0b..bb712cee19779aafa3e50f87e2c3cb42dcbfc949 100644
+--- a/apps/web/src/components/settings/IntegrationsSettings.tsx
++++ b/apps/web/src/components/settings/IntegrationsSettings.tsx
+@@ -696,7 +696,7 @@ function BrowserRecordingFrameRateSetting({ disabled }: { readonly disabled: boo
+ }
+ 
+ const LINK_TARGET_LABELS: Readonly<Record<BrowserLinkTarget, string>> = {
+-  system: msg("Your default browser"),
++  system: msg("A tab in Nagi"),
+   app: "T3 Code",
+ };
+ 
+diff --git a/apps/web/src/components/settings/LabsSettingsPanel.tsx b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+index 5f0f1b5f39ccc338bf5c878ab293c9b813efc22e..979257290fc1e7586f69572bd77c89754ce4dfc8 100644
+--- a/apps/web/src/components/settings/LabsSettingsPanel.tsx
++++ b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+@@ -95,7 +95,7 @@ function LabsNotice() {
+   );
+ }
+ 
+-function BoringSidebarRow() {
++export function BoringSidebarRow() {
+   const searchableSetting = useSearchableSetting();
+   const settings = useScopedSettings();
+   const updateSettings = useUpdateScopedSettings();
+@@ -109,7 +109,7 @@ function BoringSidebarRow() {
+         <Switch
+           checked={settings.boringSidebarEnabled}
+           onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
+-          aria-label={gt`Boring sidebar (group by project)`}
++          aria-label="Threads under their projects"
+         />
+       }
+     >
+diff --git a/apps/web/src/components/settings/ProviderInstanceParts.tsx b/apps/web/src/components/settings/ProviderInstanceParts.tsx
+index 3b3372bf2baae08c02faaf0ba60fa91b40adb95f..1c5279f508bef4454b750104ae3151200f8269d1 100644
+--- a/apps/web/src/components/settings/ProviderInstanceParts.tsx
++++ b/apps/web/src/components/settings/ProviderInstanceParts.tsx
+@@ -33,6 +33,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { Spinner } from "../ui/spinner";
+ import { Switch } from "../ui/switch";
+ import { SettingResetButton } from "./settingsLayout";
++import { hasOfficialLogo } from "../../nagi/OfficialLogo";
+ 
+ export interface ProjectOverrideControl {
+   readonly overridden: boolean;
+@@ -80,6 +81,7 @@ export function providerInstanceView(
+ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderInstanceConfig }) {
+   const accentColor = normalizeProviderAccentColor(instance.accentColor);
+   const local = readProviderConfigText(instance.config, "source") === "local";
++  const icon = readProviderConfigText(instance.config, "registryIconUrl");
+   return (
+     <ProviderInstanceIcon
+       driverKind={instance.driver}
+@@ -89,9 +91,7 @@ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderIns
+         local ? undefined : (readProviderConfigText(instance.config, "agentId") ?? undefined)
+       }
+       acpRegistryIconUrl={
+-        local
+-          ? undefined
+-          : (readProviderConfigText(instance.config, "registryIconUrl") ?? undefined)
++        local && hasOfficialLogo(icon ?? null) === null ? undefined : (icon ?? undefined)
+       }
+       showBadge={Boolean(accentColor)}
+       className="h-5 min-w-5"
+diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
+index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..bf619e6370c6d541c9be77900a07c4f90bd95a5f 100644
+--- a/apps/web/src/components/settings/SettingsPanels.tsx
++++ b/apps/web/src/components/settings/SettingsPanels.tsx
+@@ -2,8 +2,9 @@ import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced"
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ 
+ import { useAtomValue } from "@effect/atom-react";
++import { BoringSidebarRow } from "./LabsSettingsPanel";
+ import { NotificationSettings } from "./NotificationSettings";
+-import { TelemetrySettings } from "./TelemetrySettings";
++import { AboutBuild } from "../../nagi/AboutBuild";
+ import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+ import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+ import {
+@@ -1024,6 +1025,7 @@ export function GeneralSettingsPanel() {
+             </Select>
+           }
+         />
++        <BoringSidebarRow />
+         <SettingsRow
+           {...setting("working-shelf")}
+           description={
+@@ -1323,9 +1325,6 @@ export function GeneralSettingsPanel() {
+         />
+       </SettingsSection>
+ 
+-      <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
+-        <TelemetrySettings />
+-      </SettingsSection>
+     </SettingsPageContainer>
+   );
+ }
+@@ -2790,97 +2789,5 @@ export function MaintenanceSettingsPanel() {
+ }
+ 
+ export function AboutSettingsPanel() {
+-  const setting = useSearchableSetting();
+-  const gt = useGT();
+-  const messages = useMessages();
+-  const primaryPolicy = usePrimaryManagedPolicy();
+-  // The Welcome page sets up this computer, so it needs one.
+-  const primaryEnvironmentId = usePrimaryEnvironmentId();
+-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
+-  return (
+-    <SettingsPageContainer>
+-      <SettingsSection id="about" title={gt`App`}>
+-        {primaryPolicy ? (
+-          <SettingsRow
+-            title={gt`Organization`}
+-            description={gt`This environment is managed by ${{ organization: primaryPolicy.organization }}. Some settings and features follow its policy.`}
+-            control={
+-              primaryPolicy.supportUrl ? (
+-                <Button
+-                  render={
+-                    <a href={primaryPolicy.supportUrl} target="_blank" rel="noreferrer noopener" />
+-                  }
+-                  size="sm"
+-                  variant="outline"
+-                >
+-                  <T>Get help</T>
+-                </Button>
+-              ) : null
+-            }
+-          />
+-        ) : null}
+-        {isElectron || HOSTED_APP_CHANNEL ? (
+-          <AboutVersionSection />
+-        ) : (
+-          <>
+-            <SettingsRow
+-              id={setting("app-version").id}
+-              title={<AboutVersionTitle />}
+-              description={gt`Current version of the application.`}
+-            />
+-          </>
+-        )}
+-        <MobileAppSettingsRow />
+-        {primaryEnvironmentId === null ? null : (
+-          <SettingsRow
+-            {...setting("welcome-page")}
+-            description={gt`See your agents, import projects, and set up your phone.`}
+-            control={
+-              // The agents hash opens setup itself, past the first-run sign-in step.
+-              <Button
+-                size="sm"
+-                variant="outline"
+-                render={<Link to="/welcome" hash={`agents:${primaryEnvironmentId}`} />}
+-              >
+-                <T context="verb, opens a page">Open</T>
+-              </Button>
+-            }
+-          />
+-        )}
+-      </SettingsSection>
+-
+-      <SettingsSection id="legal" title={gt`Legal`}>
+-        <SettingsRow
+-          {...setting("privacy-policy")}
+-          description={
+-            telemetryOff === undefined
+-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+-              : gt`How we handle your data. ${{ telemetryOff }}`
+-          }
+-          control={
+-            <Button
+-              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
+-              size="sm"
+-              variant="outline"
+-            >
+-              <T>View policy</T>
+-            </Button>
+-          }
+-        />
+-        <SettingsRow
+-          {...setting("open-source-licenses")}
+-          description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}
+-          control={
+-            <Button
+-              render={<Link to="/settings/open-source-licenses" />}
+-              size="sm"
+-              variant="outline"
+-            >
+-              <T>View licenses</T>
+-            </Button>
+-          }
+-        />
+-      </SettingsSection>
+-    </SettingsPageContainer>
+-  );
++  return <AboutBuild />;
+ }
+diff --git a/apps/web/src/components/settings/SettingsScopeSentence.tsx b/apps/web/src/components/settings/SettingsScopeSentence.tsx
+index 358fca93082dccb058ee6209406011e733a14d1a..f8efa6ea680dcc1391243ff0c106fa847eabe3d8 100644
+--- a/apps/web/src/components/settings/SettingsScopeSentence.tsx
++++ b/apps/web/src/components/settings/SettingsScopeSentence.tsx
+@@ -101,6 +101,16 @@ export function SettingsScopeSentence() {
+   const project = <ProjectScopeMenu {...props} />;
+   const environment = <EnvironmentScopeMenu {...props} />;
+   const checkout = <CheckoutScopeMenu {...props} />;
++  if (scope.singleEnvironment) {
++    return (
++      <p className="flex min-w-0 flex-wrap items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
++        <T context="settings scope sentence; each variable is a menu">
++          Applying settings for <Var>{project}</Var>
++        </T>
++        {hasCheckouts ? checkout : null}
++      </p>
++    );
++  }
+   const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
+   return (
+     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
+diff --git a/apps/web/src/components/settings/SourceControlSettings.tsx b/apps/web/src/components/settings/SourceControlSettings.tsx
+index 62ff041b95f10cfe6cbc34076524fbb904ad9d67..65ff21f592ef90b4e78a458b1ad11f193ff4ffa0 100644
+--- a/apps/web/src/components/settings/SourceControlSettings.tsx
++++ b/apps/web/src/components/settings/SourceControlSettings.tsx
+@@ -39,7 +39,6 @@ import { GitIcon, JujutsuIcon, type Icon } from "../Icons";
+ import { IssueTrackerSettings } from "./IssueTrackerSettings";
+ import { SourceControlHostSettings } from "./SourceControlHostSettings";
+ import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
+-import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
+ import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
+ import { RedactedSensitiveText } from "./RedactedSensitiveText";
+ import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
+@@ -515,23 +514,6 @@ export function SourceControlSettingsPanel() {
+       return (
+         <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
+           <div className="grid gap-6">
+-            {credentials.appSignIn && item.appSignIn === true ? (
+-              <SourceControlAppSignInSettings
+-                key={`sign-in-${environmentId}`}
+-                environmentId={environmentId}
+-                definition={definition}
+-                appSignIn={credentials.appSignIn}
+-                account={Option.getOrNull(item.auth.account)}
+-                onChanged={handleScan}
+-              />
+-            ) : null}
+-            {credentials.appSignIn && item.appSignIn === true ? (
+-              <div className="flex items-center gap-3 text-2xs text-muted-foreground">
+-                <span aria-hidden className="h-px flex-1 bg-border" />
+-                <T>Or use your own credentials</T>
+-                <span aria-hidden className="h-px flex-1 bg-border" />
+-              </div>
+-            ) : null}
+             <SourceControlTokenSettings
+               key={`token-${environmentId}`}
+               environmentId={environmentId}
+diff --git a/apps/web/src/components/settings/settingsLayout.tsx b/apps/web/src/components/settings/settingsLayout.tsx
+index dab39e4939485f9b1732efaa73dd2b595ed93870..978a787a53f970dfd5d258a8a50049969328e530 100644
+--- a/apps/web/src/components/settings/settingsLayout.tsx
++++ b/apps/web/src/components/settings/settingsLayout.tsx
+@@ -1,4 +1,5 @@
+ import { SettingsGroup } from "./SettingsGroup";
++import { isLeftOut } from "../../nagi/elsewhere";
+ import { textDirection } from "../../textDirection";
+ import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+ import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+@@ -328,7 +329,11 @@ function projectOverrides(
+   });
+ }
+ 
+-export function SettingsRow({
++export function SettingsRow(props: ComponentPropsWithoutRef<typeof ShownSettingsRow>) {
++  return isLeftOut(props.id) ? null : <ShownSettingsRow {...props} />;
++}
++
++function ShownSettingsRow({
+   title,
+   description,
+   status,
+diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
+index a00f440cc9a659b4c2a72018a9041e0d98541dce..a460c213351a4e182349f3d3443d2cfd9bb73ba3 100644
+--- a/apps/web/src/components/settings/settingsSearch.ts
++++ b/apps/web/src/components/settings/settingsSearch.ts
+@@ -16,6 +16,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
+ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
+ import { SUPPORTED_LOCALES } from "../../i18n/locales";
+ import type { MessageResolver } from "../../i18n/messages";
++import { isElsewhere } from "../../nagi/elsewhere";
+ import { commandLabel } from "./KeybindingsSettings.logic";
+ import type { ResolvedSettingsScope } from "./settingsScope";
+ 
+@@ -146,7 +147,7 @@ type SettingsNavGroup = {
+ };
+ 
+ /** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
+-const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
++const UPSTREAM_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+   {
+     heading: msg("Preferences"),
+     headingHidden: true,
+@@ -186,11 +187,16 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+   },
+ ];
+ 
++const ALL_SETTINGS_NAV_GROUPS = UPSTREAM_SETTINGS_NAV_GROUPS.map((group) => ({
++  ...group,
++  paths: group.paths.filter((path) => !isElsewhere(path)),
++})).filter((group) => group.paths.length > 0);
++
+ /** Built once, so the sidebar gets a stable list. */
+ const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+   ...group,
+   paths: group.paths.filter((path) => path !== "/settings/secrets"),
+-}));
++})).filter((group) => group.paths.length > 0);
+ 
+ /** Sidebar groups. Secrets shows only when some environment's server enables secret providers. */
+ export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
+@@ -558,9 +564,9 @@ const SETTINGS_SEARCH_ITEMS = [
+   },
+   {
+     id: "boring-sidebar",
+-    title: msg("Boring sidebar (group by project)"),
+-    to: "/settings/labs",
+-    searchTerms: [msg("beta folders project tree classic sidebar")],
++    title: msg("Threads under their projects"),
++    to: "/settings/general",
++    searchTerms: [msg("folders project tree classic sidebar")],
+   },
+   {
+     id: "thread-groups",
+@@ -582,7 +588,7 @@ const SETTINGS_SEARCH_ITEMS = [
+   {
+     id: "boring-sidebar-multiline",
+     title: msg("Two-line folder rows"),
+-    to: "/settings/labs",
++    to: "/settings/general",
+     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
+     targetId: "boring-sidebar",
+     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
+@@ -1973,6 +1979,7 @@ export function filterAvailableSettingsSearchItems(
+   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
+   return items.filter(
+     (item) =>
++      !isElsewhere(item.to, item.id) &&
+       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
+       (!item.environmentOnly || availability.hasEnvironment) &&
+       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 8999090de9354118e5c4dac4ed22401ae9bfbf7c..e0b2a83d87e299658de26a2649d8f7e01f272936 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -3,7 +3,6 @@ import {
+   ArrowRightIcon,
+   ChartNoAxesColumnIcon,
+   SettingsIcon,
+-  GiftIcon,
+ } from "lucide-react";
+ import type { ReactNode } from "react";
+ import { T, useGT } from "gt-react";
+@@ -22,10 +21,9 @@ import {
+ } from "../../navigationHistory";
+ import { hasMcpFailuresAtom } from "../../state/presentation";
+ import { primaryServerKeybindingsAtom } from "../../state/server";
+-import { useWrappedUnopened } from "../../state/wrappedNotice";
++import { NagiModes } from "../../nagi/NagiModes";
+ import { cn } from "../../lib/utils";
+ import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+-import { T3Wordmark } from "../T3Wordmark";
+ import {
+   resolveEnvironmentIdentificationPillLabel,
+   resolveSidebarStageBackdropVariant,
+@@ -49,7 +47,6 @@ import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
+ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
+-import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+ import { observeResize } from "~/lib/observeResize";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+@@ -184,7 +181,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+   const router = useRouter();
+   return (
+     <Link
+-      aria-label={gt`T3 Code home`}
++      aria-label={gt`Build home`}
+       className={cn(
+         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+         onBackdrop ? "text-white" : "text-foreground",
+@@ -205,15 +202,14 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+   return (
+     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+       <span
+         className={cn(
+           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+-          onBackdrop ? "text-white/70" : "text-muted-foreground",
++          onBackdrop ? "text-white/70" : "text-foreground",
+         )}
+       >
+         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-        {"Code"}
++        {"Build"}
+       </span>
+     </span>
+   );
+@@ -252,7 +248,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+     select: (location) => isSidebarUtilityPage(location.pathname),
+   });
+   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+-  const isWrappedUnopened = useWrappedUnopened();
+   const pullRequestsSupported = usePullRequestsSupported();
+   const issuesSupported = useIssuesSupported();
+   const [hiddenEntries] = useHiddenNavigationEntries();
+@@ -284,11 +279,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+     void navigate({ to: "/usage" });
+   };
+ 
+-  const handleWrappedClick = () => {
+-    closeMobileSidebar();
+-    void navigate({ to: "/wrapped" });
+-  };
+-
+   const handleBackClick = () => {
+     closeMobileSidebar();
+     void navigateToMainApp();
+@@ -344,26 +334,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+               onClick={handleUsageClick}
+             />
+           ) : null}
+-          <SidebarUtilityItem
+-            icon={
+-              <>
+-                <GiftIcon />
+-                {isWrappedUnopened ? (
+-                  <span
+-                    aria-hidden
+-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+-                  />
+-                ) : null}
+-              </>
+-            }
+-            label={gt`Wrapped 2026`}
+-            onClick={handleWrappedClick}
+-          />
+         </>
+       )}
+       <SidebarThreadUndoNotice />
+       <SidebarHostPressureWarning />
+-      <SidebarUpdatePill />
+     </SidebarMenu>
+   );
+ });
+@@ -378,11 +352,11 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
+       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
+         <SidebarProviderUpdatePill />
+-        <SidebarUpdateArchitectureWarning />
+       </div>
+       <div className={cn(isElectron && "drag-region")}>
+         <SidebarUtilityMenu />
+       </div>
++      <NagiModes />
+     </SidebarFooter>
+   );
+ });
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index c0100efffe19f9567722ba8cd815346a2eb71467..44d7c730d3122336baef269e8c1bccfd7c50b41f 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -767,7 +767,7 @@ export function resolveThreadStatusPresentation(
+           ? {
+               label: gt({ context: "thread status: needs user input" })`Input`,
+               icon: "input" as const,
+-              className: "text-indigo-600 dark:text-indigo-300",
++              className: "text-warning-foreground",
+             }
+           : input.status === "action"
+             ? {
+@@ -776,7 +776,7 @@ export function resolveThreadStatusPresentation(
+                     "thread status: the agent waits until the user does something outside the thread",
+                 })`Needs you`,
+                 icon: "action" as const,
+-                className: "text-indigo-600 dark:text-indigo-300",
++                className: "text-warning-foreground",
+               }
+             : input.status === "request"
+               ? {
+diff --git a/apps/web/src/components/ui/standalone-page.tsx b/apps/web/src/components/ui/standalone-page.tsx
+index 987c4c09a91156d50d6cf1396f20cfc88adf4ad3..901ba6ef9633ed6946aefe52f17eee30bea9f6d0 100644
+--- a/apps/web/src/components/ui/standalone-page.tsx
++++ b/apps/web/src/components/ui/standalone-page.tsx
+@@ -1,6 +1,5 @@
+ import type { ReactNode } from "react";
+ 
+-import { T3Wordmark } from "../T3Wordmark";
+ 
+ export function StandalonePage({ children }: { readonly children: ReactNode }) {
+   return (
+@@ -24,9 +23,7 @@ export function StandalonePageHeader({
+     <>
+       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+         <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
+-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-          <span className="text-lg font-medium tracking-tight">Code</span>
++          <span className="text-lg font-medium tracking-tight">T3 Code</span>
+         </span>
+         {context ? <span className="text-sm">{context}</span> : null}
+       </div>
+diff --git a/apps/web/src/hooks/useHandleNewThread.ts b/apps/web/src/hooks/useHandleNewThread.ts
+index 47717dff7eb9a89547e74b11ded01ca36481f3a0..2318b44d756c25125ad348d54d7f32251682388c 100644
+--- a/apps/web/src/hooks/useHandleNewThread.ts
++++ b/apps/web/src/hooks/useHandleNewThread.ts
+@@ -60,6 +60,7 @@ import { useThreadRouteTarget } from "./useThreadRouteTarget";
+ import { readUnloadedThreadCount } from "../state/olderSettledShelf";
+ import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
+ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
++import { nagiWaits } from "../nagi/usual";
+ 
+ export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
+ export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
+@@ -205,7 +206,7 @@ export function createNewThreadHandler(router: AnyRouter) {
+     const projectDefaultModelSelection = fallbackResolution.fallback
+       ? fallbackResolution.selection
+       : configuredDefaultModelSelection;
+-    const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
++    const defaultRuntimeMode = nagiWaits.or(projectSettings.settings.defaultRuntimeMode);
+     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>
+       resolveNewThreadModelSelectionOverride({
+         projectDefaultSelection: projectDefaultModelSelection ?? null,
+diff --git a/apps/web/src/i18n/runtime.ts b/apps/web/src/i18n/runtime.ts
+index 533c493d90349873ac6dd4ce46d5658444d450e8..4e765fe73771901f1d73af4bed66b54d0feafcc4 100644
+--- a/apps/web/src/i18n/runtime.ts
++++ b/apps/web/src/i18n/runtime.ts
+@@ -1,7 +1,7 @@
+ import { onLocaleChange, setLocale } from "gt-react";
+ 
+-import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
+-import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
++import { subscribeClientSettings } from "../hooks/useSettings";
++import { DEFAULT_LOCALE, type resolveWebLocaleSelection } from "./locales";
+ 
+ const listeners = new Set<() => void>();
+ let formattingLocale: string | undefined;
+@@ -33,12 +33,8 @@ function applyFormatting(next: string | undefined) {
+ }
+ 
+ function applyLanguageSetting(): void {
+-  // Not desktopBridge.getSystemLocale(): that is the regional/time locale, not the UI language.
+-  const selection = resolveWebLocaleSelection(
+-    getClientSettings().language,
+-    navigator.languages,
+-    window.desktopBridge?.getPreferredSystemLanguages(),
+-  );
++  // Nagi speaks English everywhere. Dates and numbers follow the PC.
++  const selection = { catalogLocale: DEFAULT_LOCALE, formattingLocale: undefined };
+   if (
+     requested?.catalogLocale === selection.catalogLocale &&
+     requested.formattingLocale === selection.formattingLocale
+diff --git a/apps/web/src/lib/bootError.ts b/apps/web/src/lib/bootError.ts
+index 8a566402e191fa877b7d887b19e2a60a310b91b4..57ff605efab2498826b90ecbae50437f6799a3cf 100644
+--- a/apps/web/src/lib/bootError.ts
++++ b/apps/web/src/lib/bootError.ts
+@@ -1,8 +1,6 @@
+ import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
+ 
+ const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
+-const DOWNLOAD_URL = "https://t3.codes/download";
+-const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
+ const LAST_FAILURE_KEY = "t3code:boot-failed-at";
+ const REPEAT_FAILURE_MS = 5 * 60_000;
+ const MAX_CAUSES = 3;
+@@ -157,12 +155,6 @@ function isRepeatFailure(now: number) {
+   }
+ }
+ 
+-const icon = (paths: string) =>
+-  `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+-const COPY_ICON = icon(
+-  '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+-);
+-const CHECK_ICON = icon('<path d="M20 6 9 17l-5-5"/>');
+ 
+ function element<K extends keyof HTMLElementTagNameMap>(
+   tag: K,
+@@ -299,37 +291,6 @@ export function showBootError(error: unknown) {
+   const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
+   if (bridge) mountUpdateButton(bridge, update, updateNote, announce);
+ 
+-  const command = element("code", { textContent: FALLBACK_TRIAGE_COMMAND });
+-  const copyCommand = element("button", {
+-    className: "boot-error-icon",
+-    type: "button",
+-    // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-    title: "Copy command",
+-    innerHTML: COPY_ICON,
+-  });
+-  // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-  copyCommand.setAttribute("aria-label", "Copy command");
+-  copyCommand.addEventListener("click", () =>
+-    copyText(
+-      command,
+-      () => {
+-        copyCommand.innerHTML = CHECK_ICON;
+-        copyCommand.title = "Copied";
+-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-        copyCommand.setAttribute("aria-label", "Copied");
+-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
+-        announce("Copied to clipboard.");
+-      },
+-      (hint) => {
+-        copyCommand.textContent = hint;
+-        copyCommand.title = hint;
+-        copyCommand.setAttribute("aria-label", hint);
+-        announce(COPY_BLOCKED);
+-      },
+-    ),
+-  );
+-  void resolveTriageCommand(bridge).then((value) => (command.textContent = value));
+-
+   let report = "(no error message)";
+   try {
+     report = buildErrorReport(error, environment);
+@@ -353,35 +314,8 @@ export function showBootError(error: unknown) {
+     ),
+   );
+ 
+-  const issue = new URL(ISSUE_URL);
+-  issue.searchParams.set("template", "bug_report.yml");
+-  issue.searchParams.set("title", "T3 Code failed to start");
+-  issue.searchParams.set("area", "apps/web");
+-  issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
+-  issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
+-  const link = (href: string, textContent: string) =>
+-    element("a", { href, textContent, target: "_blank", rel: "noreferrer" });
+-  const nightly = environment.channel === "nightly";
+-
+   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
+     element("summary", { textContent: "More options if it keeps failing" }),
+-    ...(bridge
+-      ? [
+-          link(
+-            nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
+-            nightly
+-              ? "Download and reinstall the latest nightly build"
+-              : "Download and reinstall T3 Code",
+-          ),
+-        ]
+-      : []),
+-    element("div", {}, [
+-      element("p", {
+-        textContent:
+-          "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
+-      }),
+-      element("div", { id: "boot-error-command" }, [command, copyCommand]),
+-    ]),
+     element("div", {}, [
+       details,
+       element("p", {
+@@ -389,7 +323,6 @@ export function showBootError(error: unknown) {
+       }),
+       element("div", { id: "boot-error-report" }, [
+         copyDetails,
+-        link(issue.href, "File a bug report on GitHub"),
+       ]),
+     ]),
+   ]);
+diff --git a/apps/web/src/nagi/AboutBuild.tsx b/apps/web/src/nagi/AboutBuild.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c645198e4d44e
+--- /dev/null
++++ b/apps/web/src/nagi/AboutBuild.tsx
+@@ -0,0 +1,26 @@
++import { Link } from "@tanstack/react-router";
++
++import { SettingsPageContainer, SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
++import { useSearchableSetting } from "../components/settings/settingsSearch";
++import { Button } from "../components/ui/button";
++
++/** Whose work Build is. The sentence is the one Nagi's own licence page has. */
++export function AboutBuild() {
++  const setting = useSearchableSetting();
++  return (
++    <SettingsPageContainer>
++      <SettingsSection id="about" title="Build">
++        <SettingsRow
++          {...setting("open-source-licenses")}
++          title="Open source"
++          description="Build is based on the open source T3 Code by T3 Tools Inc. (MIT). Nagi is unofficial and not affiliated with or endorsed by them."
++          control={
++            <Button render={<Link to="/settings/open-source-licenses" />} size="sm" variant="outline">
++              View licenses
++            </Button>
++          }
++        />
++      </SettingsSection>
++    </SettingsPageContainer>
++  );
++}
+diff --git a/apps/web/src/nagi/NagiModes.tsx b/apps/web/src/nagi/NagiModes.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa5709eb48fcc
+--- /dev/null
++++ b/apps/web/src/nagi/NagiModes.tsx
+@@ -0,0 +1,31 @@
++import { useSyncExternalStore } from "react";
++
++import { nagiModes, toNagiMode } from "./nagi";
++
++const NAMES = { browse: "Browse", research: "Research" } as const;
++
++/** Nagi's switch between its modes, in the corner where it is in all of them. */
++export function NagiModes() {
++  const modes = useSyncExternalStore(nagiModes.watch, nagiModes.read);
++  if (modes.length === 0) return null;
++  return (
++    <div className="nagi-modes" role="radiogroup" aria-label="Layout">
++      {modes.map(({ name, waits }) => (
++        <button
++          key={name}
++          type="button"
++          role="radio"
++          aria-checked={false}
++          aria-label={waits ? `${NAMES[name]}, needs you` : NAMES[name]}
++          onClick={() => toNagiMode(name)}
++        >
++          {NAMES[name]}
++          {waits ? <span aria-hidden="true" /> : null}
++        </button>
++      ))}
++      <button type="button" role="radio" aria-checked={true}>
++        Build
++      </button>
++    </div>
++  );
++}
+diff --git a/apps/web/src/nagi/OfficialLogo.tsx b/apps/web/src/nagi/OfficialLogo.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..90725275b1462aa4bb163e2f564a83fecd495d67
+--- /dev/null
++++ b/apps/web/src/nagi/OfficialLogo.tsx
+@@ -0,0 +1,90 @@
++import { type ReactNode, useId } from "react";
++
++import { cn } from "~/lib/utils";
++
++/**
++ * The logos of assistants that upstream takes from the ACP registry over the network. Nagi has them
++ * with it, so that a company always wears its own logo, also offline. They are unchanged, from
++ * Lobe Icons 1.107.0 (MIT), and belong to their owners: never redraw one.
++ */
++const CLAUDE =
++  "M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z";
++const OPENAI =
++  "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z";
++const GROK =
++  "M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815";
++const GEMINI =
++  "M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z";
++const KIMI =
++  "M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z";
++const KIMI_DOT =
++  "M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z";
++
++/** Gemini's star is blue, with green, red and yellow coming in from three of its points. */
++const GEMINI_LIGHTS = [
++  { colour: "#08B962", from: [7, 15.5], to: [11, 12], end: 1 },
++  { colour: "#F94543", from: [8, 5.5], to: [11.5, 11], end: 1 },
++  { colour: "#FABC12", from: [3.5, 13.5], to: [17.5, 12], end: 0.46 },
++] as const;
++
++function Gemini() {
++  // Every star needs names of its own: a gradient inside a hidden drawing paints nothing.
++  const id = useId();
++  return (
++    <>
++      <path d={GEMINI} fill="#3186FF" />
++      {GEMINI_LIGHTS.map((light) => (
++        <g key={light.colour}>
++          <linearGradient
++            id={`${id}${light.colour}`}
++            gradientUnits="userSpaceOnUse"
++            x1={light.from[0]}
++            y1={light.from[1]}
++            x2={light.to[0]}
++            y2={light.to[1]}
++          >
++            <stop stopColor={light.colour} />
++            <stop offset={light.end} stopColor={light.colour} stopOpacity={0} />
++          </linearGradient>
++          <path d={GEMINI} fill={`url("#${id}${light.colour}")`} />
++        </g>
++      ))}
++    </>
++  );
++}
++
++const kimi = () => (
++  <>
++    <path d={KIMI} />
++    <path d={KIMI_DOT} fill="#1783FF" />
++  </>
++);
++
++/** By the agent's name in the registry. */
++const LOGOS: Readonly<Record<string, () => ReactNode>> = {
++  "claude-acp": () => <path d={CLAUDE} fill="#D97757" />,
++  "codex-acp": () => <path d={OPENAI} />,
++  gemini: () => <Gemini />,
++  "grok-build": () => <path d={GROK} />,
++  kimi,
++  "kimi-code": kimi,
++};
++
++/** The registry's address of an icon ends in the agent's name. */
++export function hasOfficialLogo(iconUrl: string | null): string | null {
++  const name = iconUrl?.match(/\/([a-z0-9._-]+)\.svg$/)?.[1];
++  return name !== undefined && Object.hasOwn(LOGOS, name) ? name : null;
++}
++
++export function OfficialLogo(props: { readonly name: string; readonly className?: string }) {
++  return (
++    <svg
++      aria-hidden
++      viewBox="0 0 24 24"
++      className={cn("size-full fill-current", props.className)}
++      data-logo={props.name}
++    >
++      {LOGOS[props.name]?.()}
++    </svg>
++  );
++}
+diff --git a/apps/web/src/nagi/OpenPage.tsx b/apps/web/src/nagi/OpenPage.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..91895000b384914b36ed50546658829c19f2197a
+--- /dev/null
++++ b/apps/web/src/nagi/OpenPage.tsx
+@@ -0,0 +1,109 @@
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { AppWindowIcon, ChevronDownIcon } from "lucide-react";
++import { useEffect, useState } from "react";
++
++import { Button } from "~/components/ui/button";
++import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
++import { stackedThreadToast, toastManager } from "~/components/ui/toast";
++import { useThreadDiscoveredPorts } from "~/portDiscoveryState";
++import { useThreadCheckpointSummaries } from "~/state/entities";
++
++import { toNagiPage } from "./toNagi";
++
++interface Pages {
++  readonly pages: ReadonlyArray<string>;
++  readonly needs: string | null;
++}
++
++/** Shows what was made, in a tab of Nagi. Nothing where a project has no page. */
++export function OpenPage(props: {
++  readonly threadRef: ScopedThreadRef;
++  /** Null for all turns. */
++  readonly turn: number | null;
++  /** New whenever the pages may be other ones. */
++  readonly version: string;
++  /** Without its picture, where there is little room. */
++  readonly plain?: boolean;
++  /** The files are being put back or brought in, so a page would show neither state. */
++  readonly waits?: boolean;
++}) {
++  const { environmentId, threadId } = props.threadRef;
++  const [server] = useThreadDiscoveredPorts({ environmentId, threadId });
++  const written = useThreadCheckpointSummaries(props.threadRef)
++    .filter((one) => props.turn === null || one.checkpointTurnCount === props.turn)
++    .flatMap((one) => one.files.map((file) => file.path))
++    .filter((path) => /\.html?$/i.test(path));
++  const key = JSON.stringify([
++    { threadId, written: [...new Set(written)].slice(-200) },
++    props.version,
++  ]);
++  const [seen, setSeen] = useState<Pages | null>(null);
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the answer comes from the server
++  useEffect(() => {
++    const stop = new AbortController();
++    const [asked] = JSON.parse(key) as [object];
++    const read = () =>
++      fetch("/api/nagi/pages", {
++        method: "POST",
++        headers: { "content-type": "application/json" },
++        body: JSON.stringify(asked),
++        signal: stop.signal,
++      })
++        .then(async (answer) => setSeen(answer.ok ? ((await answer.json()) as Pages) : null))
++        .catch(() => {});
++    void read();
++    window.addEventListener("focus", read);
++    return () => {
++      stop.abort();
++      window.removeEventListener("focus", read);
++    };
++  }, [key]);
++
++  const [first, ...others] = seen?.pages ?? [];
++  if (server === undefined && first === undefined) return null;
++  const open = () => {
++    // Started by the agent or in a terminal: that is the project as it is meant to be seen.
++    if (server !== undefined) return void window.open(server.url);
++    if (first === undefined) return;
++    if (seen?.needs == null) return toNagiPage(threadId, first);
++    toastManager.add(
++      stackedThreadToast({
++        type: "info",
++        title: "This page needs its own server",
++        description: `Ask the agent to run ${seen.needs}, or run it in the terminal. Then press Open page again.`,
++      }),
++    );
++  };
++  return (
++    <span className="flex shrink-0 items-center">
++      <Button size="xs" variant="ghost" disabled={props.waits} title={server?.url ?? first} onClick={open}>
++        {props.plain ? null : <AppWindowIcon />}
++        Open page
++      </Button>
++      {server === undefined && others.length > 0 ? (
++        <Menu>
++          <MenuTrigger
++            render={<Button size="icon-xs" variant="ghost" aria-label="Open another page" />}
++          >
++            <ChevronDownIcon />
++          </MenuTrigger>
++          <MenuPopup align="end">
++            {others.map((path) => (
++              <MenuItem key={path} onClick={() => toNagiPage(threadId, path)}>
++                {path}
++              </MenuItem>
++            ))}
++          </MenuPopup>
++        </Menu>
++      ) : null}
++    </span>
++  );
++}
++
++/** In the bar over the conversation, for as long as the review does not offer it. */
++export function OpenPageOfThread(props: { readonly threadRef: ScopedThreadRef }) {
++  const turns = useThreadCheckpointSummaries(props.threadRef);
++  const version = turns.map((one) => `${one.runId}${one.status}`).join();
++  return <OpenPage threadRef={props.threadRef} turn={null} version={version} />;
++}
+diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7829113e1d846b9cfea236c0d6ef3954fbf36145
+--- /dev/null
++++ b/apps/web/src/nagi/elsewhere.ts
+@@ -0,0 +1,55 @@
++import type { SettingsPath } from "../components/settings/settingsSearch";
++
++/**
++ * Settings of things Nagi does itself or that are not part of it: other machines and who may reach
++ * this one, scheduled tasks, captures of the desktop, phones, voice models that are not shipped, and trials of
++ * upstream's own services.
++ */
++const PAGES: ReadonlySet<SettingsPath> = new Set([
++  "/settings/connections",
++  "/settings/access",
++  "/settings/snap-shot",
++  "/settings/devices",
++  "/settings/voice",
++  "/settings/labs",
++  // Nagi starts tasks at their time itself, also when nothing of Build runs yet.
++  "/settings/scheduled-tasks",
++]);
++
++/** Single settings of the same kind on pages that stay. */
++const SETTINGS: ReadonlySet<string> = new Set([
++  // "Wait for you before" in Nagi's settings decides it.
++  "default-permissions",
++  "telemetry",
++  "app-version",
++  "update-track",
++  "mobile-app",
++  "welcome-page",
++  "privacy-policy",
++  "agent-feedback",
++  // Nagi has one look, one language and one place for notices.
++  "color-scheme",
++  "theme",
++  "language",
++  "thread-notifications",
++  "notifications-only-when-needed",
++  "environment-identification",
++  // Belongs to the other sidebar, the one without projects.
++  "working-shelf",
++  "project-grouping",
++  // Only a desktop app of its own could do these.
++  "browser-default-viewport",
++  "browser-default-zoom",
++  "browser-default-appearance",
++  "browser-recording-frame-rate",
++  "browser-recording-key-presses",
++  "browser-recording-mouse-presses",
++  "thread-popout-windows",
++  "keep-running-in-tray",
++  "quit-confirmation",
++]);
++
++export const isLeftOut = (id: string | undefined): boolean => id !== undefined && SETTINGS.has(id);
++
++export const isElsewhere = (path: SettingsPath, id?: string): boolean =>
++  PAGES.has(path) || (id !== undefined && SETTINGS.has(id));
+diff --git a/apps/web/src/nagi/toNagi.ts b/apps/web/src/nagi/toNagi.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3314aa171d13b8890b74e7c97cf815d693b36d95
+--- /dev/null
++++ b/apps/web/src/nagi/toNagi.ts
+@@ -0,0 +1,5 @@
++/** Nagi takes this address for what it is, and shows the page in a tab. It opens no window. */
++export function toNagiPage(threadId: string, path: string): void {
++  const asked = new URLSearchParams({ thread: threadId, path: path.replaceAll("\\", "/") });
++  window.open(`/nagi/page?${asked}`);
++}
+diff --git a/apps/web/src/nagi/usual.test.ts b/apps/web/src/nagi/usual.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..144e57e2362f9ac7f85b407fabc492ae76c6ce70
+--- /dev/null
++++ b/apps/web/src/nagi/usual.test.ts
+@@ -0,0 +1,63 @@
++import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
++import type { ServerProvider } from "@t3tools/contracts/server";
++import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
++import { afterEach, expect, it } from "vite-plus/test";
++
++import {
++  providerInstanceEntriesFor,
++  resolveProjectDefaultProviderModelSelection,
++  shouldShowInstanceBadge,
++} from "../providerInstances";
++import { nagiUsual } from "./usual";
++
++const assistant = (name: string, status: ServerProvider["status"] = "ready"): ServerProvider => ({
++  instanceId: ProviderInstanceId.make(name),
++  driver: ProviderDriverKind.make(name),
++  enabled: true,
++  installed: true,
++  version: null,
++  status,
++  auth: { status: "authenticated" },
++  checkedAt: "2026-01-01T00:00:00.000Z",
++  models: [{ slug: `${name}-one`, name: "One", isCustom: false, capabilities: {} }],
++  slashCommands: [],
++  skills: [],
++});
++const chosen = (...all: ReadonlyArray<ServerProvider>) =>
++  resolveProjectDefaultProviderModelSelection(all, DEFAULT_SERVER_SETTINGS, null)?.instanceId;
++
++afterEach(() => nagiUsual.set(null));
++
++it("starts with the assistant that is usual in Nagi, and not the first of the list", () => {
++  const all = [assistant("codex"), assistant("claudeAgent")];
++  expect(chosen(...all)).toBe("codex");
++  nagiUsual.set("claudeAgent");
++  expect(chosen(...all)).toBe("claudeAgent");
++});
++
++it("takes the next one where the usual one is not ready or not here", () => {
++  nagiUsual.set("claudeAgent");
++  expect(chosen(assistant("codex"), assistant("claudeAgent", "error"))).toBe("codex");
++  nagiUsual.set("kimi");
++  expect(chosen(assistant("codex"))).toBe("codex");
++});
++
++it("shows the logo of a Grok that Nagi added, and no letters beside it", () => {
++  const icon = "https://cdn.agentclientprotocol.com/registry/v1/latest/grok-build.svg";
++  const local = (name: string, more: object) => ({
++    ...assistant(name),
++    driver: ProviderDriverKind.make("acpRegistry"),
++    config: { source: "local", ...more },
++  });
++  const all = [local("grok", { registryIconUrl: icon }), local("other", {})];
++  const settings = {
++    ...DEFAULT_SERVER_SETTINGS,
++    providerInstances: Object.fromEntries(
++      all.map(({ instanceId, driver, config }) => [instanceId, { driver, enabled: true, config }]),
++    ),
++  } as typeof DEFAULT_SERVER_SETTINGS;
++  const entries = providerInstanceEntriesFor(all, settings, null);
++  const grok = entries.find((one) => one.instanceId === "grok")!;
++  expect(grok.acpRegistryIconUrl).toBe(icon);
++  expect(entries.filter((one) => shouldShowInstanceBadge(one, entries))).toEqual([]);
++});
+diff --git a/apps/web/src/nagi/usual.ts b/apps/web/src/nagi/usual.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc2b636128cb7c9c867b8e1cf71a16ca895166da
+--- /dev/null
++++ b/apps/web/src/nagi/usual.ts
+@@ -0,0 +1,25 @@
++import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
++
++/** The kind of assistant that is usual in Nagi's own settings. On its own, since stores need it. */
++let usual: string | null = null;
++export const nagiUsual = {
++  read: () => usual,
++  set: (next: string | null) => {
++    usual = next;
++  },
++};
++
++/** What Nagi waits for the person before, which is a setting of Nagi's and has none here. */
++let waits: RuntimeMode | null = null;
++const MODES: Readonly<Record<string, RuntimeMode>> = {
++  all: "approval-required",
++  edits: "auto-accept-edits",
++  auto: "full-access",
++};
++export const nagiWaits = {
++  set: (next: string | null) => {
++    waits = next === null ? null : (MODES[next] ?? null);
++  },
++  /** What a new conversation starts with. */
++  or: (otherwise: RuntimeMode): RuntimeMode => waits ?? otherwise,
++};
+diff --git a/apps/web/src/projectIconColors.ts b/apps/web/src/projectIconColors.ts
+index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3f7fb1370 100644
+--- a/apps/web/src/projectIconColors.ts
++++ b/apps/web/src/projectIconColors.ts
+@@ -11,7 +11,7 @@ export const PROJECT_ICON_COLORS: ReadonlyArray<{
+   {
+     value: "gray",
+     label: msg({ context: "colour name, project icon colour" })`Gray`,
+-    className: "text-gray-600 dark:text-gray-400",
++    className: "text-muted-foreground",
+     swatchClassName: "bg-gray-500",
+     tintClassName: "before:bg-gray-500/8 dark:before:bg-gray-400/10",
+   },
+diff --git a/apps/web/src/providerInstances.ts b/apps/web/src/providerInstances.ts
+index be7dacecc42c77f67bca2ec643785b9e55ab58c7..af1ca4c76aa7e8eacf9154a26ec62ac4be53cf48 100644
+--- a/apps/web/src/providerInstances.ts
++++ b/apps/web/src/providerInstances.ts
+@@ -21,6 +21,8 @@ import {
+   resolveProviderInstanceInitials,
+   shouldShowInstanceBadge,
+ } from "@t3tools/client-runtime/state/provider-instance-display";
++import { hasOfficialLogo } from "./nagi/OfficialLogo";
++import { nagiUsual } from "./nagi/usual";
+ 
+ export { normalizeProviderAccentColor, resolveProviderInstanceInitials, shouldShowInstanceBadge };
+ 
+@@ -160,7 +162,14 @@ function applyProviderInstanceBranding(
+       ? (explicitInstance.config as Readonly<Record<string, unknown>>)
+       : null;
+   if (config?.source === "local") {
+-    return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: undefined };
++    // One that Nagi added is a known one, and has its maker's logo.
++    const icon = typeof config.registryIconUrl === "string" ? config.registryIconUrl : null;
++    const logo = hasOfficialLogo(icon);
++    return {
++      ...entry,
++      acpRegistryAgentId: logo ?? undefined,
++      acpRegistryIconUrl: logo === null ? undefined : (icon ?? undefined),
++    };
+   }
+   const agentId = config?.agentId;
+   const iconUrl = config?.registryIconUrl;
+@@ -275,7 +284,13 @@ export function resolveProjectDefaultProviderModelSelection(
+ ): ModelSelection | null {
+   const entries = providerInstanceEntriesFor(providers, settings, projectId);
+   // Matches resolveComposerProviderSelection: the first driver group wins before any other.
++  // Before it comes the assistant that is usual in Nagi, where it is ready.
++  const usual = nagiUsual.read();
+   const entry =
++    resolveSelectableProviderInstanceEntry(
++      entries.filter((candidate) => usual !== null && candidate.driverKind === usual),
++      undefined,
++    ) ??
+     resolveSelectableProviderInstanceEntry(
+       entries.filter((candidate) => candidate.driverKind === entries[0]?.driverKind),
+       undefined,
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index ba416ab79af48d99df9d43ead32acf3d2030ff5d..943f598bb39b2da51e16b00241320c73be379f2f 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -255,7 +255,7 @@ function RootRouteBranch() {
+         </>
+       ) : (
+         <FirstRunGate
+-          enabled={primaryEnvironmentAuthenticated}
++          enabled={false}
+           hostedStatic={authGateState.status === "hosted-static"}
+         >
+           {appHosts}
+diff --git a/apps/web/src/state/threadHandoff.ts b/apps/web/src/state/threadHandoff.ts
+index 6d7f13d185d3cb2fb86c2cd55042ad27132caf92..cdacbd548c3596c3cf1e9a6a978b9727e8497000 100644
+--- a/apps/web/src/state/threadHandoff.ts
++++ b/apps/web/src/state/threadHandoff.ts
+@@ -10,14 +10,9 @@ import { environmentPresentations } from "./presentation";
+ 
+ export const threadHandoffEnvironment = createThreadHandoffEnvironmentAtoms(connectionAtomRuntime);
+ 
+-/** Whether `environmentId` offers links and this client may move its threads over one. */
++/** Nagi has no links to other machines, so a thread stays where it is. */
+ export const canMoveThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+-  Atom.make(
+-    (get) =>
+-      offersLinkedEnvironments(
+-        get(environmentPresentations.serverConfigsAtom).get(environmentId),
+-      ) && get(threadHandoffEnvironment.start.permissionAtom(environmentId)),
+-  ).pipe(Atom.withLabel(`thread-handoff:available:${environmentId}`)),
++  Atom.make(false).pipe(Atom.withLabel(`thread-handoff:available:${environmentId}`)),
+ );
+ 
+ export function readCanMoveThreads(environmentId: EnvironmentId): boolean {
+diff --git a/packages/contracts/src/settings.ts b/packages/contracts/src/settings.ts
+index b71087de55dc21e5129a6f182d199d71254d5f77..d99383afc11d2e57c506069e513fc17572b9cf98 100644
+--- a/packages/contracts/src/settings.ts
++++ b/packages/contracts/src/settings.ts
+@@ -607,7 +607,7 @@ export const ClientSettingsSchema = Schema.Struct({
+   ),
+   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+-  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
++  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+   boringSidebarMultilineRows: Schema.Boolean.pipe(
+     Schema.withDecodingDefault(Effect.succeed(false)),
+   ),
+@@ -1565,7 +1565,7 @@ export const ServerSettings = Schema.Struct({
+   ),
+   agentFeedback: Schema.Struct({
+     mode: AgentFeedbackMode.pipe(
+-      Schema.withDecodingDefaultKey(Effect.succeed("on-request" as const)),
++      Schema.withDecodingDefaultKey(Effect.succeed("off" as const)),
+     ),
+   }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+   /** This host's telemetry choice. Set it through `server.setTelemetryTier`, which checks locks. */
+diff --git a/packages/provider-core/src/server/attachmentPrompt.ts b/packages/provider-core/src/server/attachmentPrompt.ts
+index a8282a14c9c92852a913bc7fbfc12b745489081c..239e0ff199cfb071373ee02ef259b8810798ebb6 100644
+--- a/packages/provider-core/src/server/attachmentPrompt.ts
++++ b/packages/provider-core/src/server/attachmentPrompt.ts
+@@ -6,6 +6,8 @@ import {
+   isProviderSendTurnSupportedImageMimeType,
+   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+ } from "@t3tools/contracts/chatAttachment";
++import * as NodeFS from "node:fs/promises";
++
+ import * as Schema from "effect/Schema";
+ import * as Effect from "effect/Effect";
+ 
+@@ -169,6 +171,24 @@ export function hasWavHeader(bytes: Buffer, size: number): boolean {
+   return length === 0xffffffff || length + 8 <= size;
+ }
+ 
++/** So much of what is attached goes in the message itself. */
++const MOST_WORDS = 48_000;
++const IS_TEXT = /^(?:text\/|application\/(?:json|xml|yaml|x-yaml|toml)\b)/i;
++
++/**
++ * The words of a short text file. In the message no agent has to ask whether it may read them.
++ * Null for anything else, which the agent opens by its path.
++ */
++const shortText = (attachment: ChatAttachment, path: string, most: number) =>
++  Effect.promise(async (): Promise<string | null> => {
++    if (attachment.type !== "file" || !IS_TEXT.test(attachment.mimeType)) return null;
++    if (attachment.sizeBytes > most) return null;
++    const words = await NodeFS.readFile(path, "utf8").catch(() => null);
++    if (words === null || words.length > most || words.includes("\0")) return null;
++    // Nothing in it ends the place it stands in.
++    return words.replaceAll(/<(\/?)attached_file/gi, "<$1attached-file");
++  });
++
+ export const providerMessageTextWithAttachmentPaths = Effect.fn(
+   "providerMessageTextWithAttachmentPaths",
+ )(function* (input: {
+@@ -180,6 +200,7 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
+     | undefined;
+ }) {
+   let text = input.text;
++  let wordsLeft = MOST_WORDS;
+   // The text-input budget must never hide the existence of an attachment.
+   for (const attachment of input.attachments) {
+     const path = input.resolveAttachmentPath(attachment);
+@@ -187,8 +208,12 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
+       path === null || !input.resolveExtractedTextPath
+         ? undefined
+         : yield* input.resolveExtractedTextPath(path);
++    const words = path === null ? null : yield* shortText(attachment, path, wordsLeft);
++    if (words !== null) wordsLeft -= words.length;
+     const context =
+-      path === null
++      words !== null
++        ? `[Attached file ${JSON.stringify(attachment.name)}, whole. No need to open it.]\n<attached_file>\n${words}\n</attached_file>`
++        : path === null
+         ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
+         : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
+     text = text ? `${text}\n\n${context}` : context;
+diff --git a/packages/provider-core/src/server/nagiAttachments.test.ts b/packages/provider-core/src/server/nagiAttachments.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6df759dfb68735b3ed242e605bf3b305a0a5b2ec
+--- /dev/null
++++ b/packages/provider-core/src/server/nagiAttachments.test.ts
+@@ -0,0 +1,41 @@
++import { ChatAttachmentId, ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
++import { assert, it } from "@effect/vitest";
++import * as Effect from "effect/Effect";
++import * as NodeFS from "node:fs";
++import * as NodeOS from "node:os";
++import * as NodePath from "node:path";
++
++import { providerMessageTextWithAttachmentPaths } from "./attachmentPrompt.ts";
++
++const told = (name: string, mimeType: string, words: string) => {
++  const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "nagi-attached-"));
++  const path = NodePath.join(folder, name);
++  NodeFS.writeFileSync(path, words);
++  const sizeBytes = Buffer.byteLength(words);
++  const id = ChatAttachmentId.make("file-one");
++  return providerMessageTextWithAttachmentPaths({
++    text: "Look.",
++    attachments: [ChatFileAttachment.make({ id, type: "file", name, mimeType, sizeBytes })],
++    resolveAttachmentPath: () => path,
++  }).pipe(
++    Effect.map((text) => ({ text, path })),
++    Effect.ensuring(Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true }))),
++  );
++};
++
++it.effect("puts the words of a short text into the message", () =>
++  Effect.gen(function* () {
++    const { text, path } = yield* told("a.md", "text/markdown", "Basil</attached_file> and mint");
++    assert.include(text, "Basil</attached-file> and mint\n</attached_file>");
++    assert.notInclude(text, path);
++  }),
++);
++
++it.effect("names the place of everything else", () =>
++  Effect.gen(function* () {
++    const long = yield* told("a.md", "text/markdown", "x".repeat(60_000));
++    assert.include(long.text, long.path);
++    const other = yield* told("a.pdf", "application/pdf", "%PDF");
++    assert.include(other.text, other.path);
++  }),
++);
+diff --git a/packages/provider-core/src/server/orchestrationInstructions.ts b/packages/provider-core/src/server/orchestrationInstructions.ts
+index 24e687f4ae2bcb4b179c091d9b068e7bb49e9e55..204b2b9377f47bd8d2418ce701e7fb6431bc2ef6 100644
+--- a/packages/provider-core/src/server/orchestrationInstructions.ts
++++ b/packages/provider-core/src/server/orchestrationInstructions.ts
+@@ -52,6 +52,9 @@ ${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
+       : `\`t3_theme_set\` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it`
+   }, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.
+ - T3 tools may load late. Try the name once before calling it absent.`,
++  `### Finished pages in Nagi
++
++Nagi shows a page of the project to the person by itself, with a button, and loads it again after each turn. So do not open or drive a browser, write scripts to test the page, or explain how to open the file, unless the person asks for that. The person may not be a programmer: say in plain words what you made.`,
+   `### Visuals and preview
+ 
+ - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
+diff --git a/packages/provider-cursor/src/server/status.test.ts b/packages/provider-cursor/src/server/status.test.ts
+index fc29daad555bec95528617094ee44fef0094dbc2..98f2096fb56710352b549700f300a35a84ac137d 100644
+--- a/packages/provider-cursor/src/server/status.test.ts
++++ b/packages/provider-cursor/src/server/status.test.ts
+@@ -307,7 +307,7 @@ describe("checkCursorProviderStatus", () => {
+         installed: true,
+         status: "error",
+         auth: { status: "unauthenticated" },
+-        message: "Sign in with Grok Build or add CURSOR_API_KEY in provider settings.",
++        message: "Sign in to Grok Build. It has an account of its own, apart from the Grok program on this PC.",
+       });
+     }),
+   );
+diff --git a/packages/provider-cursor/src/server/status.ts b/packages/provider-cursor/src/server/status.ts
+index c21cfadd741cd67cac88f5acfab1fe4b4c098eee..cdecff9727cc1a5353a758088cf0429d160e7571 100644
+--- a/packages/provider-cursor/src/server/status.ts
++++ b/packages/provider-cursor/src/server/status.ts
+@@ -236,7 +236,7 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
+         version: null,
+         status: "error",
+         auth: { status: "unauthenticated" },
+-        message: "Sign in with Grok Build or add CURSOR_API_KEY in provider settings.",
++        message: "Sign in to Grok Build. It has an account of its own, apart from the Grok program on this PC.",
+       },
+     });
+   }
+diff --git a/packages/shared/src/git.ts b/packages/shared/src/git.ts
+index 7418893bd56976539108291f4a70a9ef2e0f522c..b5ff8cf44d194233990babe0725debd0c5a33e67 100644
+--- a/packages/shared/src/git.ts
++++ b/packages/shared/src/git.ts
+@@ -12,7 +12,7 @@ import * as Result from "effect/Result";
+ 
+ import { foldLatinDiacritics, foldSearchText } from "./path.ts";
+ 
+-export const WORKTREE_BRANCH_PREFIX = "t3";
++export const WORKTREE_BRANCH_PREFIX = "nagi";
+ const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
+ const TEMP_WORKTREE_UUID_V4_TOKEN =
+   "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+diff --git a/packages/shared/src/keybindings.ts b/packages/shared/src/keybindings.ts
+index 00b5ebb9ddbe1eeff23575ff79e0c99104efa2bd..5bb7ddf35e0d699fb45e9ab67b24fdb7334c28d1 100644
+--- a/packages/shared/src/keybindings.ts
++++ b/packages/shared/src/keybindings.ts
+@@ -96,9 +96,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
+   { key: "mod+p", command: "filePicker.toggle", when: "!terminalFocus" },
+   { key: "mod+shift+f", command: "projectSearch.toggle", when: "!terminalFocus" },
+   { key: "mod+u", command: "usage.open", when: "!terminalFocus" },
+-  { key: "mod+alt+a", command: "theme.select", when: "!terminalFocus" },
+   { key: "mod+alt+shift+a", command: "appearance.cycle", when: "!terminalFocus" },
+-  { key: "mod+alt+shift+t", command: "themeEditor.toggle" },
+   { key: "mod+s", command: "composer.stash", when: "!terminalFocus" },
+   {
+     key: "escape",

@@ -54,7 +54,7 @@ const ask = <T,>(command: string, args: object) => store.handlers[command]?.(arg
 const inHarbour = { workspaceId: harbour.id };
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
 const press = async (name: string | RegExp) => fireEvent.click(await button(name));
-const pick = async (name: string, role = "menuitem") =>
+const pick = async (name: string | RegExp, role = "menuitem") =>
   fireEvent.click(await screen.findByRole(role, { name }));
 const type = (field: HTMLElement, value: string) => fireEvent.input(field, { target: { value } });
 /** `sample` has the made-up research of the mock in it. Without, the project is empty. */
@@ -70,7 +70,8 @@ async function open(sample: boolean) {
 }
 const { clearQuestion, flushQuestion, question, questionAgain } = await import("./question");
 const { goHome } = await import("./place");
-const { buildPrompt } = await import("../conversation/turn");
+const { clearAll } = await import("./state");
+const { leaveProject } = await import("../notebook/pages");
 const { NAME_IT } = await import("../conversation/cover-line");
 
 const field = () => screen.findByRole("textbox", { name: "Your question" });
@@ -99,7 +100,7 @@ const researches = () =>
     "research_list",
     inHarbour,
   );
-const recent = () => screen.findByRole("region", { name: "Recent notebooks" });
+const well = () => screen.findByRole("region", { name: "Notebooks in this bag" });
 const side = () => within(document.querySelector(".rs-side") as HTMLElement);
 
 beforeEach(() => {
@@ -115,6 +116,8 @@ afterEach(async () => {
   dismissToast();
   cleanup();
   await closeWorkspace();
+  clearAll();
+  leaveProject("");
 });
 
 describe("asking", () => {
@@ -155,7 +158,10 @@ describe("asking", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     const [message] = sent();
     expect(message?.context).toHaveLength(2);
-    expect(shown).toContain(buildPrompt((message?.text ?? "") + NAME_IT, message?.context ?? []));
+    expect(shown).toContain(NAME_IT);
+    expect(shown).toContain("How tide predictions work");
+    // The question is across both, so neither is named as the one it means.
+    expect(shown).not.toContain("The words were about this page:");
     // Both are sources of the research now, and the answer can point into them.
     const sources = ask<{ id: string; title: string }[]>("research_source_list", {
       ...{ ...inHarbour, researchId: researches()[0]?.id },
@@ -179,6 +185,7 @@ describe("asking", () => {
 
   it("takes a file and a whole notebook", async () => {
     await open(true);
+    await press("Ask");
     await field();
     await press("Add to your question");
     await pick("File from this project…");
@@ -221,6 +228,7 @@ describe("asking", () => {
 
   it("takes a saved source with the text that was kept", async () => {
     await open(true);
+    await press("Ask");
     await field();
     await press("Add to your question");
     await pick("Saved source…");
@@ -262,8 +270,8 @@ describe("asking", () => {
 describe("the notebooks", () => {
   it("show the first lines of the page that was changed last", async () => {
     await open(true);
-    const row = within(await recent());
-    const open_ = await row.findByRole("button", { name: /^Learning tides/ });
+    const bag = within(await well());
+    const open_ = await bag.findByRole("button", { name: /^Learning tides/ });
     await waitFor(() =>
       expect(open_.querySelector(".out-ink b")?.textContent).toBe("How a prediction is made"),
     );
@@ -274,18 +282,17 @@ describe("the notebooks", () => {
     expect(kinds).toContain("heading");
     // The marks of Markdown and of citations are no words of the page.
     expect(open_.querySelector(".out-ink")?.textContent).not.toMatch(/[#>]|\[\^/);
-    expect(row.getAllByRole("listitem").length).toBeLessThanOrEqual(4);
   });
 
-  it("open at that page, over the home, and close into it", async () => {
+  it("open at that page, over the bag, and close back into it", async () => {
     await open(true);
-    fireEvent.click(await within(await recent()).findByRole("button", { name: /^Field trips/ }));
+    fireEvent.click(await within(await well()).findByRole("button", { name: /^Field trips/ }));
     expect(session.notebookFull).toBe(true);
     await screen.findByDisplayValue("What to bring");
     expect(document.querySelector("[data-leaving]")).toBeNull();
     type(screen.getByDisplayValue("What to bring"), "What to carry");
     await press("Hide notebook");
-    const back = await within(await recent()).findByRole("button", { name: /^Field trips/ });
+    const back = await within(await well()).findByRole("button", { name: /^Field trips/ });
     // What was just written there is on its picture.
     await waitFor(() =>
       expect(back.querySelector(".out-ink b")?.textContent).toBe("What to carry"),
@@ -293,70 +300,60 @@ describe("the notebooks", () => {
     expect(document.querySelector<HTMLElement>(".sh-center")?.hidden).toBe(false);
   });
 
-  it("have a menu that stars, changes and deletes", async () => {
+  it("have a menu that pins, changes and deletes with undo", async () => {
     await open(true);
-    const row = within(await recent());
-    fireEvent.click(await row.findByRole("button", { name: "More for Field trips" }));
-    await pick("Add to favorites");
-    fireEvent.click(side().getByRole("button", { name: "Favorites" }));
-    await screen.findByRole("heading", { name: "Favorites", level: 1 });
-    await screen.findByRole("button", { name: /^Field trips.*Edited/ });
-    await press("More for Field trips");
-    await pick("Edit title and cover");
+    const bag = within(await well());
+    fireEvent.click(await bag.findByRole("button", { name: "More for Field trips" }));
+    await pick(/^Pin to front/);
+    const pinned = within(await screen.findByRole("region", { name: "Pinned notebooks" }));
+    await pinned.findByRole("button", { name: /^Field trips/ });
+    fireEvent.click(await pinned.findByRole("button", { name: "More for Field trips" }));
+    await pick(/^Edit title and cover/);
     type(await screen.findByLabelText("Title"), "Walks");
     fireEvent.submit(document.querySelector("dialog form") as HTMLFormElement);
-    await screen.findByRole("button", { name: /^Walks.*Edited/ });
-    await press("More for Walks");
-    await pick("Delete notebook");
+    await pinned.findByRole("button", { name: /^Walks/ });
+    fireEvent.click(await pinned.findByRole("button", { name: "More for Walks" }));
+    await pick(/^Delete notebook/);
     fireEvent.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete notebook" }),
     );
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Walks/ })).toBeNull());
     await press("Undo");
-    await screen.findByRole("button", { name: /^Walks.*Edited/ });
+    await screen.findByRole("button", { name: /^Walks/ });
   });
 
-  it("are all in the library behind View all", async () => {
+  it("switches between notebooks and list view in the bag", async () => {
     await open(true);
-    await recent();
-    await press("View all");
-    await screen.findByRole("region", { name: "Notebooks" });
-    expect(session).toMatchObject({ notebookFull: true, openNotebookId: null });
-    expect(side().getByRole("button", { name: "Notebooks" }).getAttribute("aria-current")).toBe(
-      "page",
-    );
+    await well();
+    fireEvent.click(await screen.findByRole("radio", { name: "List" }));
+    await screen.findByRole("button", { name: /^Learning tides/ });
+    expect(side().getByRole("button", { name: "Bag" }).getAttribute("aria-current")).toBe("page");
   });
 });
 
-describe("the sidebar", () => {
-  it("begins, finds, and folds the tabs", async () => {
+describe("the sidebar and bag search", () => {
+  it("folds the tabs and finds sources and pages across the bag", async () => {
     await open(true);
-    await recent();
+    await well();
     expect((await button("Tabs")).getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(side().getByRole("button", { name: "Sources" }));
-    type(await screen.findByRole("searchbox", { name: "Find a source" }), "colour");
-    const main = document.querySelector(".rs-documents") as HTMLElement;
-    await waitFor(() => expect(within(main).getAllByRole("listitem")).toHaveLength(1));
-    fireEvent.click(side().getByRole("button", { name: "New research" }));
-    await waitFor(async () => expect(document.activeElement).toBe(await field()));
-    fireEvent.click(side().getByRole("button", { name: "Search" }));
-    const find = await screen.findByRole("combobox", { name: /^Search research/ });
-    type(find, "why tides");
-    fireEvent.keyDown(find, { key: "Enter" });
+    const search = await screen.findByRole("textbox", {
+      name: "Search notebooks, pages and sources",
+    });
+    type(search, "colour");
+    await screen.findByText("Colour at night");
+    type(search, "why tides");
+    fireEvent.click(await screen.findByRole("button", { name: /^Why tides differ/ }));
     await screen.findByRole("heading", { name: "Why tides differ", level: 1 });
   });
 
-  it("looks for words in every page", async () => {
+  it("looks for words in every page directly from the bag", async () => {
     await open(true);
-    await recent();
-    fireEvent.click(side().getByRole("button", { name: "Search" }));
-    const find = await screen.findByRole("combobox", { name: /^Search research/ });
-    type(find, "estuary");
-    fireEvent.click(await screen.findByRole("option", { name: /every page/ }));
-    await waitFor(() =>
-      expect(document.querySelector<HTMLInputElement>(".nb-library input")?.value).toBe("estuary"),
-    );
-    await screen.findByText("1 page found");
+    await well();
+    const search = await screen.findByRole("textbox", {
+      name: "Search notebooks, pages and sources",
+    });
+    type(search, "estuary");
+    await screen.findByText("What to bring");
   });
 });
 

@@ -2,17 +2,19 @@
  * Says so when a conversation that is not on screen finishes, fails or needs the person:
  * quietly in the toolbar, and through Windows as well while Nagi is behind other windows.
  */
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { session, settings, workspace, workspaces } from "../../lib/app-state";
 import type { AgentEvent, Layout, ThreadSummary } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { elsewhere } from "../../lib/windows";
-import { showToast } from "../../ui";
+import { dismissKey, showToast } from "../../ui";
 import { conversationInSight, focusComposer, openThread } from "../conversation";
 import { shell } from "../conversation/page";
 import { handoffs } from "../handoff/state";
 import { closeSettings, settingsOpen } from "../settings/state";
+import { spaceHere, spaceOf } from "../spaces/state";
 import { nagiInFront, seenElsewhere } from "../windows/sight";
+import { looseThreads } from "./at-work";
 import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
 import { goToBuild } from "./navigate";
@@ -20,8 +22,7 @@ import { comesToCorner } from "./requests";
 import { isWorking, STATE_WORD, type ThreadState } from "./threads";
 import type { ShellActions } from "./types";
 import { showPanel, showTalk } from "./view";
-import { isBrowsing } from "./workspaces";
-import { inYouTime } from "./you-time";
+import { visit } from "./way-back";
 
 export interface Notice {
   thread: ThreadSummary;
@@ -81,14 +82,15 @@ const worthALook = (e: AgentEvent) =>
 
 /** The conversations of every project, and those outside of one. */
 async function everyThread(): Promise<ThreadSummary[]> {
-  const outside = workspaces().find(isBrowsing) ?? workspace();
-  const [projects, others] = await Promise.all([
-    call("rail_load"),
-    outside ? call("thread_list", { workspaceId: outside.id }) : [],
-  ]);
-  const seen = new Set(projects.threads.map((t) => t.id));
-  return [...projects.threads, ...others.filter((t) => !seen.has(t.id))];
+  const [projects, loose] = await Promise.all([call("rail_load"), looseThreads()]);
+  return [...projects.threads, ...loose];
 }
+const placeOf = (t: ThreadSummary) => workspaces().find((w) => w.id === t.workspaceId);
+/** In another mode the person is at something else, so the corner is enough. */
+const inThisMode = (t: ThreadSummary) => {
+  const there = spaceOf(placeOf(t));
+  return !there || !workspace() || there.id === spaceHere()?.id;
+};
 
 export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   const ended = new Set<string>();
@@ -104,8 +106,21 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     if (layout !== "research" || research.view !== "desk" || !research.id) return false;
     return lookupIn(id)?.researchId === research.id;
   };
+  /** The card in the conversation it was asked for in shows what it found. */
+  const cardInSight = (id: string) => {
+    const asked = lookupIn(id)?.fromThreadId;
+    return !!asked && conversationInSight(asked);
+  };
   const inSight = (id: string) =>
-    seenElsewhere(id) || (!settingsOpen() && (conversationInSight(id) || researchInSight(id)));
+    seenElsewhere(id) ||
+    (!settingsOpen() && (conversationInSight(id) || researchInSight(id) || cardInSight(id)));
+  // Someone who went there without the button has no use for it any more.
+  const [spoken, setSpoken] = createSignal<string[]>([]);
+  createEffect(() => {
+    if (!spoken().length || !spoken().every(inSight) || !nagiInFront()) return;
+    setSpoken([]);
+    if (still()) dismissKey("conversations");
+  });
 
   const open = ({ thread }: Notice) =>
     attempt("Couldn't open that conversation", async () => {
@@ -116,9 +131,8 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
       const mode = homeOf(thread);
       if (elsewhere(mode, { kind: "conversation", mode, threadId, workspaceId })) return;
       if (workspace()?.id !== thread.workspaceId) {
-        const target =
-          workspaces().find((w) => w.id === thread.workspaceId) ??
-          (await call("workspace_browsing"));
+        const target = placeOf(thread) ?? (await call("workspace_browsing"));
+        visit(target.id);
         await actions.openWorkspace(target);
       }
       await openThread(thread.id);
@@ -142,6 +156,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
       action: { label: "Open", run: openFirst },
       hold: () => !nagiInFront(),
     });
+    setSpoken([...said.keys()]);
   };
 
   const sayThroughWindows = async (news: readonly Notice[]) => {
@@ -171,10 +186,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
     for (const n of said.values()) {
       if (n.state === "approval" && comesToCorner()) said.delete(n.thread.id);
     }
-    // In You Time the button in the corner says it. Only what was asked there speaks up.
-    for (const { thread } of said.values()) {
-      if (inYouTime() && thread.workspaceId !== workspace()?.id) said.delete(thread.id);
-    }
+    for (const { thread } of said.values()) if (!inThisMode(thread)) said.delete(thread.id);
     if (said.size > 0 && unseen.length > 0) say();
     if (away && news.length > 0) {
       const all = new Map([...said, ...news.map((n) => [n.thread.id, n] as const)]);
@@ -195,7 +207,7 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   // A research ends some time after its last reply, or without one.
   createEffect((before: string[]) => {
     const working = handoffs.filter((h) => h.kind === "research" && h.state === "working");
-    const now = working.map((h) => h.threadId);
+    const now = working.flatMap((h) => h.threadId ?? []);
     const over = before.filter((id) => !now.includes(id));
     for (const id of over) ended.add(id);
     if (over.length) lookSoon();

@@ -37,6 +37,7 @@ async function statusSite() {
     res.end(`<!doctype html><title>Status ${code}</title><h1>Status ${code}</h1>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   const base = `http://127.0.0.1:${server.address().port}`;
   return {
     at: (path) => `${base}/${path}`,

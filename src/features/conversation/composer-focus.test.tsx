@@ -4,10 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentProvider, Workspace } from "../../lib/contracts";
 import { page } from "./fixtures";
 
+const core = vi.hoisted(() => ({
+  asked: [] as string[],
+  found: null as Promise<unknown> | null,
+}));
 vi.mock("../../lib/ipc", async (original) => ({
   ...(await original<typeof import("../../lib/ipc")>()),
   on: async () => () => {},
   call: async (name: string, args: { workspaceId?: string }) => {
+    core.asked.push(name);
+    if (name === "agent_providers" && core.found) return core.found;
+    if (name === "ask_start") return "run";
     if (name === "thread_create") return { id: "made", workspaceId: args.workspaceId, title: "" };
     return name === "thread_list" ? [] : null;
   },
@@ -42,12 +49,13 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe("a message that only needs a look", () => {
-  it("puts the keyboard on Send as soon as it can be pressed", async () => {
+  it("lets Send take focus while assistants are still being found", async () => {
     state.setProviders(null);
     show();
     ready();
     state.focusSend();
-    await waitFor(() => expect(document.activeElement).toBe(box()));
+    await waitFor(() => expect(document.activeElement).toBe(send()));
+    expect(send().disabled).toBe(false);
     state.setProviders([claude]);
     await waitFor(() => expect(document.activeElement).toBe(send()));
   });
@@ -111,6 +119,43 @@ describe("a message that only needs a look", () => {
     show();
     await settle();
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("a message sent before the assistants are found", () => {
+  const pressed = () => {
+    let found!: (all: AgentProvider[]) => void;
+    core.found = new Promise((done) => {
+      found = done;
+    });
+    core.asked.length = 0;
+    state.setProviders(null);
+    show();
+    state.patchDraft({ text: "What does this article say?" });
+    fireEvent.click(send());
+    return () => found([claude]);
+  };
+  afterEach(() => {
+    core.found = null;
+  });
+
+  it("goes once they are, also when the page beside it was read meanwhile", async () => {
+    const found = pressed();
+    await screen.findByText("Waiting to find an assistant before sending.");
+    state.patchDraft({ attachments: [page("S1", ["P"])] });
+    found();
+    await waitFor(() => expect(core.asked).toContain("ask_start"));
+    expect(state.draft().text).toBe("");
+  });
+
+  it("stays when the person went on writing, and says so", async () => {
+    const found = pressed();
+    await screen.findByText("Waiting to find an assistant before sending.");
+    state.patchDraft({ text: "What does this article say about" });
+    found();
+    await screen.findByText(/^Something changed before this could be sent/);
+    expect(core.asked).not.toContain("ask_start");
+    expect(state.draft().text).toBe("What does this article say about");
   });
 });
 

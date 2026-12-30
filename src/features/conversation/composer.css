@@ -1,0 +1,500 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: rules are grouped by part, and none of the flagged pairs set the same property on one element */
+/*
+ * The message box of Build. One white sheet with round corners, what can be chosen along its
+ * foot, and where the work happens on a quiet line below it. Drawers stand on its upper edge.
+ */
+.cv[data-build] :is(.cv-column, .cv-foot) {
+  max-width: 776px;
+  margin-left: max(0px, (100cqi - 776px) / 2);
+  padding-inline: 20px;
+}
+/* Drawers rise out of the foot, so what can grow tall in it scrolls by itself. */
+.cv[data-build] .cv-foot {
+  flex: none;
+  max-height: none;
+  overflow: visible;
+}
+.cv[data-build] .cv-asks {
+  max-height: 44vh;
+  overflow: hidden auto;
+}
+
+/* Before the first message */
+.cv[data-build][data-empty]:not([data-compact]) {
+  padding-top: max(24px, 37vh - 44px);
+}
+.cv[data-build][data-empty] .cv-column {
+  padding-block: 0 12px;
+}
+.bc-start {
+  margin: 0;
+  font: 400 30px / 36px var(--font-ui);
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.bc-start > button {
+  border-radius: var(--radius-s);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 6px;
+  transition: text-decoration-color var(--t-hover);
+}
+.bc-start > button:is(:hover, [aria-expanded="true"]) {
+  text-decoration-color: var(--control-line);
+}
+
+.bc-frame {
+  position: relative;
+}
+.cv-box.bc-box {
+  position: relative;
+  display: flow-root;
+  padding: 0;
+  border-radius: 16px;
+}
+/* The caret says where the keyboard is. The box itself only gets a soft edge. */
+.cv-box.bc-box:has(textarea:focus-visible) {
+  outline: 1px solid var(--line);
+  box-shadow: var(--halo), var(--lift);
+}
+.bc .cv-mark {
+  width: 16px;
+  height: 16px;
+}
+.bc-text {
+  display: grid;
+}
+/* The names in the text are drawn on a copy of it that lies right under. */
+.bc-text > :is(.bc-mirror, textarea) {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  max-height: 280px;
+  padding: 16px 16px 0;
+  border: 0;
+  font: var(--read-weight) 14px / 22.75px var(--font-ui);
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  scrollbar-gutter: stable;
+}
+.bc-text > textarea {
+  display: block;
+  outline: 0;
+  background: none;
+  color: transparent;
+  caret-color: var(--ink);
+  resize: none;
+}
+.bc-text > textarea::placeholder {
+  color: var(--ink-3);
+}
+.bc-text > textarea::selection {
+  background: var(--selection);
+  color: transparent;
+}
+.bc-mirror {
+  overflow: hidden;
+  color: var(--ink);
+  pointer-events: none;
+}
+.bc-mirror > [data-named] {
+  border-radius: 4px;
+  background: var(--track);
+  box-shadow: 0 0 0 2px var(--track);
+}
+/* Live Markdown emphasis without shifting horizontal character widths against the textarea. */
+.bc-mirror > [data-md="heading"],
+.bc-mirror > [data-md="bold"] {
+  text-shadow: 0.35px 0 0 currentcolor;
+}
+.bc-mirror > [data-md="italic"] {
+  font-style: italic;
+}
+.bc-mirror > [data-md="code"] {
+  border-radius: 3px;
+  background: var(--track);
+  box-shadow: 0 0 0 1px var(--track);
+}
+.bc-mirror > [data-md="codeblock"] {
+  background: color-mix(in srgb, var(--track) 55%, transparent);
+  color: var(--ink-2);
+}
+.bc-mirror > [data-md="fence"],
+.bc-mirror > [data-md="marker"] {
+  color: var(--ink-3);
+}
+.bc-mirror > [data-md="quote"] {
+  color: var(--ink-2);
+}
+.cv-box.bc-box[data-thread-drop] {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+.bc-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px 8px 8px;
+}
+.bc-gap {
+  flex: 1;
+}
+.bc-tool,
+.bc-asks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.bc-tool:is(:hover, [aria-expanded="true"]):enabled,
+.bc-asks:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.bc-tool:active:enabled,
+.bc-asks:active {
+  background: var(--press);
+}
+.bc-asks {
+  height: 24px;
+  background: var(--track);
+  font-size: var(--text-s);
+}
+.bc-model {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.bc-model > strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.bc-model > span {
+  color: var(--ink-3);
+}
+.bc-model[data-waiting] {
+  animation: cv-late 0s 1.5s both;
+}
+.bc-round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  transition:
+    scale var(--t-hover) var(--ease),
+    background-color var(--t-hover);
+}
+.bc-round:hover:enabled {
+  scale: 1.05;
+}
+.bc-round:active:enabled {
+  scale: var(--press-scale);
+}
+.bc-round:disabled {
+  background: var(--track);
+  color: var(--ink-3);
+}
+.bc-round[data-stop] {
+  background: var(--danger);
+  color: var(--surface);
+}
+.bc-round[data-stop]:disabled {
+  opacity: 0.6;
+}
+.bc-round[data-stop] .ui-icon path {
+  fill: currentcolor;
+}
+
+/* What goes along */
+.bc-box > :is(.cv-chips, .cv-detail, .cv-hint) {
+  margin: 12px 14px 0;
+}
+.bc-shelf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 148px;
+  margin: 0;
+  padding: 14px 16px 0;
+  overflow: hidden auto;
+  list-style: none;
+}
+.bc-shelf > li {
+  position: relative;
+  height: 64px;
+  border-radius: 10px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.bc-shelf > li[data-kind="image"] {
+  width: 64px;
+}
+.bc-shelf > li > button:first-child {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.bc-shelf img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bc-shelf img:not([src]) {
+  visibility: hidden;
+}
+.bc-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  height: 100%;
+  padding: 0 30px 0 12px;
+  font-size: var(--text-m);
+}
+.bc-file > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bc-file small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.bc-shelf .ui-icon-button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: var(--lift-small);
+}
+.bc-shelf > .bc-coming {
+  display: grid;
+  place-items: center;
+  padding: 0 14px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.bc-large {
+  display: block;
+  max-width: 100%;
+  max-height: 68vh;
+  margin: 0 auto;
+  border-radius: 10px;
+  object-fit: contain;
+}
+.bc-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border-radius: inherit;
+  outline: 1px dashed var(--control-line);
+  outline-offset: -5px;
+  background: var(--raised);
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+/* Drawers */
+.bc-menu {
+  margin: 0 22px;
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.bc-drawer {
+  position: relative;
+  z-index: 1;
+  margin: 0 22px -1px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--surface);
+}
+.bc-menu {
+  position: absolute;
+  inset: auto 0 100%;
+  z-index: 3;
+  max-height: min(290px, 34vh);
+  padding: 6px;
+  overflow: hidden auto;
+  background: var(--raised);
+  box-shadow: var(--lift);
+  animation: bc-rise var(--t-pop) var(--ease);
+}
+@keyframes bc-rise {
+  from {
+    opacity: 0;
+    translate: 0 var(--rise);
+  }
+}
+.bc-menu .cv-slash-head {
+  padding: 5px 8px;
+  color: var(--ink-3);
+}
+.bc-menu .cv-slash-row {
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+.bc-menu .cv-slash-row:is(:hover, [aria-selected="true"]) {
+  background: var(--hover);
+}
+.bc-menu .cv-slash-row[aria-selected="true"] {
+  background: var(--selected);
+}
+.bc-menu .cv-slash-row > span {
+  font-weight: 500;
+}
+.bc-menu .cv-slash-row > small,
+.bc-menu .cv-slash-row:is(:hover, [aria-selected="true"]) > small {
+  color: var(--ink-3);
+}
+.bc-menu .cv-slash-row > .ui-icon:first-child {
+  margin-left: 0;
+  color: var(--ink-3);
+}
+
+/* The line under a new message */
+.bc-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 8px 0;
+}
+.bc-strip .cv-provider,
+.bc-bar .cv-provider {
+  height: 24px;
+  padding: 0 8px;
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.bc-strip .cv-provider:is(:hover, [aria-expanded="true"]),
+.bc-bar .cv-provider:is(:hover, [aria-expanded="true"]) {
+  color: var(--ink);
+}
+.bc-strip .cv-provider .ui-icon {
+  flex: none;
+}
+.bc + .cv-terms,
+.bc > .cv-terms {
+  margin: 6px 16px 0;
+}
+
+/* What opens from them */
+.bc-sheet {
+  min-height: 0;
+  overflow: hidden auto;
+}
+.bc-sheet > [role="alert"] {
+  margin: 6px 8px;
+  color: var(--danger);
+}
+.ui-pop:has(> .bc-sheet) {
+  width: min(330px, calc(100vw - 16px));
+  padding: 6px;
+  border-radius: 14px;
+}
+.bc-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.bc-choice > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bc-choice small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.bc-choice > .ui-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.bc-choice:hover:enabled {
+  background: var(--hover);
+}
+.bc-choice:active:enabled {
+  background: var(--press);
+}
+.bc-choice:disabled {
+  color: var(--ink-3);
+}
+.bc-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-3);
+}
+.bc-find:focus-within {
+  border-color: var(--typing);
+}
+.bc-find > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+.bc-branches {
+  padding-top: 6px;
+}
+.bc-branches .bc-choice > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bc-branches small {
+  flex: none;
+}
+.bc-none {
+  margin: 10px;
+  color: var(--ink-3);
+}

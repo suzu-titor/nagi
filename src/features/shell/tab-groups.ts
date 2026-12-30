@@ -5,6 +5,7 @@ import type { GroupColor, Tab, TabGroup } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { type MenuItem, openMenu, showToast } from "../../ui";
 import { attempt, reorderTabs } from "./data";
+import { moveGroupTo, moveToItems } from "./places";
 import { type Arrangement, arrange, sortTabs, stepGroup } from "./reorder";
 import type { ShellActions } from "./types";
 import { focusedTabId } from "./view";
@@ -181,6 +182,10 @@ export function openGroupMenu(
     "separator",
     { label: way.less, disabled: !back, onSelect: () => void applyArrangement(back) },
     { label: way.more, disabled: !on, onSelect: () => void applyArrangement(on) },
+    ...moveToItems(
+      group.workspaceId,
+      (to) => void moveGroupTo(group.id, group.workspaceId, to, actions),
+    ),
     "separator",
     { label: "Ungroup", onSelect: () => void ungroup(group.id) },
     { label: "Close group", icon: "close", onSelect: () => void closeGroup(group.id, actions) },

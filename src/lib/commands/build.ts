@@ -204,6 +204,8 @@ export interface TerminalInfo {
   title: string;
   cwd: string;
   running: boolean;
+  /** Local loopback URLs printed by servers in this terminal. */
+  servers?: string[];
 }
 
 /** A command of the project that stands ready as a button. */
@@ -215,6 +217,8 @@ export interface ProjectScript {
   onWorktree: boolean;
   /** Opened in the Browser tool once it answers. */
   url: string | null;
+  /** True when loaded from the repository's shared `nagi.json`. */
+  shared?: boolean;
 }
 
 export interface BuildCommands {
@@ -292,9 +296,15 @@ export interface BuildCommands {
   /** Goes to the Recycle Bin. */
   file_delete: [{ workspaceId: string; path: string }, null];
   /** Opens the folder a conversation works in, or a file of it, in another program. */
-  work_open_in: [{ threadId: string; app: string; path: string | null }, null];
+  work_open_in: [
+    { threadId: string; app: string; path: string | null; workspaceId?: string | null },
+    null,
+  ];
   work_apps: [undefined, { id: string; name: string }[]];
 
+  /** Gives the terminals of a new conversation to it, now that it is one. */
+  terminal_adopt: [{ workspaceId: string; threadId: string }, null];
+  /** Without a conversation, those that belong to none yet. */
   terminal_list: [{ workspaceId: string; threadId: string | null }, TerminalInfo[]];
 
   script_list: [{ workspaceId: string }, ProjectScript[]];
@@ -305,4 +315,6 @@ export interface BuildEvents {
   "queue:changed": { threadId: string };
   /** Something changed in the folder a conversation works in: files, branch or commits. */
   "work:changed": { workspaceId: string; path: string };
+  /** A local dev server printed its address in a Build terminal. */
+  "terminal:server": { id: string; workspaceId: string; threadId: string | null; url: string };
 }

@@ -35,7 +35,9 @@ agent. This page says what keeps them apart, and what does not.
   address at Hugging Face, without cookies, and it is used only if its SHA-256 is the one in the
   code. A model is data, but whisper.cpp is C++ code that reads it, inside Nagi's process.
 - **Pages are read only when you ask.** A message about "this page" reads the page
-  beside it. If you choose to add pages to every question, for all sites or one,
+  beside it. For any other question in Ask, Nagi looks on your PC whether the question
+  uses the words of the page beside it. If it does, the page goes along and the line
+  above the message box says so. If not, nothing of the page is sent or kept. If you choose to add pages to every question, for all sites or one,
   the page beside the conversation is read as you write. Banks, mail, messages,
   health and sign-in pages stay out of that unless you choose them, but Nagi knows
   them only by their address, so check the line above the message box, which shows
@@ -67,14 +69,21 @@ agent. This page says what keeps them apart, and what does not.
   attach any file named after an `@`, so Nagi puts an invisible mark behind each
   `@` in what it gets. Codex cannot answer questions here. Instructions hidden in a page cannot run a command, open a
   file, hand out work or give permission.
-- **Files stay inside the project.** Paths are resolved through symlinks and
-  junctions first. Git's internal folder is off limits. The static preview
-  server listens on `127.0.0.1` only, checks the `Host` header, refuses
-  dotfiles, and rejects junctions that leave the project.
-- **Opened folders cannot run code until trusted.** A folder you open yourself
-  keeps the terminal, preview, Git and build agents off until you trust it. The
-  built-in sample project starts trusted so its preview can run. Asking a
-  question does not require trust.
+- **Modes and projects share a browser profile.** They share cookies and sign-ins within
+  one Nagi user. A project's Bag lists its own notebooks. Moving a notebook can also move
+  the research and conversations linked to it. Copying creates separate pages and sources.
+  Switching projects leaves background work running.
+- **Nagi checks project paths.** Its static preview listens on loopback, checks the host,
+  refuses hidden files and resolves junctions. A terminal or agent can reach outside the
+  project with your Windows permissions.
+- **Adding a folder in Build trusts it in Nagi.** This also applies to an existing project
+  you add there. Only choose folders whose code you trust. A folder opened through Nagi
+  can stay untrusted. The sample starts trusted. Ask works without trust.
+
+### Earlier Build
+
+The following controls describe the earlier Build when the T3 Code service is off.
+
 - **Where a build works is your choice, in a trusted project.** The default is
   the project folder, with a checkpoint before every message so the folder can
   be put back. A worktree is a folder of its own on a branch. Nagi's copy is
@@ -88,18 +97,20 @@ agent. This page says what keeps them apart, and what does not.
   above it and the earlier messages named there. You can read the exact text and
   remove any part. Nagi never adds other tabs, cookies or notes. When you change
   the provider, it gets the earlier part of the conversation only after you agree.
-- **Agents ask first.** Claude Code and Grok ask before they run a command, and
+- **Agents ask first.** Claude Code, Codex, Grok and Gemini ask before they run a command, and
   before each change to a file if you choose **Ask for everything**. The request shows
   everything the agent asks for, spells out invisible characters, and is refused when
-  it is too long to read. Codex cannot ask, so it is off while edits need permission.
+  it is too long to read. In a copy Codex cannot ask, so it is off there while edits need
+  permission. In the project folder and in worktrees, what you always allow in the
+  agent's own settings counts there too, as it does in your terminal.
 - **Autopilot is your choice, each time or in Settings.** With **Full autopilot** a build's
   commands run without asking. The core decides what waits, never the agent, a page or
   a project. An answer in the corner of the window is locked for half a second, so a
   click meant for the page is not taken for a yes. In a copy, changes wait for
   your review. In the project folder or a worktree, the checkpoint is what lets
   you take a message back.
-- **Files that agents obey are asked about.** A change to `.claude`, `.grok`, `.vscode`,
-  `.husky` or `.mcp.json` in the copy waits for you, except on autopilot.
+- **Files that agents obey are asked about.** A change to `.claude`, `.codex`, `.gemini`,
+  `.agents`, `.grok`, `.vscode`, `.husky` or `.mcp.json` waits for you, except on autopilot.
 - **Rights belong to a message, not to a place.** A conversation from Browse or
   Research stays in Ask when you open it in Build. Only choosing Build for a
   message lets it change files, in a trusted project. A handoff starts in a
@@ -110,10 +121,24 @@ agent. This page says what keeps them apart, and what does not.
   copy of its own. A helper asks you for permission itself, and cannot hand work
   on. A single yes to the lead does not carry over. The choice of what waits does:
   it counts for a build and all of its helpers.
-- **Nothing starts by itself.** Closing or restarting Nagi never sends a message or
-  repeats a command.
+- **Nothing starts by itself that you did not schedule.** Closing or restarting Nagi never
+  sends a message or repeats a command. A scheduled task is written by you alone: no page,
+  answer or agent can make or change one. It starts only while Nagi is open, in a trusted
+  project, asks for permission as any build does, and a time that was missed is only offered.
+- **Tool servers are yours alone, and only for builds.** Only you add one, in Settings, and
+  adding or testing one runs the command you wrote. A build gets those that are on for its
+  project when it works in the project folder or a worktree. A question, a page, a helper and
+  a build in Nagi's copy never get any. Nagi has the agent ask before it uses one of their
+  tools, by the same rules as for a command. The values of variables and headers are sealed
+  with Windows' data protection for your account. The interface learns their names alone, and
+  an agent gets them through its input, not in its arguments or a file. Addresses must use
+  https, except on this computer, and a value does not go along when you change to another
+  address. Nagi reads the set-up of your agents to show what is there, without arguments,
+  addresses in full or values, and never writes to it.
 - **Agents and previews end with Nagi.** Windows stops them even if Nagi is
   killed. A terminal's programs are closed when Nagi exits normally.
+### Other features
+
 - **Notices name the conversation.** While Nagi is behind other windows, a notice
   that a conversation has finished goes through Windows, which shows its title and
   may keep it in the notification centre. The interface webview may show
@@ -176,8 +201,10 @@ agent. This page says what keeps them apart, and what does not.
   it deletes again. It does not read their passwords, cookies or open tabs, and
   nothing of it is sent anywhere. From T3 Code it reads the projects, threads and
   messages, in a database that it opens for reading only, and never the tables or
-  files with logins, keys and sessions. No agent starts, and a folder that comes
-  along as a project may not run code until you allow it.
+  files with logins, keys and sessions. No agent starts. With the Build service,
+  the projects whose threads you choose to bring over are marked trusted in Nagi
+  so you can carry on in Build; without the service, new folders stay untrusted
+  until you allow them.
 - **A password manager comes from the Chrome Web Store, and only the one you
   choose.** Nagi asks `clients2.google.com` for Bitwarden, 1Password or Proton Pass,
   and once a day whether there is a newer one. Google sees your address and which one it is.
@@ -201,6 +228,33 @@ agent. This page says what keeps them apart, and what does not.
   day/night flag, and five days of daily highs, lows and weather codes. Nagi
   never asks Windows or an IP address where you are.
 
+**Research for agents.** The socket behind `--research-bridge` listens on this computer only and
+wants a token that is made at each start and handed on in the environment of the agents' program. A
+web page cannot know it, and a request without it gets no reply. An agent reaches the web through it
+only as a search and as pages read without any sign-in. Its question becomes a web search, so an
+agent could put words of the project in it, as it could with any command that reaches the network.
+
+### Build service
+
+Nagi starts its patched copy of T3 Code on `127.0.0.1`. Other programs on this PC can
+connect to the port. The service checks the host, origin when present and fetch metadata.
+These checks help separate websites from Build. They do not identify a local program.
+
+Nagi passes the bootstrap token to the child over standard input and to its dedicated
+Build view in a URL fragment. The fragment stays out of HTTP requests but is visible
+to scripts in that view. Treat its full address as private. The native service secret
+travels through the child environment. The Build view has its own browser profile
+and no Tauri capability. The core handles requests to change layouts or show a
+conversation's static preview.
+
+New Build conversations default to full access. You can choose less. Sending a Build
+handoff from Browse or Research starts with `edits` permissions, so the agent may change
+files in its own project (with file undo) and asks before running commands or searching
+the web. Page text and notes go in reference attachments, separate from your request.
+Review the contents and destination before sending. Switching layouts alone sends nothing.
+An agent can still misinterpret untrusted material. Undo may leave conflicts for you to
+resolve. Keep your own backups.
+
 ## What Nagi does not protect against
 
 - By default, Nagi does not ask Microsoft SmartScreen about the pages you open,
@@ -214,15 +268,16 @@ agent. This page says what keeps them apart, and what does not.
   20 seconds after it arrived is stopped and removed.
 - A trusted project's code, terminal and preview command run as you, with your
   permissions. Trust is not a sandbox.
-- On **Full autopilot** every command of a build runs as you, unseen, and can reach
+- In the earlier Build, on **Full autopilot** every command of a build runs as you, unseen, and can reach
   outside the copy, use the network and read what you can read. A page or a file with
   instructions in it could mislead such a build. Use it for work you trust.
-- If you allow a Claude Code command, it runs as you and can reach outside the
-  copy. Read each command before you allow it. Codex builds never ask:
-  Codex runs commands in a sandbox of its own, which Nagi does not control.
+- In the earlier Build, if you allow a Claude Code command, it runs as you and can reach outside the
+  copy. Read each command before you allow it. In a copy Codex never asks: it runs
+  commands in a sandbox of its own, which Nagi does not control.
 - Grok follows your own Grok settings. A command you chose to always allow there
   runs without asking here. Nagi stops a build whose edits were not asked for,
-  but only after the first one, and in the copy. Grok also keeps its own record
+  but only after the first one, if it was outside the folder, in a copy, or if you
+  asked to approve edits. The same goes for Gemini in the project folder or a worktree. Grok also keeps its own record
   of each session in your Windows profile.
 - Text on a page can still mislead a reply, or an agent that you give it to.
   Attachments are marked as reference material, which lowers the risk without

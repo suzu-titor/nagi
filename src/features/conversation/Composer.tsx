@@ -1,22 +1,41 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { tabs, workspace } from "../../lib/app-state";
-import type { ContextAttachment, Note } from "../../lib/contracts";
-import { AppError, call } from "../../lib/ipc";
+import {
+  createEffect,
+  createSignal,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
+import { session, workspace } from "../../lib/app-state";
+import type { ContextAttachment } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
 import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
 import { Microphone } from "../dictation/Microphone";
 import { stop as stopDictation } from "../dictation/session";
-import { hasAttachmentDrag, noteToAttachment, readDroppedAttachment } from "./attachments";
+import {
+  hasAttachmentDrag,
+  notebookToAttachment,
+  readDroppedAttachment,
+  readDroppedNotebook,
+  readDroppedSource,
+} from "./attachments";
+import { BuildComposer } from "./BuildComposer";
 import { ContextList } from "./ContextList";
 import { HandLine } from "./HandLine";
-import { builder, buildsIn, handing, projects, usesPage, usesTalk } from "./handing";
+import { builder, handing } from "./handing";
+import { MessageNotices, PasteBox } from "./MessageNotices";
+import { createMessage, inWords } from "./message";
 import { lineKey, PageLine } from "./PageLine";
 import { PermissionPicker } from "./PermissionPicker";
-import { createPage, shell } from "./page";
-import { readPage } from "./read";
+import { createPage } from "./page";
 import { BuildOptions, ProviderPicker } from "./SendOptions";
 import { SlashMenu } from "./SlashMenu";
+import { sourceItems } from "./sources-to-add";
 import {
   activeRun,
+  addCapture,
   addContext,
   chosenProvider,
   composerFocus,
@@ -24,79 +43,47 @@ import {
   draft,
   leftOut,
   loadProviders,
-  newRecipient,
-  notice,
   patchDraft,
   providers,
   putBack,
-  removeContext,
-  runs,
-  send,
-  sending,
   setNotice,
-  share,
   takeFocus,
   threadId,
   turn,
-  unready,
-  whyNot,
 } from "./state";
-import { contextKey, isActive } from "./turn";
 
 const MODES = [
   { value: "ask", label: "Ask" },
   { value: "build", label: "Build" },
 ] as const;
 
-const message = (e: unknown) =>
-  e instanceof AppError ? e.message : "That didn't work. Try again.";
-
-function PasteBox(props: { onDone: () => void }) {
-  const [text, setText] = createSignal("");
-  let box!: HTMLTextAreaElement;
-  onMount(() => box.focus());
-  const add = () => {
-    const content = text().trim();
-    if (!content) return;
-    const item = { kind: "note", id: crypto.randomUUID(), title: "Pasted text" } as const;
-    // Without room for it, the text stays here and the reason shows above.
-    if (addContext({ ...item, content, sources: [] })) props.onDone();
-  };
-  return (
-    <div class="cv-paste">
-      <textarea
-        ref={box}
-        class="ui-field"
-        rows={4}
-        aria-label="Text to add"
-        placeholder="Paste text from a PDF, a video transcript or anywhere else"
-        value={text()}
-        onInput={(e) => setText(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          props.onDone();
-        }}
-      />
-      <div class="cv-actions">
-        <Button disabled={!text().trim()} onClick={add}>
-          Add text
-        </Button>
-        <Button kind="quiet" onClick={() => props.onDone()}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function Composer(props: {
+export interface ComposerProps {
   compact: boolean;
   /** The page beside the conversation, if there is one. */
   pageId: string | null;
   onOpenUrl: (url: string) => void;
   onTrust: () => void;
-}) {
+}
+
+export interface BuildProps extends ComposerProps {
+  /** Stands on the box, above the text, for questions of the agent. */
+  drawer?: JSX.Element;
+  /** True while a question drawer is waiting above the box. */
+  hasQuestion?: boolean;
+  /** Asked first, for words that answer the question in the drawer. */
+  takesWords?: (text: string) => boolean | Promise<boolean>;
+}
+
+/** Build has a message box of its own. A box stays in the place it was made for. */
+export function Composer(props: BuildProps) {
+  return untrack(() => session.layout) === "build" ? (
+    <BuildComposer {...props} />
+  ) : (
+    <PlainComposer {...props} />
+  );
+}
+
+function PlainComposer(props: ComposerProps) {
   let root!: HTMLElement;
   let box!: HTMLTextAreaElement;
   let sendButton: HTMLButtonElement | undefined;
@@ -118,7 +105,7 @@ export function Composer(props: {
   );
 
   onMount(() => {
-    if (!providers()) void loadProviders().catch((e) => setNotice(message(e)));
+    if (!providers()) void loadProviders().catch((e) => setNotice(inWords(e)));
   });
   createEffect(
     on(composerFocus, () => {
@@ -165,71 +152,10 @@ export function Composer(props: {
     return `${workspace()?.id} ${currentPlace()}`;
   };
   const building = () => draft().mode === "build";
-  /** A build or a research is being started from what was just sent. */
-  const [starting, setStarting] = createSignal(false);
-  const using = chosenProvider;
-  /** Why Send is off, when the reason is not simply an empty box. */
-  const blocked = (): { text: string; action?: { label: string; run: () => void } } | null => {
-    const all = providers();
-    if (!all) return null;
-    const here = workspace();
-    const wish = handing();
-    if (wish && !wish.topic && !usesTalk() && !usesPage() && !draft().attachments.length) {
-      return { text: "There is nothing here to start from yet. Say what it should be about." };
-    }
-    if (wish?.kind === "build") {
-      const into = buildsIn();
-      if (!into) {
-        return projects().length
-          ? { text: "Choose the project to build in." }
-          : { text: "Building needs a project folder. Open one first, or just ask instead." };
-      }
-      if (!into.trusted) {
-        return {
-          text: `Building can run code from ${into.name}. Trust the project first.`,
-          action: { label: "Review and trust…", run: () => shell().trust(into) },
-        };
-      }
-      const who = builder();
-      if (who && whyNot(who, "build") === null) return null;
-      return {
-        text: who ? (whyNot(who, "build") as string) : unready("build"),
-        action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
-      };
-    }
-    if (building() && !here?.path) {
-      return { text: "Building needs a project folder. Open one, or ask a question instead." };
-    }
-    if (building() && !here?.trusted) {
-      return {
-        text: `Building can run code from ${here?.name}. Trust the project first.`,
-        action: { label: "Review and trust…", run: props.onTrust },
-      };
-    }
-    const p = using();
-    if (!p) {
-      return {
-        text: unready(draft().mode),
-        action: { label: "Check again", run: () => void loadProviders().catch(() => {}) },
-      };
-    }
-    const why = whyNot(p, draft().mode);
-    if (why) return { text: why };
-    return turn().problem && !handing() ? { text: turn().problem as string } : null;
-  };
-  /** For a research it is about what goes along, and the line names who builds. */
-  const stranger = () => {
-    const wish = handing();
-    return !wish || (wish.kind === "research" && usesTalk()) ? newRecipient() : undefined;
-  };
-  const ready = () =>
-    (!!using() || handing()?.kind === "build") &&
-    !blocked() &&
-    !stranger() &&
-    !starting() &&
-    draft().text.trim() !== "" &&
-    !sending() &&
-    !page.sending();
+  const { blocked, stranger, ready, starting, look, go } = createMessage({
+    page,
+    onTrust: () => props.onTrust(),
+  });
 
   createEffect(() => {
     if (!sendNext() || !ready() || activeRun()) return;
@@ -240,91 +166,15 @@ export function Composer(props: {
   const submit = async () => {
     if (!ready() || activeRun()) return;
     stopDictation(box, "drop");
-    // What the page says now goes along, or nothing is sent and its line says why.
-    const whole = await page.prepare();
-    if (whole && ready()) {
-      if (handing()) {
-        setStarting(true);
-        const { handOver } = await import("../handoff/start");
-        await handOver().finally(() => setStarting(false));
-      } else await send();
-    }
+    await go();
     // The person may already be writing somewhere else.
     const at = document.activeElement;
     if (!at || at === document.body || root.contains(at)) box.focus();
   };
 
-  /** Everything from before, not only what fits now: the rest would move up. */
-  const leaveEarlier = () => {
-    const done = runs().filter((r) => !isActive(r.state));
-    removeContext(
-      ...done.flatMap((r) => [r.id, ...r.context.map(contextKey)]),
-      ...turn().reports.map(contextKey),
-    );
-  };
-
-  const chooseNote = async () => {
-    const id = workspace()?.id;
-    if (!id) return;
-    try {
-      const notes = await call("note_list", { workspaceId: id, notebookId: null });
-      if (notes.length === 0) {
-        setNotice("There are no notebook pages in this project yet.");
-        return;
-      }
-      setPicking(
-        notes.map((n: Note) => ({
-          id: n.id,
-          group: "Notebook pages",
-          label: n.title.trim() || "Untitled",
-          icon: "notebook" as const,
-          run: () => {
-            addContext(noteToAttachment(n));
-            box.focus();
-          },
-        })),
-      );
-    } catch (e) {
-      setNotice(message(e));
-    }
-  };
-  const chooseTab = () =>
-    setPicking(
-      tabs
-        .filter((t) => t.url !== "nagi:newtab" && t.id !== props.pageId)
-        .map((t) => ({
-          id: t.id,
-          group: "Open tabs",
-          label: t.title || t.url,
-          detail: t.url,
-          icon: "browse" as const,
-          run: () => void readPage(t.id, "page"),
-        })),
-    );
-
   const add = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(e.currentTarget, "Add to this message", [
-      ...(props.pageId
-        ? [
-            {
-              label: "Selected text on the page",
-              icon: "research" as const,
-              onSelect: () => void readPage(props.pageId as string, "selection"),
-            },
-            {
-              label: "The whole page",
-              icon: "browse" as const,
-              onSelect: () => void readPage(props.pageId as string, "page"),
-            },
-          ]
-        : []),
-      {
-        label: "Another open tab…",
-        icon: "split",
-        disabled: !tabs.some((t) => t.url !== "nagi:newtab" && t.id !== props.pageId),
-        onSelect: chooseTab,
-      },
-      { label: "A notebook page…", icon: "notebook", onSelect: () => void chooseNote() },
+      ...sourceItems({ pageId: props.pageId, pick: setPicking, done: () => box.focus() }),
       { label: "Paste text…", icon: "edit", onSelect: () => setPasting(true) },
     ]);
 
@@ -345,70 +195,69 @@ export function Composer(props: {
         e.preventDefault();
         setOver(false);
         const dropped: ContextAttachment | null = readDroppedAttachment(e);
-        if (dropped) addContext(dropped);
+        if (dropped) {
+          addContext(dropped);
+          return;
+        }
+        const bookRef = readDroppedNotebook(e);
+        if (bookRef) {
+          void call("note_list", {
+            workspaceId: bookRef.workspaceId,
+            notebookId: bookRef.notebookId,
+          })
+            .then((notes) => {
+              const { attachment, omitted } = notebookToAttachment(
+                { id: bookRef.notebookId, title: bookRef.title },
+                notes,
+              );
+              addContext(attachment);
+              if (omitted > 0) {
+                setNotice(
+                  `${omitted} ${omitted === 1 ? "page was" : "pages were"} left out of “${bookRef.title}” to fit.`,
+                );
+              }
+            })
+            .catch((cause) => setNotice(inWords(cause)));
+          return;
+        }
+        const sourceRef = readDroppedSource(e);
+        if (sourceRef) {
+          void Promise.all([
+            call("research_source_list", {
+              workspaceId: sourceRef.workspaceId,
+              researchId: null,
+            }),
+            call("research_source_text", {
+              workspaceId: sourceRef.workspaceId,
+              id: sourceRef.sourceId,
+              opened: false,
+            }),
+          ])
+            .then(([list, blocks]) => {
+              const found = list.find((s) => s.id === sourceRef.sourceId);
+              if (!blocks.length) {
+                setNotice(`“${sourceRef.title}” has no kept text yet.`);
+                return;
+              }
+              addCapture({
+                id: sourceRef.sourceId,
+                tabId: "",
+                scope: found?.kind === "selection" ? "selection" : "page",
+                source: {
+                  url: found?.url ?? `nagi:source/${sourceRef.sourceId}`,
+                  title: found?.title ?? sourceRef.title,
+                  capturedAt: found?.capturedAt ?? Date.now(),
+                },
+                blocks,
+                characters: blocks.reduce((n, b) => n + b.text.length, 0),
+                omitted: found?.omitted ?? { truncated: false, frames: 0, fields: 0 },
+              });
+            })
+            .catch((cause) => setNotice(inWords(cause)));
+        }
       }}
     >
-      <Show when={notice()}>
-        {(said) => (
-          <p class="cv-notice" role="alert">
-            {said().text}
-            <For each={said().actions}>
-              {(action) => (
-                <button
-                  type="button"
-                  class="cv-link"
-                  onClick={() => {
-                    setNotice(null);
-                    action.run();
-                  }}
-                >
-                  {action.label}
-                </button>
-              )}
-            </For>
-            <Show when={said().paste}>
-              <button type="button" class="cv-link" onClick={() => setPasting(true)}>
-                Paste text instead
-              </button>
-            </Show>
-          </p>
-        )}
-      </Show>
-      <Show when={blocked()}>
-        {(why) => (
-          <p class="cv-notice" role="status">
-            {why().text}
-            <Show when={why().action}>
-              {(a) => (
-                <button type="button" class="cv-link" onClick={() => a().run()}>
-                  {a().label}
-                </button>
-              )}
-            </Show>
-          </p>
-        )}
-      </Show>
-      <Show when={stranger()}>
-        {(next) => (
-          <div class="cv-notice" role="alert">
-            <span>
-              {next().provider.name} has not seen all of this conversation. Sending shares{" "}
-              {next().keys.length === 1 ? "1 earlier item" : `${next().keys.length} earlier items`}{" "}
-              with it.
-            </span>
-            <button
-              type="button"
-              class="cv-link"
-              onClick={() => share(next().provider.id, next().keys)}
-            >
-              Share with {next().provider.name}
-            </button>
-            <button type="button" class="cv-link" onClick={leaveEarlier}>
-              Leave earlier messages out
-            </button>
-          </div>
-        )}
-      </Show>
+      <MessageNotices blocked={blocked()} stranger={stranger()} onPaste={() => setPasting(true)} />
       <Show when={pasting()}>
         <PasteBox
           onDone={() => {
@@ -417,7 +266,7 @@ export function Composer(props: {
           }}
         />
       </Show>
-      <HandLine onDone={() => box.focus()} />
+      <HandLine onDone={() => box.focus()} onLook={() => void look()} />
       <PageLine
         page={page}
         open={open() !== null && open() === lineKey(page)}
@@ -443,7 +292,7 @@ export function Composer(props: {
           ref={box}
           rows={props.compact ? 2 : 3}
           aria-label={building() ? "What should change?" : "Ask a question"}
-          placeholder={building() ? "Describe the change" : "Ask a question"}
+          placeholder={building() ? "Describe what to build or change" : "Ask a question"}
           readOnly={page.sending() || starting()}
           onInput={(e) => patchDraft({ text: e.currentTarget.value })}
           onBlur={() => setSendNext(false)}

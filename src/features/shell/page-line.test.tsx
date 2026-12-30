@@ -17,9 +17,7 @@ vi.mock("../../lib/ipc", async (original) =>
 
 const { default: App } = await import("../../App");
 await Promise.all([import("../conversation/Conversation"), import("../notebook/Notebook")]);
-const { closeWorkspace, openWorkspace, session, setSession, settings } = await import(
-  "../../lib/app-state"
-);
+const { closeWorkspace, openWorkspace, session, settings } = await import("../../lib/app-state");
 const { draft } = await import("../conversation/state");
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -70,7 +68,7 @@ async function open(ai: typeof core.ai = {}) {
   for (const tab of core.tabs.filter((t) => t.workspaceId === harbour.id)) core.load(tab.id);
   fireEvent.click(button("Ask Nagi"));
   await screen.findByRole("textbox", { name: "Ask a question" });
-  await waitFor(() => expect(button(/Claude Code/)).toBeTruthy());
+  await waitFor(() => expect(button(/Claude/)).toBeTruthy());
 }
 
 beforeEach(() => {
@@ -146,8 +144,44 @@ describe("a question that was typed", () => {
     type("How many people live in Oslo?");
     await settle();
     await send();
+    const request = await sent();
+    expect(request.context).toEqual([]);
+    // The page was looked at here to tell, once, and none of it went out.
+    expect(reads()).toEqual([["tides", "page"]]);
+    expect(request.prompt).not.toContain("sum of waves");
+  });
+
+  it("takes the page along for a question in the words of the page itself", async () => {
+    core.pages[TIDES] = {
+      title: "Growing things in a kitchen",
+      text: ["Basil wants water every two days.", "Give basil its water in the morning."],
+    };
+    await open();
+    type("How often does basil want water?");
+    await send();
+    expect((await sent()).prompt).toContain("Basil wants water every two days.");
+  });
+
+  it("does not look at mail or a bank to tell", async () => {
+    await open();
+    core.load("tides", "https://mail.google.com/mail/u/0");
+    type("How often does basil want water?");
+    await settle();
+    await send();
     expect((await sent()).context).toEqual([]);
     expect(reads()).toEqual([]);
+  });
+
+  it("does not hand mail or a bank to a research unless it is added", async () => {
+    await open();
+    core.load("tides", "https://mail.google.com/mail/u/0");
+    type("research this");
+    await screen.findByText("Send starts a research");
+    await settle();
+    expect(reads()).toEqual([]);
+    expect(draft().attachments).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Add it" }));
+    await waitFor(() => expect(reads()).toHaveLength(1));
   });
 
   // Sent as those two words alone, and answered with "no page came through".
@@ -422,12 +456,11 @@ describe("what comes after the answer", () => {
     await send();
     await answer(await sent(), "First read the tables [S1.p1].");
     fireEvent.click(await screen.findByRole("button", { name: "Build from this" }));
-    await waitFor(() => expect(session.layout).toBe("build"));
-    await waitFor(() =>
-      expect(draft()).toMatchObject({ mode: "build", attachments: [{ kind: "note" }] }),
-    );
+    const sheet = within(await screen.findByRole("dialog", { name: "Start a build" }));
+    expect(sheet.getByText(/First read the tables/, { selector: "pre" })).toBeTruthy();
+    expect(session.layout).toBe("browse");
     expect(core.named("agent_start")).toEqual([]);
-    setSession("layout", "browse");
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
   });
 
   it("offers nothing after an ordinary question", async () => {

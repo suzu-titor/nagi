@@ -2,9 +2,9 @@
  * What builds ask, in every project. A request from a conversation that is not on screen comes
  * to the person: a sound, and a card in the corner of the window that can be answered there.
  */
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, on as follow, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { settings } from "../../lib/app-state";
+import { session, settings } from "../../lib/app-state";
 import type { AgentEvent, OpenQuestion } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
@@ -12,6 +12,8 @@ import { isMain } from "../../lib/windows";
 import { modalOpen } from "../../ui/overlay";
 import { conversationInSight } from "../conversation";
 import { settingsOpen } from "../settings/state";
+import { buildAsks } from "../t3/as-work";
+import { newBuild } from "../t3/state";
 import { isFirst, nagiInFront, seenElsewhere } from "../windows/sight";
 import { chime } from "./chime";
 import { pageFullscreen } from "./window-frame";
@@ -29,15 +31,21 @@ export function useCorner(): void {
 }
 
 const wanted = (which: "requests" | "sound") => settings()?.ai?.[which] ?? AI[which];
+/** Build shows its own requests, but a search only waits here. */
+const inBuild = (q: OpenQuestion) =>
+  !!q.service && !q.requestId.startsWith("nagi-") && session.layout === "build" && !settingsOpen();
 const inSight = (q: OpenQuestion) =>
-  seenElsewhere(q.threadId) || (!settingsOpen() && conversationInSight(q.threadId));
+  inBuild(q) || seenElsewhere(q.threadId) || (!settingsOpen() && conversationInSight(q.threadId));
 
 /** Whether a request comes to the corner of the window, so that nothing else need speak of it. */
 export const comesToCorner = () => corners() > 0 && wanted("requests");
 
+/** The list beside a build says it already, and a card would lie over that list. */
+const listed = () => session.layout === "build" && session.panels.build.railOpen && !newBuild();
+
 /** What came by itself and has not been answered, put off or gone to. */
 export const arriving = (): OpenQuestion[] =>
-  !isFirst() || settingsOpen() || modalOpen() || pageFullscreen()
+  !isFirst() || listed() || settingsOpen() || modalOpen() || pageFullscreen()
     ? []
     : asked.all.filter((q) => arrived().has(q.requestId) && !inSight(q));
 
@@ -49,7 +57,9 @@ const known = new Set<string>();
 const TOGETHER = 60;
 
 async function look(): Promise<void> {
-  const all = await call("agent_questions");
+  const all = [...(await call("agent_questions")), ...buildAsks()].sort(
+    (a, b) => a.askedAt - b.askedAt,
+  );
   const fresh = all.filter((q) => !known.has(q.requestId));
   for (const q of fresh) known.add(q.requestId);
   setAsked("all", reconcile(all, { key: "requestId" }));
@@ -77,6 +87,11 @@ export function useRequests(): void {
     if (about(e)) soon();
   });
   onMount(soon);
+  const waiting = () =>
+    buildAsks()
+      .map((q) => q.requestId)
+      .join();
+  createEffect(follow(waiting, soon, { defer: true }));
   onCleanup(() => {
     clearTimeout(timer);
     known.clear();

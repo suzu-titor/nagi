@@ -157,7 +157,7 @@ for (const scale of [1, 1.25, 1.5, 2]) {
 
     await t.test("the bar drags the window where it is empty, and only there", async () => {
       assert.deepEqual(w.hits([[w.size()[0] / 2, 30 * scale]]), [HT.caption], "greeting");
-      await w.app.ui.getByRole("button", { name: "Try a sample project" }).click();
+      await w.app.openSample();
       await w.app.ui.waitForSelector(".sh-toolbar");
       await sleep(600);
       const { buttons, empty } = await toolbar(w.app.ui);
@@ -246,10 +246,11 @@ test("a page's corners are rounded to its sheet", { timeout: 240_000 }, async (t
     response.end('<!doctype html><title>Red</title><body style="margin:0;background:#c33">');
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   t.after(() => server.close());
   const w = await start(t);
   const { ui } = w.app;
-  await ui.getByRole("button", { name: "Try a sample project" }).click();
+  await w.app.openSample();
   await ui.locator("#nagi-address").fill(`http://127.0.0.1:${server.address().port}/`);
   await ui.locator("#nagi-address").press("Enter");
 
@@ -314,6 +315,7 @@ async function redPage(t) {
     response.end('<!doctype html><title>Red</title><body style="margin:0;background:#c33">');
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}/`;
 }
@@ -322,7 +324,7 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
   const url = await redPage(t);
   const first = await start(t);
   const { ui } = first.app;
-  await ui.getByRole("button", { name: "Try a sample project" }).click();
+  await first.app.openSample();
   await ui.locator("#nagi-address").fill(url);
   await ui.locator("#nagi-address").press("Enter");
 

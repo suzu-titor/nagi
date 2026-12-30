@@ -4,6 +4,7 @@ import type { Research, ResearchSource } from "../../lib/commands/research";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
 import { InquiryPart } from "../handoff/HandoffCard";
+import { unclearThis } from "../handoff/plan";
 import { handoffs, lastFor } from "../handoff/state";
 import { NotebookCover } from "../notebook/library";
 import {
@@ -15,7 +16,7 @@ import {
   openPage,
   pages,
 } from "../notebook/pages";
-import { rail } from "../shell/rail";
+import { atWork } from "../shell/at-work";
 import { openPanels, showPanel } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { askAcross, turnIntoTask } from "./ask";
@@ -34,14 +35,20 @@ export function nextToRead(list: readonly ResearchSource[]): ResearchSource | un
   return last?.openedAt ? last : (list.find((s) => !s.read) ?? list[0]);
 }
 
-/** How far a research is, as a sentence. */
-export function progress(r: Pick<Research, "status" | "sources" | "unread" | "highlights">) {
+/** How far a research is, as a sentence. Never sounds like unfinished homework while Nagi works. */
+export function progress(
+  r: Pick<Research, "status" | "sources" | "unread" | "highlights">,
+  working = false,
+) {
+  if (working) {
+    return r.sources ? `${many(r.sources, "source")} collected so far` : "Looking things up…";
+  }
   if (!r.sources) return r.status === "done" ? "Done" : "Nothing collected yet";
   const read = r.sources - r.unread;
   const every = many(r.sources, "source");
   const said =
     read === 0
-      ? `${every}, not read yet`
+      ? `${every} collected`
       : read === r.sources
         ? r.sources === 1
           ? "1 source, read"
@@ -51,7 +58,7 @@ export function progress(r: Pick<Research, "status" | "sources" | "unread" | "hi
 }
 
 /** The start of one research: the question, what to go on with, and what came of it so far. */
-export function Overview(props: { research: Research; onBuild: () => void }) {
+export function Overview(props: { research: Research }) {
   const r = () => props.research;
   const book = () => notebooks.find((b) => b.id === r().notebookId);
   // The notebook pane does this too, but it may be closed.
@@ -67,7 +74,7 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
   createEffect(() => {
     const threadId = lastFor(r().id)?.state === "working" ? null : lastFor(r().id)?.threadId;
     if (session.layout !== "research" || !threadId) return;
-    if (!rail.threads.some((t) => t.id === threadId && t.unread)) return;
+    if (!atWork().some((t) => t.id === threadId && t.unread)) return;
     void call("thread_mark", { threadId, mark: "seen" }).catch(() => {});
   });
   /** What was written last about the question. It is read here, so the list leaves it out. */
@@ -102,8 +109,14 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
     setLooking(true);
     await lookInto(r()).finally(() => setLooking(false));
   };
-  const build = () => {
-    if (turnIntoTask(meant())) props.onBuild();
+  const build = () => void attempt("Couldn't start a build", () => turnIntoTask(meant(), paper()));
+  /** The words as the person wrote them, from the hand-off when there is one. */
+  const asked = () => (lastFor(r().id)?.text || r().question).trim();
+  const about = () => {
+    const kept = lastFor(r().id)?.detail.about;
+    if (kept) return kept;
+    const first = sources[0];
+    return first?.url ? { title: first.title, url: first.url } : null;
   };
 
   return (
@@ -113,7 +126,7 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
           <div>
             <h1>{r().title}</h1>
             <Show
-              when={r().question}
+              when={asked()}
               fallback={
                 <button type="button" class="rs-ask" onClick={() => setEditing({ ...r() })}>
                   Write down the question
@@ -121,32 +134,35 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
               }
             >
               {/* A research begun from its question is named after it. Once is enough. */}
-              <Show when={r().question !== r().title}>
-                <p class="rs-question">{r().question}</p>
+              <Show when={asked() !== r().title}>
+                <p class="rs-question">{asked()}</p>
+              </Show>
+              <Show when={unclearThis(asked()) && about()}>
+                {(page) => <p class="rs-about">{page().title}</p>}
               </Show>
             </Show>
-            {/* While it looks things up, the part below says how far it is. */}
-            <Show when={sources.length > 0 || lastFor(r().id)?.state !== "working"}>
+            {/* While Nagi searches and reads, InquiryPart below reports live progress. */}
+            <Show when={!working()}>
               <p class="rs-state">
                 <Show when={r().status === "done"}>
                   <Icon name="check" size={14} /> Done.{" "}
                 </Show>
                 <Show when={r().archived}>Archived. </Show>
-                {progress({ ...r(), sources: sources.length })}
+                {progress({ ...r(), sources: sources.length }, false)}
               </p>
             </Show>
             <div class="rs-do">
-              <Show when={next()}>
+              <Show when={!working() && next()}>
                 {(source) => (
                   <Button
-                    kind={paper() || working() ? "plain" : "primary"}
+                    kind={paper() ? "plain" : "primary"}
                     onClick={() => openSource(source().id)}
                   >
                     {paper()
                       ? "Read the sources"
                       : source().openedAt
                         ? "Continue reading"
-                        : "Start reading"}
+                        : "Open sources"}
                   </Button>
                 )}
               </Show>
@@ -291,7 +307,7 @@ export function Overview(props: { research: Research; onBuild: () => void }) {
             </section>
             <section class="rs-part" aria-labelledby="rs-documents">
               <h2 id="rs-documents">
-                Documents
+                Pages
                 <button type="button" disabled={!book()} onClick={() => void write()}>
                   New page
                 </button>

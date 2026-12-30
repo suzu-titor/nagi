@@ -12,11 +12,14 @@ import {
   setWorkspaces,
   tabs,
   workspace,
+  workspaces,
 } from "../../lib/app-state";
+import type { Space } from "../../lib/commands/spaces";
 import type { Bookmark, PanelState, Settings, Shortcut, Workspace } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { endPreview } from "../build";
+import { takeIn } from "../spaces/state";
 import { sortTabs } from "./reorder";
 
 /** Bookmarks visible in the open project. */
@@ -101,11 +104,21 @@ export function putSite(list: "shortcuts" | "pinnedSites", site: Shortcut): Prom
   });
 }
 
-export function removeSite(list: "shortcuts" | "pinnedSites", site: Shortcut): void {
+export function removeSite(
+  list: "shortcuts" | "pinnedSites",
+  site: Shortcut,
+  options?: { message?: string; onUndo?: () => void },
+): void {
   const before = settings()?.[list] ?? [];
   void saveSettings({ [list]: before.filter((s) => s.id !== site.id) });
-  showToast(`Removed ${site.title}`, {
-    action: { label: "Undo", run: () => void saveSettings({ [list]: before }) },
+  showToast(options?.message ?? `Removed ${site.title}`, {
+    action: {
+      label: "Undo",
+      run: () => {
+        void saveSettings({ [list]: before });
+        options?.onUndo?.();
+      },
+    },
   });
 }
 
@@ -135,14 +148,29 @@ export async function reorderTabs(ids: string[], groups?: (string | null)[]): Pr
 }
 
 /** Asks for a folder and returns its project, or undefined if cancelled. */
-export function pickFolder(): Promise<Workspace | undefined> {
+export function pickFolder(space?: Pick<Space, "id">): Promise<Workspace | undefined> {
   return attempt("Couldn't open that folder", async () => {
     const path = await open({ directory: true, multiple: false, title: "Open a project folder" });
     if (typeof path !== "string") return undefined;
+    const before = workspaces();
     const opened = await call("workspace_open_folder", { path });
+    await takeIn(opened, before, space);
     setWorkspaces(await call("workspace_list"));
     return opened;
   });
+}
+
+/** Makes a new trusted project in Nagi's own projects folder, placed in `space` if given. */
+export async function makeProject(name: string, space?: Pick<Space, "id">): Promise<Workspace> {
+  const before = workspaces();
+  const made = await call("project_new", { name });
+  await takeIn(made, before, space);
+  setWorkspaces(await call("workspace_list"));
+  return made;
+}
+
+export function isSampleWorkspace(target: Workspace | null | undefined): boolean {
+  return !!target?.path && /(?:^|[\\/])samples[\\/]Harbour tides$/i.test(target.path);
 }
 
 export function createSample(): Promise<Workspace | undefined> {
@@ -151,6 +179,41 @@ export function createSample(): Promise<Workspace | undefined> {
     setWorkspaces(await call("workspace_list"));
     return sample;
   });
+}
+
+/** Creates (or reopens) the sample project and opens its live page right away. */
+export async function openSample(
+  actions: {
+    openWorkspace: (workspace: Workspace) => unknown;
+    newTab: (url?: string) => unknown;
+  },
+  beforeOpen?: () => unknown,
+): Promise<Workspace | undefined> {
+  const sample = await createSample();
+  if (!sample) return undefined;
+  if (beforeOpen) await beforeOpen();
+  await attempt(`Couldn't open ${sample.name}`, () => actions.openWorkspace(sample));
+  const url = await call("preview_start", {
+    workspaceId: sample.id,
+    command: null,
+    runId: null,
+  }).catch(() => null);
+  if (url) {
+    await attempt("Couldn't open the sample page", () => actions.newTab(url));
+  }
+  return sample;
+}
+
+/** Removes the sample project from Nagi and puts its folder into the Recycle Bin. */
+export async function removeSample(target: Workspace, close?: () => unknown): Promise<boolean> {
+  const done = await attempt(`Couldn't remove ${target.name}`, async () => {
+    if (workspace()?.id === target.id && close) await close();
+    await call("workspace_forget", { id: target.id });
+    setWorkspaces(await call("workspace_list"));
+    return true;
+  });
+  if (done) showToast("Removed the sample project. Its folder is in the Recycle Bin.");
+  return !!done;
 }
 
 export async function setTrusted(target: Workspace, trusted: boolean): Promise<boolean> {

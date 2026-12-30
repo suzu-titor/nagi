@@ -7,43 +7,64 @@ import type { Handoff } from "../../lib/commands/handoffs";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { askMain, isMain } from "../../lib/windows";
+import { showToast } from "../../ui";
+import { inWords } from "../conversation/message";
 import { emptyDraft, setNotice } from "../conversation/state";
 import { nextTurn } from "../conversation/turn";
+import { nameOfBuild } from "../conversation/wish";
 import { firstLine } from "../conversation/words";
+import { newBuild, stopThread } from "../t3";
+import { besideResearch, labeled, pageMeant, wordsAbout } from "./plan";
 import { ended } from "./run";
+import { startInService } from "./service";
 import { addHandoff, handoffOf, update } from "./state";
 
 export interface Request {
-  from: string;
+  from: string | null;
   /** The project it is built in. */
   workspaceId: string;
   text: string;
+  title?: string;
+  original?: string;
+  beside?: boolean;
   topic: string;
   items: ContextAttachment[];
   who: Handoff["detail"]["who"];
   helpers: boolean;
 }
 
-const promptFor = (text: string, more: boolean) =>
+export const promptFor = (
+  text: string,
+  more: boolean,
+  page: { title: string; url: string; label?: string } | null = null,
+) =>
   more
     ? `${text}
 
 ---
-The user wrote this while browsing in Nagi, and it started this build. What it refers to, such as a page or a conversation, is in the blocks below. Work out from them what to build, and build it in this project. If they leave open what is wanted, say what you need to know instead of guessing.`
+The user wrote this while browsing in Nagi, and it started this build. What it refers to, such as a page or a conversation, is in the blocks below. Work out from them what to build, and build it in this project. If they leave open what is wanted, say what you need to know instead of guessing.${page ? `\n${wordsAbout(page)}` : ""}`
     : text;
 
-export async function startBuild(r: Request): Promise<string> {
-  if (!isMain()) return askMain("startBuild", r);
-  const { workspaceId } = r;
+/** A new project may still be preparing its first commit. Only its id crosses windows. */
+export type Starting = Omit<Request, "workspaceId"> & { workspaceId: string | Promise<string> };
+
+export async function startBuild(r: Starting): Promise<string> {
+  if (!isMain()) return askMain("startBuild", { ...r, workspaceId: await r.workspaceId });
+  const about = r.items[0]?.title.replace(/^Conversation: /, "");
+  const named = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
+  const title = r.title ?? named.charAt(0).toUpperCase() + named.slice(1);
+  if (newBuild()) return startInService(r, title);
+  const workspaceId = await r.workspaceId;
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },
-    text: promptFor(r.text, r.items.length > 0),
+    text:
+      promptFor(r.text, r.items.length > 0, labeled(r.items, pageMeant(r.text, r.items))) +
+      (r.beside ? `\n\n${besideResearch}` : ""),
   });
   if (next.problem) throw new AppError("invalid", next.problem);
-  const about = r.items[0]?.title.replace(/^Conversation: /, "");
-  const title = firstLine(r.topic) || about || firstLine(r.text);
   const thread = await call("thread_create", { workspaceId, origin: "build" });
   try {
+    await call("thread_set_place", { threadId: thread.id, place: { kind: "copy" } });
     await call("thread_rename", { threadId: thread.id, title });
     const runId = await call("agent_start", {
       ...{ threadId: thread.id, ...r.who, text: r.text, prompt: next.prompt },
@@ -58,7 +79,15 @@ export async function startBuild(r: Request): Promise<string> {
       ...{ id, kind: "build", fromThreadId: r.from, workspaceId, threadId: thread.id },
       ...{ researchId: null, text: r.text, state: "working", createdAt: Date.now() },
       detail: {
-        ...{ title, step: "work", runId, who: r.who, searches: [], engine: null },
+        ...{
+          title,
+          original: r.original,
+          step: "work",
+          runId,
+          who: r.who,
+          searches: [],
+          engine: null,
+        },
         ...{ pages: [], needs: null, noteId: null, problem: null },
       },
     }).catch(() => {
@@ -79,7 +108,7 @@ export async function startBuild(r: Request): Promise<string> {
 /** Keeps an eye on it until it ends. */
 export async function follow(id: string): Promise<void> {
   const item = handoffOf(id);
-  if (!item?.detail.runId) return;
+  if (!item?.detail.runId || !item.threadId) return;
   const { workspaceId, threadId } = item;
   try {
     const run = await ended({ workspaceId, threadId }, item.detail.runId, (state) => {
@@ -102,6 +131,16 @@ export async function follow(id: string): Promise<void> {
 }
 
 export function stopBuild(id: string): void {
-  const runId = handoffOf(id)?.detail.runId;
+  const { runId, serviceId } = handoffOf(id)?.detail ?? {};
+  if (serviceId) {
+    void stopThread(serviceId).then(
+      () =>
+        update(id, (detail, h) => {
+          h.state = "stopped";
+          detail.needs = null;
+        }),
+      (cause) => showToast(inWords(cause), { error: true }),
+    );
+  }
   if (runId) void call("agent_cancel", { runId }).catch(() => {});
 }

@@ -1,0 +1,150 @@
+/* What runs in the background ------------------------------------------ */
+.aw-button {
+  display: inline-flex;
+  align-items: center;
+}
+.aw-button > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.aw-button > button:has(.bw-glyph) {
+  padding-left: 6px;
+}
+.aw-button > button:is(:hover, [aria-expanded="true"]) {
+  background: var(--lit);
+  color: var(--ink);
+}
+/* Nothing turns in the corner of the eye. The list has the moving one. */
+.aw-button > button .bw-glyph {
+  animation: none;
+}
+.aw-list {
+  overflow: auto;
+}
+.aw-list h3 {
+  margin: 8px 8px 2px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.aw-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aw-list > p {
+  margin: 4px 8px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.aw-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: calc(var(--radius-panel) - 6px);
+  text-align: left;
+}
+.aw-row:is(:hover, :focus-visible) {
+  background: var(--lit);
+}
+.aw-name,
+.aw-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.aw-about {
+  grid-column: 2 / -1;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+@media (forced-colors: active) {
+  .aw-button > button {
+    border: 1px solid ButtonText;
+  }
+}
+.aw-came {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -6px 0 4px;
+}
+.ui-pop .aw-came h2 {
+  margin-bottom: 0;
+}
+/* In the corner a request lies on the sheet itself, not on a card of its own. */
+.aw-list .cv-ask {
+  padding: 6px 8px 10px;
+  background: none;
+  box-shadow: none;
+}
+.aw-list .cv-ask + .cv-ask {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.aw-asker {
+  font-weight: 600;
+  text-align: left;
+  border-radius: 4px;
+}
+.aw-asker:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The three answers stay on one line. */
+.aw-list .cv-actions {
+  gap: 6px;
+}
+.aw-list .cv-actions .ui-button {
+  padding-inline: 12px;
+}
+.aw-list .cv-actions [data-kind="quiet"] {
+  padding-inline: 8px;
+}
+.ui-pop[data-size="narrow"] .aw-list .cv-ask {
+  padding-inline: 6px;
+}
+.ui-pop[data-size="narrow"] .aw-list .cv-actions {
+  gap: 4px;
+}
+.ui-pop[data-size="narrow"] .aw-list .cv-actions .ui-button {
+  height: 30px;
+  padding-inline: 9px;
+  font-size: var(--text-s);
+}
+.ui-pop[data-size="narrow"] .aw-list .cv-actions [data-kind="quiet"] {
+  padding-inline: 5px;
+}
+/* The way back after looking at something elsewhere. */
+.aw-button > .aw-back {
+  max-width: 180px;
+}
+.aw-about .sp-mark {
+  width: 15px;
+  height: 15px;
+  margin-right: 5px;
+  border-radius: 4px;
+  vertical-align: -3px;
+}

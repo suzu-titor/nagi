@@ -44,6 +44,7 @@ async function site() {
 <script>${keep ? `localStorage.setItem("${keep}", "${keep}")` : ""}</script></html>`);
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return {
     seen,
     at: (path) => `http://127.0.0.1:${server.address().port}/${path}`,

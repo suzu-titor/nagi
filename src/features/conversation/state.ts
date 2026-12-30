@@ -31,9 +31,24 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
+import { writerOf, writtenFor } from "../handoff/written";
+import { calledIn } from "../providers/names";
+import { loadProviders, providers, providersError, setProviders } from "../providers/state";
 import { withAttachment } from "./attachments";
+import { applyBuild, endBuild } from "./build-events";
 import { withoutCover } from "./cover-line";
-import { contextKey, copyKey, isActive, isSource, nextLabel, nextTurn, OFF } from "./turn";
+import { projectDefaults } from "./project-defaults";
+import {
+  buildPrompt,
+  contextKey,
+  copyKey,
+  isActive,
+  isSource,
+  nextLabel,
+  nextTurn,
+  OFF,
+} from "./turn";
+import { isUnseen, loadUnseen } from "./unseen";
 
 const DRAFT_DELAY = 400;
 const RELOAD_DELAY = 30;
@@ -50,6 +65,7 @@ export const emptyDraft = (): ThreadDraft => ({
   provider: null,
   model: null,
   effort: null,
+  fast: null,
   helpers: settings()?.ai?.helpers ?? true,
   helpersAtOnce: null,
   permission: null,
@@ -78,7 +94,7 @@ export const [conversation, setConversation] = createStore<{
   aside: AgentRun[];
 }>({ mode: session.layout, open: null, loose: eachMode(emptyDraft), list: [], aside: [] });
 
-export const [providers, setProviders] = createSignal<AgentProvider[] | null>(null);
+export { loadProviders, providers, providersError, setProviders };
 export const [sending, setSending] = createSignal(false);
 
 export interface NoticeAction {
@@ -131,9 +147,10 @@ export const runById = (id: string): AgentRun | undefined => everyRun().find((r)
 let place = 0;
 export const currentPlace = () => place;
 
-/** What helpers reported after their lead had already finished. */
-const reports = (): ContextAttachment[] =>
-  (conversation.open?.helpers ?? []).flatMap((h) => {
+/** What helpers reported after their lead had already finished, and what researches wrote. */
+const reports = (): ContextAttachment[] => [
+  ...writtenFor(conversation.open?.thread.id),
+  ...(conversation.open?.helpers ?? []).flatMap((h) => {
     const last = h.runs.at(-1);
     const said = withoutCover(
       last?.transcript.findLast((i) => i.kind === "text")?.text ?? "",
@@ -141,7 +158,8 @@ const reports = (): ContextAttachment[] =>
     if (!last || !said || isActive(last.state) || last.reported) return [];
     const content = said.length > MAX_REPORT ? `${said.slice(0, MAX_REPORT)}\n[…]` : said;
     return [{ kind: "result" as const, id: last.id, title: h.thread.title, content }];
-  });
+  }),
+];
 
 /** The run whose undecided changes the next build carries on from. */
 export function undecidedRun(): AgentRun | undefined {
@@ -157,6 +175,7 @@ export const turn = createRoot(() =>
     nextTurn(runs(), draft(), {
       continues: draft().mode === "build" ? (continuedRun()?.id ?? null) : null,
       reports: reports(),
+      unseen: isUnseen,
       // Only a site's own choice: with pages off everywhere, one added by hand still counts.
       off: (url) => {
         const ai = settings()?.ai ?? AI;
@@ -295,8 +314,8 @@ const usualMode = (mode: Layout): RunMode =>
  */
 const freshDraft = (mode: Layout): ThreadDraft => {
   const run = usualMode(mode);
-  const { provider, model, effort } = session.talks[mode];
-  const last = usual(run).provider ? {} : { provider, model, effort };
+  const { provider, model, effort, fast } = session.talks[mode];
+  const last = usual(run).provider ? {} : { provider, model, effort, fast };
   return { ...emptyDraft(), ...last, mode: run };
 };
 
@@ -469,6 +488,8 @@ export function ensureThread(): Promise<string> {
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Drafts that are newer than what is saved, by conversation. */
 const unsaved = new Map<string, ThreadDraft>();
+/** The last that was saved, for one that is not on screen any more. */
+const written = new Map<string, ThreadDraft>();
 let writing: Promise<unknown> = Promise.resolve();
 
 function queueDraft(id = threadId(), value: ThreadDraft = draft()): void {
@@ -489,6 +510,7 @@ export function flushDraft(): Promise<unknown> {
       for (const [id, value] of batch) {
         try {
           await call("thread_save_draft", { threadId: id, draft: value });
+          written.set(id, value);
           if (unsaved.get(id) === value) unsaved.delete(id);
           say({ kind: "draft", threadId: id, draft: value });
         } catch (e) {
@@ -600,7 +622,7 @@ export function addCapture(capture: PageCapture): boolean {
 
 /** Why this provider can't do this now, or null when it can. */
 export function whyNot(p: AgentProvider, mode: RunMode): string | null {
-  if (!p.available) return p.reason ?? `${p.name} is not ready.`;
+  if (!p.available) return p.reason ?? `${calledIn(p, mode)} is not ready.`;
   if (mode === "ask") return p.readingReason;
   return permission() === "all" && !p.asksEdits
     ? `${p.name} can't ask before it changes a file, and this build is set to ask for everything.`
@@ -615,7 +637,11 @@ const building = () => {
 };
 /** What a build here may do without asking: the one at work, or else the next one. */
 export const permission = (): Permission =>
-  building()?.permission ?? draft().permission ?? settings()?.ai?.approvals ?? AI.approvals;
+  building()?.permission ??
+  draft().permission ??
+  projectDefaults()?.defaultPermission ??
+  settings()?.ai?.approvals ??
+  AI.approvals;
 
 /** For this conversation only. A build at work, and its helpers, follow at once. */
 export async function setPermission(to: Permission): Promise<void> {
@@ -633,13 +659,18 @@ export async function setPermission(to: Permission): Promise<void> {
 /** What the settings say questions and builds start with. */
 export function usual(mode: RunMode) {
   const ai = settings()?.ai;
+  const own = mode === "build" ? projectDefaults() : undefined;
+  if (own?.defaultProvider) {
+    const provider = own.defaultProvider as AgentProvider["id"];
+    return { provider, model: own.defaultModel ?? null, effort: ai?.effort ?? null };
+  }
   const [provider, model] =
     mode === "ask" ? [ai?.askProvider, ai?.askModel] : [ai?.buildProvider, ai?.buildModel];
   return { provider: provider ?? null, model: model ?? null, effort: ai?.effort ?? null };
 }
 
 /** Who answers a message. The home of Research has one that is in no conversation yet. */
-export type Choice = Pick<ThreadDraft, "mode" | "provider" | "model" | "effort">;
+export type Choice = Pick<ThreadDraft, "mode" | "provider" | "model" | "effort" | "fast">;
 
 /** The chosen provider. Never another one in its place. */
 export function chosenProvider(from: Choice = draft()): AgentProvider | undefined {
@@ -673,10 +704,11 @@ export const modelName = (provider: AgentProvider["id"], model: string | null): 
     model);
 
 /** A provider and its model, without saying "Grok, Grok 4.5". */
-export function fullName(p: AgentProvider, model: string | null): string {
-  const name = modelName(p.id, model);
-  if (!name) return p.name;
-  return name.startsWith(p.name) ? name : `${p.name}, ${name}`;
+export function fullName(p: AgentProvider, model: string | null, mode: RunMode = "build"): string {
+  const called = calledIn(p, mode);
+  const name = modelName(p.id, model) ?? p.ownModel;
+  if (!name) return called;
+  return name.startsWith(called) ? name : `${called}, ${name}`;
 }
 
 /** Null is what the model does by itself. */
@@ -687,12 +719,24 @@ export function chosenEffort(from: Choice = draft()): string | null {
   return wanted && known.includes(wanted) ? wanted : null;
 }
 
+/** What a model says about being faster, or null when it can't be. */
+export const fastOf = (p: AgentProvider | undefined, model: string | null) =>
+  p?.models.find((m) => m.id === model)?.fast ?? null;
+
+/** Whether it answers the faster way. Null when there is no such choice. */
+export function chosenFast(from: Choice = draft()): boolean | null {
+  const can = fastOf(chosenProvider(from), chosenModel(from));
+  // A question has no tools and no speed of its own.
+  return can && from.mode === "build" ? (from.fast ?? can.usual) : null;
+}
+
 export type ChoicePatch = Partial<Omit<Choice, "mode">>;
 /** One choice along with the ones it depends on. */
 export const withChoice = (from: Choice, patch: ChoicePatch): Omit<Choice, "mode"> => ({
   provider: chosenProvider(from)?.id ?? null,
   model: chosenModel(from),
   effort: chosenEffort(from),
+  fast: from.fast ?? null,
   ...patch,
 });
 
@@ -705,7 +749,7 @@ export function choose(patch: ChoicePatch): void {
 
 /** The next new conversation in this place starts with the same choices. */
 function prefer(
-  chosen: Pick<TalkState, "provider" | "model" | "effort">,
+  chosen: Pick<TalkState, "provider" | "model" | "effort" | "fast">,
   mode = conversation.mode,
 ): void {
   setSession("talks", mode, chosen);
@@ -733,6 +777,10 @@ export const unready = (mode: RunMode) =>
 const [agreed, setAgreed] = createSignal<ReadonlySet<string>>(new Set());
 const agreement = (provider: string, key: string) => `${threadId()}|${provider}|${key}`;
 
+/** Who wrote a report, and so knows it. */
+const writtenBy = (item: ContextAttachment) =>
+  writerOf(conversation.open?.thread.id, item.id) ?? runById(item.id)?.provider;
+
 /** Someone who would now get a part of this conversation that only others have seen. */
 export function newRecipient(): { provider: AgentProvider; keys: string[] } | undefined {
   const using = chosenProvider();
@@ -743,7 +791,7 @@ export function newRecipient(): { provider: AgentProvider; keys: string[] } | un
   const keys = [
     ...earlier.map((r) => r.id),
     ...carried.map(contextKey),
-    ...reported.filter((r) => runById(r.id)?.provider !== using.id).map(contextKey),
+    ...reported.filter((r) => writtenBy(r) !== using.id).map(contextKey),
   ].filter((key) => !known.has(key) && !agreed().has(agreement(using.id, key)));
   return keys.length ? { provider: using, keys } : undefined;
 }
@@ -753,15 +801,11 @@ export function share(provider: string, keys: string[]): void {
   setAgreed((now) => new Set([...now, ...keys.map((key) => agreement(provider, key))]));
 }
 
-export async function loadProviders(): Promise<void> {
-  setProviders(await call("agent_providers"));
-}
-
 /** Takes off what was sent. Anything written or added since stays. */
 function clearSent(
   id: string,
   sent: ThreadDraft,
-  used: Pick<ThreadDraft, "provider" | "model" | "effort">,
+  used: Pick<ThreadDraft, "provider" | "model" | "effort" | "fast">,
 ): void {
   const shown = threadId() === id ? conversation.open : null;
   const now = shown ? unwrap(draft()) : (unsaved.get(id) ?? sent);
@@ -789,19 +833,31 @@ function clearSent(
 export async function takeMessage(): Promise<{ threadId: string; draft: ThreadDraft }> {
   const sent = structuredClone(unwrap(draft()));
   const id = await ensureThread();
-  const { provider, model, effort } = sent;
-  clearSent(id, sent, { provider, model, effort });
+  const { provider, model, effort, fast } = sent;
+  clearSent(id, sent, { provider, model, effort, fast });
   return { threadId: id, draft: sent };
 }
 /** Puts it back when nothing came of it. What was typed since comes after it. */
 export function returnMessage(id: string, sent: ThreadDraft): void {
-  if (threadId() !== id) {
+  const shown = threadId() === id;
+  const now = shown ? unwrap(draft()) : (unsaved.get(id) ?? written.get(id));
+  if (!now) {
     queueDraft(id, sent);
     return;
   }
-  const now = draft();
-  const text = [sent.text, now.text].filter((t) => t.trim()).join("\n");
-  patchDraft({ text, attachments: [...sent.attachments, ...now.attachments] });
+  const back = {
+    text: [sent.text, now.text].filter((t) => t.trim()).join("\n"),
+    attachments: [...sent.attachments, ...now.attachments],
+    // It was to be built, by whoever was picked for it.
+    ...(sent.mode === "build" && !now.text.trim()
+      ? {
+          ...{ mode: sent.mode, provider: sent.provider, model: sent.model },
+          ...{ effort: sent.effort, fast: sent.fast },
+        }
+      : {}),
+  };
+  if (shown) patchDraft(back);
+  else queueDraft(id, { ...now, ...back });
 }
 
 /** Shows a run that was just started. It runs whether or not this works. */
@@ -833,15 +889,23 @@ export async function send(after = ""): Promise<string | null> {
 }
 
 async function sendNow(after: string): Promise<string | null> {
+  await loadUnseen();
   const { mode } = conversation;
   const using = chosenProvider();
   const next = turn();
   const sent = structuredClone(unwrap(draft()));
-  if (!using || !canUse(using, sent.mode) || !sent.text.trim() || next.problem) {
+  const hasContent =
+    Boolean(sent.text.trim()) ||
+    (sent.mode === "build" &&
+      sent.attachments.some((a) => a.kind === "image" || a.kind === "upload"));
+  if (!using || !canUse(using, sent.mode) || !hasContent || next.problem) {
     return null;
   }
   if (activeRun() || newRecipient()) return null;
-  const used = { provider: using.id, model: chosenModel(), effort: chosenEffort() };
+  const used = {
+    ...{ provider: using.id, model: chosenModel(), effort: chosenEffort() },
+    fast: chosenFast(),
+  };
   const common = {
     ...used,
     text: sent.text.trim(),
@@ -862,6 +926,7 @@ async function sendNow(after: string): Promise<string | null> {
       const atOnce = helpers ? sent.helpersAtOnce : null;
       run = await call("agent_start", {
         ...{ threadId: id, ...common, continueRunId },
+        current: buildPrompt(sent.text + after, next.context),
         ...{ helpers, helpersAtOnce: atOnce, permission: sent.permission },
       });
     }
@@ -948,6 +1013,48 @@ export const setAnswer = (
     if (asked) Object.assign(asked, { answer, said });
   });
 
+/** Answers a waiting multi-choice question from an agent. */
+export async function answerChoices(
+  runId: string,
+  requestId: string,
+  answers: Record<string, string[]>,
+): Promise<void> {
+  await call("run_choose", { runId, requestId, answers });
+  patchRun(runId, (r) => {
+    if (r.build?.choices?.requestId === requestId) r.build.choices = null;
+  });
+}
+
+/**
+ * Rewinds the conversation to before `runId`, returning its text and attachments to the
+ * composer. When `files` is true, asks the core to restore the folder's checkpoint as well.
+ */
+export async function rewindThread(runId: string, files: boolean): Promise<boolean> {
+  const restored = await call("thread_rewind", { runId, files });
+  setConversation(
+    produce((all) => {
+      if (!all.open) return;
+      const at = all.open.runs.findIndex((r) => r.id === runId);
+      if (at >= 0) all.open.runs.splice(at);
+      all.open.helpers = all.open.helpers.filter((h) =>
+        all.open?.runs.some((r) => r.id === h.thread.parentRunId),
+      );
+    }),
+  );
+  patchDraft({ text: restored.text, attachments: restored.context });
+  focusComposer();
+  void refreshList().catch(() => {});
+  return true;
+}
+
+/** Creates a new conversation with everything up to and including `runId`, and opens it. */
+export async function forkThread(runId: string): Promise<Thread> {
+  const forked = await call("thread_fork", { runId });
+  await refreshList().catch(() => {});
+  await openThread(forked.id);
+  return forked;
+}
+
 let deciding: Promise<unknown> = Promise.resolve();
 /**
  * Adds the named files of a run to the project, or discards everything it did.
@@ -1028,6 +1135,26 @@ export function applyEvent(run: AgentRun, e: AgentEvent): void {
   if (e.seq <= run.seq) return;
   run.seq = e.seq;
   switch (e.kind) {
+    case "item": {
+      const item = e.item;
+      const at = run.transcript.findIndex((p) =>
+        item.kind === "step"
+          ? p.kind === "step" && p.id === item.id
+          : item.kind === "tasks" && p.kind === "tasks",
+      );
+      if (at < 0) run.transcript.push(item);
+      else run.transcript[at] = item;
+      break;
+    }
+    case "choices":
+      if (run.build) run.build.choices = e.asked;
+      break;
+    case "chosen":
+      if (run.build?.choices?.requestId === e.requestId) run.build.choices = null;
+      break;
+    case "tokens":
+      if (run.build) run.build.tokens = e.tokens;
+      break;
     case "text":
       append(run.transcript, { kind: "text", text: e.text });
       break;
@@ -1062,8 +1189,11 @@ export function applyEvent(run: AgentRun, e: AgentEvent): void {
       if (!isActive(e.state)) {
         run.endedAt = e.at;
         for (const q of run.approvals) q.answer ??= "expired";
+        endBuild(run, e.at);
       }
       break;
+    default:
+      applyBuild(run, e);
   }
 }
 

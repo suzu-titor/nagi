@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { openWorkspace, session, workspace, workspaces } from "../../lib/app-state";
+import { openWorkspace, session, workspaces } from "../../lib/app-state";
 import type { ThreadMark } from "../../lib/commands/threads";
 import type { Origin, ThreadSummary } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
@@ -9,8 +9,9 @@ import { askResearch, continueIn, copyTo, fileUnder, makeTask } from "./between"
 import { attempt } from "./data";
 import { LAYOUTS } from "./layouts";
 import { askMove } from "./move";
-import { pushUndo, refreshAll } from "./rail";
+import { assignThreadGroup, createGroup, pushUndo, rail, refreshAll } from "./rail";
 import { buildSnoozeMenuItems, CustomSnoozeDialog } from "./SnoozeMenu";
+import { ThreadGroupDialog } from "./ThreadGroupDialog";
 import {
   canSnooze,
   formatSnoozeWake,
@@ -21,7 +22,6 @@ import {
   threadState,
 } from "./threads";
 import type { ShellActions } from "./types";
-import { isBrowsing } from "./workspaces";
 
 /** Saves a new name, then reloads so every surface shows it. */
 export async function renameThread(id: string, title: string): Promise<void> {
@@ -282,6 +282,7 @@ export function useThreadActions(list: {
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [deleting, setDeleting] = createSignal<ThreadSummary[] | null>(null);
   const [snoozingCustom, setSnoozingCustom] = createSignal<ThreadSummary[] | null>(null);
+  const [groupingFor, setGroupingFor] = createSignal<ThreadSummary[] | null>(null);
 
   const focusRow = (id: string | undefined) => {
     if (id)
@@ -406,7 +407,44 @@ export function useThreadActions(list: {
     return [{ label: "Copy", icon: "copy", items: children }];
   };
 
-  const menu = (at: MouseEvent | HTMLElement, t: ThreadSummary) => {
+  const groupSubmenu = (targets: ThreadSummary[]): MenuItem => {
+    const currentId = targets.length === 1 ? (targets[0]?.groupId ?? null) : null;
+    const anyGrouped = targets.some((t) => Boolean(t.groupId));
+    const items: MenuItem[] = [
+      ...rail.groups.map((g) => ({
+        label: g.name,
+        icon: "layers" as const,
+        checked: currentId === g.id,
+        onSelect: () =>
+          void assignThreadGroup(
+            targets.map((t) => t.id),
+            g.id,
+          ),
+      })),
+      ...(rail.groups.length > 0 ? ["separator" as const] : []),
+      {
+        label: "New group…",
+        icon: "folderPlus" as const,
+        onSelect: () => setGroupingFor(targets),
+      },
+      ...(anyGrouped
+        ? [
+            {
+              label: "Remove from group",
+              icon: "close" as const,
+              onSelect: () =>
+                void assignThreadGroup(
+                  targets.map((t) => t.id),
+                  null,
+                ),
+            },
+          ]
+        : []),
+    ];
+    return { label: "Group", icon: "layers", items };
+  };
+
+  const menu = (at: MouseEvent | HTMLElement, t: ThreadSummary, extraTop?: MenuItem[]) => {
     const editGroup: MenuItem[] = [
       { label: "Rename", icon: "edit", hint: "F2", onSelect: () => setRenaming(t.id) },
       ...(t.state
@@ -425,13 +463,18 @@ export function useThreadActions(list: {
               checked: t.autoSettle !== false,
               onSelect: () => void toggleAutoSettle(t),
             },
+            groupSubmenu([t]),
           ]
         : []),
-      ...between(at, t, list.actions?.() ?? { openWorkspace }),
-      ...(isBrowsing(workspace()) && t.temporary
+      ...between(
+        at,
+        t,
+        list.actions?.() ?? { openWorkspace: (to, at) => openWorkspace(to, { at }) },
+      ),
+      ...(!t.parentThreadId
         ? [
             {
-              label: "Move to a project…",
+              label: t.temporary ? "Move to a project…" : "Move to another project…",
               icon: "folder" as const,
               onSelect: () => askMove(t.id),
             },
@@ -457,6 +500,7 @@ export function useThreadActions(list: {
       },
     ];
     const items: MenuItem[] = [
+      ...(extraTop && extraTop.length > 0 ? [...extraTop, "separator" as const] : []),
       ...(t.temporary ? [] : [...statusGroup(t), "separator" as const]),
       ...editGroup,
       "separator",
@@ -503,6 +547,7 @@ export function useThreadActions(list: {
           onDone?.();
         },
       },
+      groupSubmenu(targets),
       "separator",
       {
         label: "Archive all",
@@ -579,6 +624,20 @@ export function useThreadActions(list: {
             const list = customTargets();
             if (list.length === 1 && list[0]) void snoozeThread(list[0], until);
             else if (list.length > 1) void bulkSnooze(list, until);
+          }}
+        />
+        <ThreadGroupDialog
+          open={groupingFor() !== null}
+          onClose={() => setGroupingFor(null)}
+          onSave={async (name, icon) => {
+            const targets = groupingFor() ?? [];
+            const created = await createGroup(name, icon);
+            if (created && targets.length > 0) {
+              await assignThreadGroup(
+                targets.map((t) => t.id),
+                created.id,
+              );
+            }
           }}
         />
       </>

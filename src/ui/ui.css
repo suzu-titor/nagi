@@ -189,6 +189,16 @@
   margin: 0 -1px;
   border-radius: 50%;
 }
+/* In the corner, so that a mark never pushes the modes onto a second row. */
+.ui-segmented[data-look="float"] button {
+  position: relative;
+}
+.ui-segmented[data-look="float"] .ui-segment-mark {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  margin: 0;
+}
 .ui-segmented[data-stacked] button {
   flex: 1 1 0;
   flex-direction: column;
@@ -558,6 +568,7 @@
 }
 .ui-dialog footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding: 0 20px 20px;
@@ -603,7 +614,7 @@
   scrollbar-color: color-mix(in srgb, var(--float-ink) 45%, transparent) transparent;
 }
 /* Whatever is cut off at the foot fades out while there is more below. */
-:is(.ui-palette-list, .cv-ask pre, .nb-places, .pa-rows) {
+:is(.ui-palette-list, .cv-ask pre, .nb-places, .pa-rows, .wl-sheet-scroll) {
   mask-image: linear-gradient(#000 calc(100% - var(--more-below)), transparent);
   /* Longhand: the minifier folds a shorthand and its timeline into something browsers reject. */
   animation-name: more-below;
@@ -677,6 +688,18 @@
   width: max-content;
   max-width: min(560px, calc(100vw - 24px));
   transform: translateX(-50%);
+}
+/* Stay clear of the right-hand controls and window buttons on ordinary windows. */
+@media (min-width: 720px) {
+  .ui-toast-host {
+    max-width: min(440px, calc(100vw - 440px));
+  }
+}
+/* Settings covers any native page, so a message moves to the foot instead of covering search. */
+body:has(.se) .ui-toast-host {
+  top: auto;
+  bottom: 16px;
+  max-width: min(520px, calc(100vw - 32px));
 }
 .ui-toast {
   display: flex;
@@ -1055,6 +1078,9 @@
 }
 .ui-pop[data-size="small"] {
   width: min(300px, calc(100vw - 16px));
+}
+.ui-pop[data-size="narrow"] {
+  width: min(328px, calc(100vw - 16px));
 }
 /* The page goes on right up to its edge, where a shadow would end in a hard line. */
 .ui-pop[data-quiet] {

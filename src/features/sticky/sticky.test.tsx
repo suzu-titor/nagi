@@ -69,6 +69,8 @@ async function open() {
   render(() => <App panes={{}} />);
   await waitFor(() => expect(core.named("settings_load").length).toBeGreaterThan(0));
   await openWorkspace(harbour);
+  // A key does something once the window has drawn.
+  await screen.findByRole("button", { name: "Sticky note" });
   for (const tab of core.tabs.filter((t) => t.workspaceId === harbour.id)) core.load(tab.id);
 }
 const wall = async () => {
@@ -149,6 +151,23 @@ describe("a note over the page", () => {
     shortcut();
     expect((await paper()).value).toBe("Quick thought");
     expect(kept()).toHaveLength(1);
+  });
+
+  it("leaves what is being written alone when its first words are kept", async () => {
+    await open();
+    let go = () => {};
+    store.wait = new Promise((done) => {
+      go = done;
+    });
+    shortcut();
+    await write("Ferry");
+    await write("Ferry at 7:40\n");
+    const area = await paper();
+    area.setSelectionRange(5, 5);
+    go();
+    await waitFor(() => expect(texts()).toEqual(["Ferry at 7:40"]));
+    expect(area.value).toBe("Ferry at 7:40\n");
+    expect(area.selectionStart).toBe(5);
   });
 
   it("keeps the words when the first try to save them fails", async () => {

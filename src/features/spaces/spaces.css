@@ -1,0 +1,202 @@
+/* One muted colour each, as the sky has them. */
+[data-tint="mist"] {
+  --tint: #7ba39f;
+}
+[data-tint="lamp"] {
+  --tint: #d3a24a;
+}
+[data-tint="dusk"] {
+  --tint: #a87a9d;
+}
+[data-tint="moss"] {
+  --tint: #82a062;
+}
+[data-tint="clay"] {
+  --tint: #c67555;
+}
+[data-tint="slate"] {
+  --tint: #85858c;
+}
+
+/* Panes of tinted glass that stand where the sky meets the page. */
+.sp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 30px;
+}
+.sp-tile {
+  --pane: color-mix(in oklab, var(--tint) 34%, transparent);
+  position: relative;
+  border-radius: var(--radius-l);
+  corner-shape: var(--curve);
+  background: var(--pane);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tint) 30%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  transition: background var(--t-hover) var(--ease);
+}
+.sp-tile:hover {
+  --pane: color-mix(in oklab, var(--tint) 46%, transparent);
+}
+.sp-open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  height: 124px;
+  padding: 14px 16px 13px;
+  border-radius: inherit;
+  corner-shape: inherit;
+  text-align: left;
+}
+.sp-name {
+  max-width: 100%;
+  margin-top: auto;
+  overflow: hidden;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 450;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-inside {
+  margin-top: 1px;
+  font-size: var(--text-s);
+  opacity: 0.78;
+}
+.sp-tile > .ui-icon-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  color: inherit;
+  opacity: 0;
+}
+.sp-tile:is(:hover, :focus-within) > .ui-icon-button {
+  opacity: 1;
+}
+/* An empty place in the row, not one more pane. */
+.sp-tile[data-new] {
+  --tint: currentColor;
+  --pane: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 22%, transparent);
+}
+.sp-tile[data-new]:hover {
+  --pane: color-mix(in oklab, currentColor 8%, transparent);
+}
+
+.sp-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--tint) 34%, transparent);
+  color: var(--ink);
+}
+
+.sp-arrange {
+  display: grid;
+  gap: 6px;
+}
+.sp-arrange h3 {
+  margin: 14px 0 0;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.sp-arrange li {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 38px;
+}
+.sp-arrange li + li {
+  border-top: 1px solid var(--line);
+}
+.sp-row-name {
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-row-about {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-row-gap {
+  width: calc(2 * var(--control) + 2px);
+}
+.sp-arrange > .ui-button {
+  justify-self: start;
+}
+
+.sp-about {
+  margin-bottom: 8px;
+  color: var(--ink-2);
+}
+.sp-start {
+  margin: 0 auto 0 0;
+}
+.sp-picks {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.sp-picks legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 500;
+}
+.sh-form .sp-picks label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border-radius: 9px;
+  color: var(--ink-2);
+}
+.sp-picks label:hover {
+  background: var(--hover);
+}
+.sp-picks label:has(:checked) {
+  background: var(--selected);
+  color: var(--ink);
+}
+.sp-picks label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+}
+/* Two even rows, not a full one with one icon under it. */
+.sp-picks:not([data-colours]) {
+  max-width: 280px;
+}
+.sp-picks[data-colours] label::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+.sp-picks input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}

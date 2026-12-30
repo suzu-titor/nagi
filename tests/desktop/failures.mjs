@@ -41,7 +41,9 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
     }
     if (await ui().locator(".gr").isVisible()) {
       const [project] = await run.app.invoke("workspace_list");
-      await button(project ? `Resume ${project.name}` : "Try a sample project").click();
+      const last = project?.name === "Internet" ? "Go on browsing" : `Resume ${project?.name}`;
+      if (project) await button(last).click();
+      else await run.app.openSample();
       await ui().waitForSelector(".sh");
     }
     return (await run.app.invoke("workspace_list"))[0];
@@ -75,6 +77,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
       res.end("<!doctype html><title>Slow</title><h1>Slow</h1><img src='/never.png'>");
     });
     await new Promise((done) => slow.listen(0, "127.0.0.1", done));
+    slow.unref();
     try {
       const alert = ui().locator(".browser-pane [role=alert]");
       for (let n = 0; n < 4; n += 1) {
@@ -113,6 +116,7 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
         res.end("<!doctype html><title>Links</title><h1>Links</h1>");
       });
       await new Promise((done) => site.listen(0, "127.0.0.1", done));
+      site.unref();
       try {
         const at = `http://127.0.0.1:${site.address().port}`;
         const alert = ui().locator(".browser-pane [role=alert]");
@@ -157,12 +161,15 @@ test("failure paths", { timeout: 420_000 }, async (t) => {
         async () => (await (await shown(url)).evaluate(() => scrollY)) === y,
         `the page at ${y}`,
       );
-    const scrollTo = (url, y) =>
-      until(async () => {
+    const scrollTo = async (url, y) => {
+      await until(async () => {
         const page = await shown(url);
         await page.evaluate((to) => window.scrollTo(0, to), y);
         return page.evaluate((to) => document.readyState === "complete" && scrollY === to, y);
       }, "the page to scroll");
+      // The page says where it is a moment after it came to rest. Nobody closes it sooner.
+      await sleep(400);
+    };
     const reopen = async (url) => {
       await ui().locator("#nagi-address").focus();
       await ui().keyboard.press("Control+w");

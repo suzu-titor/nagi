@@ -3,6 +3,8 @@
  * and conversations, all in memory. It answers the way the native one does, so
  * a sleeping tab can't be read and only a page on screen is searched for a passage.
  */
+
+import type { Space, SpaceProject } from "../../lib/commands/spaces";
 import type {
   AgentProvider,
   AgentRun,
@@ -46,6 +48,17 @@ const writing = (): ThreadDraft => ({
 export const harbour = project("harbour", "Harbour tides", "C:/projects/harbour");
 export const lights = project("lights", "Pier lights", "C:/projects/lights");
 export const browsing = project("browsing", "Browsing", null);
+/** The tabs of Study, which are in no project. */
+export const desk = project("desk", "Study", null);
+export const bench = project("bench", "Work", null);
+
+const look = (id: string, icon: string, tint: string) => ({
+  ...{ id, icon, tint, folded: true, archivedAt: null },
+});
+const mode = (id: string, name: string, homeId: string, projects: SpaceProject[]): Space => ({
+  ...{ id, name, icon: "book", tint: "lamp", homeId, lastId: null, projects },
+  ...{ archivedAt: null, removedAt: null },
+});
 
 export const TIDES = "https://tides.example.com/predictions";
 export const SILL = "https://harbour.example.com/sill";
@@ -76,8 +89,10 @@ class Core {
   /** The page that has the keyboard, or null while Nagi's own interface has it. */
   keyboard: string | null = null;
   books: Notebook[] = [];
+  spaces: Space[] = [];
   notes: Note[] = [];
   threads: Entry[] = [];
+  extraWorkspaces: Workspace[] = [];
   /** Commands that fail, with what the core says. */
   refuse: Record<string, string> = {};
   /** What a command says, for those that need no more than that here. */
@@ -96,6 +111,15 @@ class Core {
     this.shown.clear();
     this.keyboard = null;
     this.books = [];
+    this.extraWorkspaces = [];
+    this.spaces = [
+      mode("internet", "Internet", "browsing", []),
+      mode("study", "Study", "desk", []),
+      mode("work", "Work", "bench", [
+        look("harbour", "calm", "moss"),
+        look("lights", "star", "lamp"),
+      ]),
+    ];
     this.notes = [];
     this.threads = [];
     this.refuse = {};
@@ -197,11 +221,37 @@ class Core {
           ai: this.ai,
         };
       case "workspace_list":
-        return [harbour, lights];
+        return [harbour, lights, browsing, desk, bench, ...this.extraWorkspaces];
+      case "project_new": {
+        this.made += 1;
+        const name = String(args.name ?? "New project");
+        const made = project(`made-${this.made}`, name, `C:/Nagi/${name}`);
+        this.extraWorkspaces.push(made);
+        return made;
+      }
+      case "space_list":
+        return this.spaces;
+      case "space_open":
+        return { internet: browsing, study: desk }[args.id] ?? bench;
+      case "window_pages":
+        return [...this.live.values()];
+      case "tab_places":
+        return (args.workspaceIds as string[]).map((workspaceId) => ({
+          workspaceId,
+          tabs: this.tabs.filter((t) => t.workspaceId === workspaceId),
+          groups: [],
+        }));
+      case "tab_move":
+        for (const t of this.tabs) {
+          if ((args.ids as string[]).includes(t.id)) t.workspaceId = args.workspaceId;
+        }
+        return null;
       case "workspace_browsing":
         return browsing;
       case "workspace_touch":
-        return [harbour, lights, browsing].find((w) => w.id === args.id);
+        return [harbour, lights, browsing, desk, bench, ...this.extraWorkspaces].find(
+          (w) => w.id === args.id,
+        );
       case "session_load": {
         const first = this.tabs.find((t) => t.workspaceId === args.workspaceId);
         return { ...defaultSession(), activeTabId: first?.id ?? null };
@@ -217,6 +267,14 @@ class Core {
         this.tabs = this.tabs.filter((t) => t.id !== args.id);
         this.live.delete(args.id);
         return null;
+      case "tab_set_pinned": {
+        const tab = this.tabs.find((t) => t.id === args.id);
+        if (tab) {
+          tab.pinned = Boolean(args.pinned);
+          if (tab.pinned) tab.groupId = null;
+        }
+        return null;
+      }
       case "browser_show":
         this.shown.add(args.id);
         if (!this.live.has(args.id)) queueMicrotask(() => this.load(args.id));
@@ -233,6 +291,11 @@ class Core {
       case "browser_focus_ui":
         this.keyboard = null;
         return null;
+      case "t3_status":
+      case "t3_ensure":
+        return { state: "ready", message: null };
+      case "t3_threads":
+        return [];
       case "notebook_list":
         return this.books.filter((b) => b.workspaceId === args.workspaceId);
       case "note_create": {
