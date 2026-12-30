@@ -2,9 +2,18 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { session, setSession, setTabs, setWorkspace, setWorkspaces } from "../../lib/app-state";
+import {
+  session,
+  setSession,
+  setSettings,
+  setTabs,
+  setWorkspace,
+  setWorkspaces,
+} from "../../lib/app-state";
 import type { Workspace } from "../../lib/contracts";
+import { FRAME } from "../../lib/prefs/frame";
 import { defaultSession } from "../../lib/session";
+import { SETTINGS } from "../../lib/settings";
 import { MenuHost } from "../../ui";
 import { openLink } from "../settings/startup";
 import { askWhetherHere } from "../t3";
@@ -90,7 +99,10 @@ beforeEach(() => {
   core.calls.length = 0;
   core.selected = null;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setSettings(null);
+});
 
 describe("A page beside Build", () => {
   it("opens there, and Build stays", async () => {
@@ -149,5 +161,18 @@ describe("A page beside Build", () => {
     const said = JSON.stringify(sent("t3_go")[0]?.args);
     expect(said).toContain("Low water at ten.");
     expect(said).not.toContain("High water");
+  });
+
+  it("keeps the same address field in every mode, and the tabs along the top", async () => {
+    setSettings({ ...SETTINGS, frame: { ...FRAME, tabs: "top" } });
+    await open();
+    const address = document.querySelector("#nagi-address");
+    expect(address).toBeTruthy();
+    for (const layout of ["research", "browse", "build"] as const) {
+      setSession("layout", layout);
+      await waitFor(() => expect(document.querySelectorAll(".sh-toolbar")).toHaveLength(1));
+      expect(document.querySelector("#nagi-address")).toBe(address);
+      await waitFor(() => expect(document.querySelectorAll(".sh-strip")).toHaveLength(1));
+    }
   });
 });
