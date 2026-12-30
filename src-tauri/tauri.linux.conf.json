@@ -1,6 +1,12 @@
 {
   "bundle": {
     "targets": ["deb", "appimage"],
-    "icon": ["icons/icon.png"]
+    "icon": ["icons/icon.png"],
+    "linux": {
+      "deb": {
+        "section": "web",
+        "recommends": ["gstreamer1.0-plugins-good", "gstreamer1.0-libav"]
+      }
+    }
   }
 }
