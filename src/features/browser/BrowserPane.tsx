@@ -84,6 +84,11 @@ const opens = (e: PointerEvent) =>
   e.button === 2 ||
   (e.button === 0 &&
     !!(e.target as Element | null)?.closest?.("[aria-haspopup], [aria-expanded], .sh-tools"));
+/** The interface has drawn what it was last told, and the frame with it is on its way out. */
+const drawn = () =>
+  new Promise<void>((done) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => done()));
+  });
 const under = (id: string, under: boolean) => call("frame_under", { id, under });
 const plain = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What to say for the codes the core reports. */
@@ -443,9 +448,9 @@ export function BrowserPane(props: {
       document.removeEventListener("visibilitychange", visibility);
     });
   });
-  // With no other page to come, what is under this one is what should be seen.
+  // With no other page to come, what is under this one is what should be seen, once it is drawn.
   onCleanup(() => {
-    if (before) leave(before, Promise.resolve());
+    if (before) leave(before, Promise.race([drawn(), pause(HOLD)]));
   });
   async function retry() {
     const id = props.tabId;

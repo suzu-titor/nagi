@@ -654,7 +654,6 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
             agent::recover(&store)?;
-            let _ = uploads::tidy(&store);
             downloads::recover(&store)?;
             // Read preferences before any webview exists so hardware acceleration takes effect.
             let initial_prefs = prefs::Prefs::load(&store);
@@ -696,6 +695,7 @@ pub fn run() {
             passwords::follow(app.handle(), keeper);
 
             browser::start(app.handle().clone());
+            uploads::tidy_later(app.handle().clone());
             spaces::sweep(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")

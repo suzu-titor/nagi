@@ -341,14 +341,30 @@ export function slideIn(el: HTMLElement, edge: "left" | "right") {
   }
   if (reducedMotion()) return;
   const interrupted = panels.get(keyOf(el, edge));
-  const from = interrupted
-    ? {
-        translate: getComputedStyle(interrupted.inner).translate,
-        opacity: getComputedStyle(interrupted.inner).opacity,
-      }
-    : { translate: `${edge === "left" ? "-" : ""}100% 0`, opacity: 0.4 };
+  const box = el.getBoundingClientRect();
+  const far = beyond(el, box, edge);
+  const out = edge === "left" ? -1 : 1;
+  const copy = interrupted && getComputedStyle(interrupted.inner);
+  const start = copy
+    ? { shift: Number.parseFloat(copy.translate) || 0, opacity: copy.opacity }
+    : { shift: out * (box.width + far), opacity: 0.4 };
+  /** Cut where the rail at its side begins, which it comes out from under and not over. */
+  const at = (shift: number) => {
+    const cut = `${out * shift - far}px`;
+    return {
+      translate: `${shift}px 0`,
+      clipPath: `inset(-24px ${edge === "right" ? cut : "-24px"} -24px ${edge === "left" ? cut : "-24px"})`,
+    };
+  };
   interrupted?.done();
-  play(el, [from, { translate: "0 0", opacity: 1 }], "--t-side");
+  play(
+    el,
+    [
+      { ...at(start.shift), opacity: start.opacity },
+      { ...at(0), opacity: 1 },
+    ],
+    "--t-side",
+  );
 }
 
 /**

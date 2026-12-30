@@ -184,13 +184,47 @@ it("lets what floats wait until the page's picture has been painted", async () =
   }
 });
 
+it("stays until what lies under it has been drawn", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  const frames: FrameRequestCallback[] = [];
+  vi.mocked(call).mockClear();
+  const mounted = render(() => <BrowserPane tabId="last" />);
+  const said = () => vi.mocked(call).mock.calls;
+  try {
+    await waitFor(() => expect(isUp("last")).toBe(true));
+    vi.mocked(call).mockClear();
+    const held = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((f) => {
+      frames.push(f);
+      return 1;
+    });
+    mounted.unmount();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(said()).not.toContainEqual(["frame_under", { id: "last", under: true }]);
+    frames.shift()?.(0);
+    frames.shift()?.(0);
+    await waitFor(() =>
+      expect(said()).toContainEqual(["frame_under", { id: "last", under: true }]),
+    );
+    held.mockRestore();
+  } finally {
+    rect.mockRestore();
+  }
+});
+
 it("hides a page that has been covered for a while, and draws it before it is back", async () => {
   const rect = vi
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")
     .mockReturnValue(new DOMRect(0, 0, 400, 300));
   vi.mocked(call).mockClear();
   const mounted = render(() => <BrowserPane tabId="rests" />);
-  const said = () => vi.mocked(call).mock.calls.map(([c]) => c);
+  // The page of the test before may still be on its way out.
+  const said = () =>
+    vi
+      .mocked(call)
+      .mock.calls.filter(([, args]) => (args as { id?: string })?.id === "rests")
+      .map(([c]) => c);
   try {
     await waitFor(() => expect(said()).toContain("frame_under"));
     setOverlays(1);
