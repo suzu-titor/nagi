@@ -30,7 +30,7 @@ part("update-after", async ({ run, ui, step }) => {
     await ui.messages().getByRole("article").first().waitFor();
     await run.shot("its conversation");
     await ui.layout("Research").click();
-    await run.app.ui.getByText(project.notes[0].title).first().waitFor();
+    await run.app.ui.getByText(project.notes[0].title).filter({ visible: true }).first().waitFor();
     await run.shot("its notebook");
   });
 });
