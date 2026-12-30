@@ -22,7 +22,7 @@ import { keysOf } from "../shell/shortcuts";
 import { NEW_TAB } from "../shell/sites";
 import { TabStrip } from "../shell/TabStrip";
 import { Toolbar } from "../shell/Toolbar";
-import { arrangement, focusedTabId, pageBeside } from "../shell/view";
+import { arrangement, fitsBeside, focusedTabId, pageBeside } from "../shell/view";
 import { pageFullscreen } from "../shell/window-frame";
 import { isBrowsing } from "../shell/workspaces";
 import { painted } from "../themes";
@@ -226,6 +226,7 @@ export function T3Shell(props: {
           build={{
             ready: viewReady() && !failed(),
             beside: beside(),
+            fits: fitsBeside(),
             page: beside() && shownPage() !== undefined,
           }}
         />
@@ -274,7 +275,8 @@ export function T3Shell(props: {
               onCommit={saveSession}
               onReset={() => patchPanels({ split: UNMOVED })}
             />
-            <div class="t3-beside" style={{ flex: `${1 - share()} 1 0` }}>
+            {/* A share below 1 leaves room empty when this is alone, as a page in fullscreen is. */}
+            <div class="t3-beside" style={{ flex: `${pageFullscreen() ? 1 : 1 - share()} 1 0` }}>
               <TabStrip
                 onSelect={props.shell.selectTab}
                 onNewTab={() => void props.shell.newTab()}

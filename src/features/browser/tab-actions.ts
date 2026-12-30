@@ -17,10 +17,13 @@ import {
 import type { Tab } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
 import { keywordSearch, SEARCH } from "../../lib/prefs/search";
+import { elsewhere } from "../../lib/windows";
 import { showToast } from "../../ui";
+import { silenced } from "../player/state";
 import { attempt } from "../shell/data";
 import { type Arrangement, arrange, sortTabs } from "../shell/reorder";
 import { siteName } from "../shell/sites";
+import { newBuild } from "../t3/state";
 import { forgetCorners } from "./corners";
 import { forgetFind, pageMoved } from "./find";
 import { forgetPage, outOfSight } from "./places";
@@ -45,7 +48,13 @@ function add(tab: Tab | null) {
 }
 export async function newTab(url = "nagi:newtab") {
   const workspaceId = workspace()?.id;
-  if (workspaceId) return add(await call("tab_create", { workspaceId, url }));
+  if (!workspaceId) return;
+  const made = await call("tab_create", { workspaceId, url });
+  const before = session.splitTabId && session.activeTabId;
+  const added = add(made);
+  // In a split it takes the place of a page, which comes back when it is closed.
+  if (added && before) openers.set(added.id, before);
+  return added;
 }
 /** The place after a page's tab and the ones it has already opened. */
 function placeAfter(id: string, rest: readonly Tab[]): number {
@@ -124,18 +133,16 @@ export async function closeTab(id: string | null = session.activeTabId) {
   // The next tab first, and the page only once that one covers it, so there is never a gap.
   if (gone) {
     const next = heir(id) ?? besideOnScreen(id);
+    // In a split the page it came from goes back into its half.
+    const from = session.splitTabId ? openers.get(id) : undefined;
+    const back = tabs.some((t) => t.id === from) ? from : undefined;
     batch(() => {
       setTabs(reconcile(tabs.filter((t) => t.id !== id)));
       if (session.activeTabId === id) {
-        setSession({
-          activeTabId: session.splitTabId ?? next ?? null,
-          splitTabId: null,
-        });
+        if (back && back !== session.splitTabId) setSession("activeTabId", back);
+        else setSession({ activeTabId: session.splitTabId ?? next ?? null, splitTabId: null });
       } else if (session.splitTabId === id) {
-        // The page it came from goes back into its half.
-        const from = openers.get(id);
-        const back = from !== session.activeTabId && tabs.some((t) => t.id === from);
-        setSession("splitTabId", (back && from) || null);
+        setSession("splitTabId", (back !== session.activeTabId && back) || null);
       }
     });
     saveSession();
@@ -152,6 +159,7 @@ export async function closeTab(id: string | null = session.activeTabId) {
   }
   closingTabs.delete(id);
   tabClosed();
+  silenced(id);
   forgetPage(id);
   forgetFind(id);
   forgetCorners(id);
@@ -162,22 +170,32 @@ export async function closeTab(id: string | null = session.activeTabId) {
     return reconcile(next)(state);
   });
 }
+/** This computer and the devices beside it, such as a router or a printer, which rarely have https. */
+const NEAR =
+  /^(?:localhost|[^:/?#]+\.(?:localhost|local|lan|home\.arpa)|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\]|[a-z\d-]+(?=:\d{2,5}(?:[/?#]|$)))(?=[:/?#]|$)/i;
+/** A name of a site, with a port, or a path if it has one. */
+const SITE = /^[^:/?#@]+\.[^:/?#@]+(:\d+)?([/?#]|$)/;
+/** What looks like the name of a site and is a file, a program or a number. */
+const NO_SITE =
+  /^(?:[\d.]*|.*\.(?:jsx?|tsx?|css|html?|json|txt|pdf|exe|dll|docx?|xlsx?|pptx?|png|jpe?g|gif|csv|xml|ya?ml|toml|ini|log|bat|cpp|vue|java))$/i;
+const WHOLE = /^(?:\d+\.){3}\d+$/;
+/** Addresses that Nagi does not open. Other words with a colon are something to search for. */
+const OTHER =
+  /^(?:[a-z][a-z\d+.-]*:\/\/|(?:about|data|file|javascript|vbscript|blob|view-source):\S)/i;
+
 export function address(text: string, template: string) {
   const input = text.trim();
   if (!input) return null;
-  const local = /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])(?=[:/?#]|$)/i.test(input);
-  if (
-    !/\s/.test(input) &&
-    (local || /^https?:\/\//i.test(input) || /^[^:/?#]+\.[^:/?#]+(:\d+)?([/?#]|$)/.test(input))
-  ) {
+  const web = /^https?:\/\//i.test(input);
+  const near = NEAR.test(input);
+  const site = SITE.test(input) && (!NO_SITE.test(input) || WHOLE.test(input));
+  if (!/\s/.test(input) && (web || near || site)) {
     try {
-      const url = new URL(
-        /^https?:\/\//i.test(input) ? input : (local ? "http://" : "https://") + input,
-      );
+      const url = new URL(web ? input : (near ? "http://" : "https://") + input);
       if (url.protocol === "http:" || url.protocol === "https:") return url.href;
     } catch {}
   }
-  if (/^[a-z][a-z\d+.-]*:/i.test(input))
+  if (!web && !/\s/.test(input) && OTHER.test(input))
     throw new AppError("invalid", "Nagi opens web addresses that start with http or https.");
   const query = encodeURIComponent(input);
   return /%s|\{query\}/.test(template) ? template.replace(/%s|\{query\}/, query) : template + query;
@@ -188,6 +206,9 @@ export async function navigateInput(text: string, id: string | null = session.ac
     address(text, settings()?.searchUrl ?? "https://duckduckgo.com/?q=%s");
   if (!url) return;
   if (!id || !tabs.some((t) => t.id === id)) {
+    // Build has no tab in use while Browse is in a window of its own.
+    const away = session.layout === "build" && newBuild();
+    if (away && elsewhere("browse", { kind: "page", url })) return;
     await newTab(url);
     return;
   }

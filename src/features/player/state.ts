@@ -62,6 +62,12 @@ export async function refresh(): Promise<void> {
   replaceCard(before.page.id);
 }
 
+/** Its tab is closed. A page that was paused would say so to nobody. */
+export function silenced(id: string): void {
+  audible.delete(id);
+  if (now()?.page.id === id) replaceCard(id);
+}
+
 function replaceCard(previous: string): void {
   setNow(null);
   const other = [...audible.keys()].findLast((id) => id !== previous);

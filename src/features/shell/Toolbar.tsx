@@ -28,7 +28,7 @@ export function Toolbar(props: {
   onAsk: () => void;
   onMore: (e: Press) => void;
   /** Build has its conversation where the others have Ask, and one page beside it. */
-  build?: { ready: boolean; beside: boolean; page: boolean };
+  build?: { ready: boolean; beside: boolean; fits: boolean; page: boolean };
 }) {
   const shown = (item: ToolbarItem) => arrangement().toolbar.includes(item);
   const mirrored = () => sidebarSide(arrangement()) === "right";
@@ -104,7 +104,7 @@ export function Toolbar(props: {
         <Show when={!props.narrow}>
           <NoteButton />
         </Show>
-        <Show when={!props.narrow && (props.build || shown("split"))}>
+        <Show when={!props.narrow && (props.build ? props.build.fits : shown("split"))}>
           <IconButton
             icon="split"
             label={

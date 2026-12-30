@@ -216,7 +216,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         modeBefore: () => (tabsOnly() || !cameFrom() ? false : goBack(props.actions)),
         address: () => {
           if (shell.building() && !newBuild()) shell.revealBrowser();
-          shell.focusAddress();
+          shell.focusAddress(true);
         },
         newTab: () => void shell.newTab(),
         incognito: () => newIncognito(),

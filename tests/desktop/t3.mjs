@@ -205,7 +205,7 @@ part("t3", async ({ run, ui, step }) => {
       await add.waitFor({ timeout: 40_000 });
       assert.equal(await run.app.ui.locator(".t3-page").isVisible(), true);
       await until(async () => {
-        const shown = await run.app.ui.locator("[data-region='document'][data-page]").count();
+        const shown = await run.app.ui.locator(".t3-beside [data-page]").count();
         return shown === 1;
       }, "the page next to Build");
       await run.shot("a page next to Build");

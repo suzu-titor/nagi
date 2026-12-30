@@ -3,6 +3,7 @@ import { saveSession, session, setSession, settings, workspace } from "../../lib
 import type { BuildTool, RightPanel } from "../../lib/contracts";
 import { FRAME, type Frame } from "../../lib/prefs/frame";
 import { elsewhere, isAway, tabsOnly } from "../../lib/windows";
+import { closePanel, dockWidth } from "../apps/state";
 import { newBuild } from "../t3/state";
 import { patchPanels } from "./data";
 import { type PanelName, panelsOpen, withPanel } from "./panels";
@@ -11,9 +12,9 @@ import { closeRightPanel, openToolTab, resetBuildFrames } from "./tools";
 /** Which single pane a narrow window shows. `tool` is the tool open in Build. */
 export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "tool";
 
-/** Which half of a split browser the toolbar controls. */
 /** Whether both halves of a split are on screen. Without the room for them there is one page. */
 export const [splitSeen, setSplitSeen] = createSignal(false);
+/** Which half of a split browser the toolbar controls. */
 export const [focusedSide, setFocusedSide] = createSignal<"main" | "side">("main");
 export const [narrowPane, setNarrowPane] = createSignal<NarrowPane>("document");
 /** How the person has arranged the window. One that has only tabs is a strip and the page. */
@@ -64,18 +65,22 @@ export function closePanels(): void {
 }
 
 /** Below this there is no room for a page next to Build, and it is shown in Browse instead. */
-const ROOM_BESIDE = 1040;
-const [roomy, setRoomy] = createSignal(innerWidth >= ROOM_BESIDE);
-addEventListener("resize", () => setRoomy(innerWidth >= ROOM_BESIDE));
+const ROOM_BESIDE = 980;
+const [across, setAcross] = createSignal(innerWidth);
+addEventListener("resize", () => setAcross(innerWidth));
 
 /** The tabs are the ones of Browse, so where Browse has a window of its own the page is there. */
-const canStandBeside = () => newBuild() && roomy() && !isAway("browse") && !tabsOnly();
+const fits = (dock: number) =>
+  newBuild() && across() - dock >= ROOM_BESIDE && !isAway("browse") && !tabsOnly();
+/** Whether there is room once an open app has given way. */
+export const fitsBeside = () => fits(dockWidth(across(), false));
 /** Whether the page in use is on screen next to Build. */
 export const pageBeside = () =>
-  session.layout === "build" && session.buildTool === "browser" && canStandBeside();
+  session.layout === "build" && session.buildTool === "browser" && fits(dockWidth(across()));
 /** Brings the page in use next to Build. False when there is no place for it. */
 export function showBeside(): boolean {
-  if (session.layout !== "build" || !canStandBeside()) return false;
+  if (session.layout !== "build" || !fitsBeside()) return false;
+  if (!fits(dockWidth(across()))) closePanel();
   if (session.buildTool !== "browser") {
     setSession("buildTool", "browser");
     saveSession();

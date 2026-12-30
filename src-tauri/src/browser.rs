@@ -1317,7 +1317,8 @@ const PAGE_INIT: &str = r#"(() => {
   } catch {}
 })()"#;
 
-fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
+/// A page that begins at once, with the size it is going to have: its scripts ask for that early.
+fn create(app: &AppHandle, t: &Tab, place: Option<Rect>) -> Result<Webview> {
     let moved = crate::preview::again(app, &t.url);
     let url = web_url(moved.as_deref().unwrap_or(&t.url))?;
     let id = t.id.clone();
@@ -1375,6 +1376,9 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
         native::prepare_sound(&w, t, instance)?;
         #[cfg(windows)]
         crate::shield::webview::prepare(&w, app, &t.id, url.as_str());
+        if let Some(place) = place {
+            let _ = w.set_bounds(place);
+        }
         w.navigate(url)?;
         Ok(())
     })();
@@ -1423,7 +1427,7 @@ pub fn browser_show(
                 let _ = stale.close();
             }
             b.pages().remove(&id);
-            (create(&app, &t)?, true)
+            (create(&app, &t, Some(rect))?, true)
         }
     };
     if b.is_closing(&id) {
@@ -1497,10 +1501,8 @@ pub fn browser_prepare(app: AppHandle, window: Window, id: String, beside: Strin
     if gate.of(window.label()) != Some(&t.workspace_id) {
         return Err(missing());
     }
-    let w = create(&app, &t)?;
-    if let Ok(place) = view(&app, &beside).and_then(|page| Ok(page.bounds()?)) {
-        let _ = w.set_bounds(place);
-    }
+    let place = view(&app, &beside).and_then(|page| Ok(page.bounds()?));
+    create(&app, &t, place.ok())?;
     tools::fit_zoom(&app, &id);
     Ok(())
 }

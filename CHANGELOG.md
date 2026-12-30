@@ -5,6 +5,13 @@ sentence that stands for the rest.
 
 ## 0.10.1, 31 December 2026
 
+### 🧭 One place, three modes
+
+- The browser comes along into Build. Type an address, open a tab or press a link there, and the page stands next to your agents instead of taking you away.
+- The bar at the top is the same in Browse, Research and Build, with the address, your downloads and your notes in the same place.
+- **Add to message** puts the page next to Build, or only what you selected on it, into the message you are writing. You read it before you send it.
+- In a window too narrow for both, the page opens in Browse as before.
+
 ### 🪟 The sidebar that hides itself
 
 - The page goes on while the sidebar is out. A video keeps playing beside it, where it stood still before.
@@ -35,6 +42,7 @@ sentence that stands for the rest.
 ### 💾 Nothing lost
 
 - A window that is still saving is waited for, and asks you if it takes long.
+- Closing Nagi while an agent works or a download runs asks first.
 - Pages with words you have not sent, and calls that are quiet, are not put to sleep.
 - A broken download can go on where it stopped.
 - Ask and notebooks have Try again after a reply that stopped or failed.
@@ -44,6 +52,8 @@ sentence that stands for the rest.
 - Taking a project off the list keeps its conversations.
 - Build in its own window is the same Build, with your drafts and layout.
 - After a crash there is a button to start it again, and a build you sent is never run twice.
+- If it takes longer than it should, Build says so and can be loaded again.
+- A build works in the project folder or in a copy of its own, as you set it for that project.
 - Text size, density and motion reach Build at once, and settings that belong to Build lead there.
 
 ### ⚙️ Settings
@@ -51,6 +61,7 @@ sentence that stands for the rest.
 - Mist stays off when you turn it off, in every window.
 - Keep history off means none is offered in the address field either.
 - The keys for your modes can be seen and changed.
+- Shortcuts sit on the same keys with a German keyboard.
 - Settings, history and bookmarks open from a private window too.
 - Less motion now reaches everything that moves.
 

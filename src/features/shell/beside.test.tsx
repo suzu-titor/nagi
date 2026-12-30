@@ -6,6 +6,7 @@ import { session, setSession, setTabs, setWorkspace, setWorkspaces } from "../..
 import type { Workspace } from "../../lib/contracts";
 import { defaultSession } from "../../lib/session";
 import { MenuHost } from "../../ui";
+import { openLink } from "../settings/startup";
 import { askWhetherHere } from "../t3";
 import { showPage } from "./navigate";
 import { Shell } from "./Shell";
@@ -109,6 +110,13 @@ describe("A page beside Build", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide the page beside Build" }));
     await waitFor(() => expect(screen.queryByText("The page")).toBeNull());
     expect(session.layout).toBe("build");
+  });
+
+  it("shows what is opened from the history or another program", async () => {
+    await open();
+    await openLink("https://mail.test/", actions);
+    expect(session.layout).toBe("build");
+    expect(await screen.findByText("The page")).toBeTruthy();
   });
 
   it("goes to Browse where the window has no room for both", async () => {

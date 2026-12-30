@@ -66,7 +66,7 @@ const tab = (id: string, patch: Partial<Tab> = {}): Tab => ({
   ...patch,
 });
 
-const actions = { openWorkspace: vi.fn(), newTab: vi.fn(), closeTab: vi.fn() };
+const actions = { openWorkspace: vi.fn(), newTab: vi.fn(), selectTab: vi.fn(), closeTab: vi.fn() };
 
 function start(changes: Partial<Settings> = {}) {
   setSettings({ ...structuredClone(SETTINGS), ...changes });

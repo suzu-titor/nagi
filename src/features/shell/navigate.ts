@@ -59,6 +59,9 @@ export async function showPage(
   tabId: string | null,
   actions: Pick<ShellActions, "newTab" | "selectTab">,
 ): Promise<void> {
+  // Browse in a window of its own has the tabs, so the page goes there.
+  const away = session.layout === "build" && newBuild() && url !== null;
+  if (away && elsewhere("browse", { kind: "page", url })) return;
   // Next to Build, or in Browse when there is no room for both.
   if (session.layout === "build" && newBuild() && !showBeside()) goToLayout("browse");
   const building = session.layout === "build";

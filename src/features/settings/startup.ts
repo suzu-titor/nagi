@@ -7,6 +7,7 @@ import type { Workspace } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { attempt } from "../shell/data";
+import { showPage } from "../shell/navigate";
 import { NEW_TAB } from "../shell/sites";
 
 const opened = new Set<string>();
@@ -14,13 +15,15 @@ const opened = new Set<string>();
 export interface Opener {
   openWorkspace: (target: Workspace) => unknown;
   newTab: (url?: string) => unknown;
+  selectTab: (id: string) => unknown;
   closeTab: (id: string) => unknown;
 }
 
 /** Opens a link in the project on screen, or without one in the place for browsing. */
 export async function openLink(url: string, actions: Opener): Promise<void> {
   if (!workspace()) await actions.openWorkspace(await call("workspace_browsing"));
-  await actions.newTab(url);
+  // On screen in every mode: over a notebook, and next to Build.
+  await showPage(url, null, actions);
 }
 
 /** Runs once, when the projects and settings are loaded. */

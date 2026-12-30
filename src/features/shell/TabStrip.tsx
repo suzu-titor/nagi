@@ -60,6 +60,8 @@ export function TabStrip(props: {
         }),
     ),
   );
+  // The button for all of them takes its room from the tabs, the one in use among them.
+  createEffect(on(over, (now) => now && queueMicrotask(reveal), { defer: true }));
   const all = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(
       e.currentTarget,

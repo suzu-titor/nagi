@@ -36,11 +36,11 @@ export const openId = (): string | null => {
 };
 
 /** What the desk's margins, the rail and its panel take of the window's width from the layout. */
-export function dockWidth(window: number): number {
+export function dockWidth(window: number, open = panel() !== null): number {
   // A rail out of sight leaves only its sliver, which is the margin itself.
-  if (!apps().shown || (apps().autoHide && !panel())) return GUTTER * 2;
+  if (!apps().shown || (apps().autoHide && !open)) return GUTTER * 2;
   const rail = RAIL + GUTTER;
-  if (!panel()) return rail;
+  if (!open) return rail;
   const sized = panelFit(window, appById(openId())?.width);
   return sized.alone ? rail : rail + sized.width + GUTTER;
 }

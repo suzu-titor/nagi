@@ -11,7 +11,7 @@ import {
 import type { Shortcut, Tab, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { elsewhere } from "../../lib/windows";
-import { movedOn } from "../../ui";
+import { modalOpen, movedOn } from "../../ui";
 import { closePanel } from "../apps/state";
 import { covered } from "../browser/on-screen";
 import { focusComposer, newThread, takePrepared } from "../conversation";
@@ -49,8 +49,10 @@ import {
   showPanel,
   showTalk,
   splitSeen,
+  studying,
   uncoverPage,
 } from "./view";
+import { frameState } from "./window-frame";
 import { isBrowsing } from "./workspaces";
 
 /** What both arrangements of the shell do with tabs, pages and projects. */
@@ -78,10 +80,13 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   const bookmarked = () => bookmarks().some((b) => b.url === url());
 
   /** At once, so no key typed after the shortcut is lost, and again once it has drawn. */
-  const focusAddress = () => {
+  const focusAddress = (select = false) => {
     if (covered()) closePanel();
     const focus = () => document.getElementById("nagi-address")?.focus();
     focus();
+    // It may have had the keyboard already, or have sent it to the field of a new tab page.
+    const at = document.activeElement;
+    if (select && at instanceof HTMLInputElement) at.select();
     requestAnimationFrame(focus);
   };
 
@@ -139,6 +144,27 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     // Not after Enter, when the keyboard belongs to the page.
     if (!sent) focusAddress();
   };
+  // A new tab page takes what is typed however it came on screen, unless the keyboard is in use.
+  const blank = () => {
+    if (studying() || (building() && !pageBeside())) return null;
+    // With the last tab closed the page is there for none.
+    if (!session.activeTabId && tabs.length === 0) return "none";
+    return tab() && url() === NEW_TAB ? focusedTabId() : null;
+  };
+  createEffect(
+    on(blank, (id) => {
+      if (!id || coming()) return;
+      requestAnimationFrame(() => {
+        if (blank() !== id || coming() || covered() || modalOpen()) return;
+        const at = document.activeElement;
+        const pressed = at?.closest("[data-tab]") && !at.matches(":focus-visible");
+        if (at && at !== document.body && !pressed) return;
+        if (!document.hasFocus() && frameState().focused && !building())
+          void call("browser_focus_ui").catch(() => {});
+        focusAddress();
+      });
+    }),
+  );
   const openSite = (site: Shortcut) => {
     const all = sortTabs(tabs);
     const name = siteName(site.url);
@@ -189,7 +215,11 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (id) void attempt("Couldn't close that tab", () => props.actions.closeTab(id));
   };
   const reopenTab = () =>
-    void attempt("Couldn't reopen the last closed tab", () => props.actions.reopenTab());
+    void attempt("Couldn't reopen the last closed tab", async () => {
+      const before = session.activeTabId;
+      await props.actions.reopenTab();
+      if (building() && newBuild() && session.activeTabId !== before) revealBrowser();
+    });
   const toggleBookmark = async () => {
     const id = focusedTabId();
     if (!id) return;

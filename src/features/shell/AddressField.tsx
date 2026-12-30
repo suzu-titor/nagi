@@ -29,6 +29,7 @@ import {
   type SuggestionPage,
 } from "./suggestions";
 import { arrangement } from "./view";
+import { frameState } from "./window-frame";
 
 const KIND_LABEL: Record<SuggestionKind, string> = {
   tab: "Open tab",
@@ -290,6 +291,17 @@ export function AddressField(props: {
     // The field on the new tab page keeps its words, so it keeps their engine too.
     if (!props.page) leaveKeyword();
   };
+  /** The keyboard left the window with this field in use: to a page, or to another program. */
+  const [away, setAway] = createSignal(false);
+  createEffect(() => {
+    if (!away() || !frameState().focused) return;
+    // The window is in front, so soon after either the field has the keyboard back or a page has it.
+    const timer = setTimeout(() => {
+      setAway(false);
+      if (!document.hasFocus()) leave();
+    }, 250);
+    onCleanup(() => clearTimeout(timer));
+  });
   // A new tab that arrives takes what was already being typed for it.
   createEffect(() => {
     const to = ready(beside());
@@ -385,6 +397,7 @@ export function AddressField(props: {
         autocomplete="off"
         title={isPage() ? url() : undefined}
         onFocus={() => {
+          if (away()) return void setAway(false);
           if (lent) {
             // Back from its own menu, with what was typed and chosen still there.
             input.setSelectionRange(...lent);
@@ -404,6 +417,7 @@ export function AddressField(props: {
         }}
         onBlur={(e) => {
           closeList();
+          if (document.activeElement === input) return setAway(true);
           if (!inMenu(e.relatedTarget)) return leave();
           lent = [input.selectionStart ?? 0, input.selectionEnd ?? 0];
           const wait = () => {

@@ -61,6 +61,7 @@ import {
 import {
   arrangement,
   closeTool,
+  fitsBeside,
   openTool,
   pageBeside,
   setNarrowPane,
@@ -111,7 +112,7 @@ const pageCommands: Source = (shell) => [
       ]
     : []),
   ...(shell.building()
-    ? newBuild()
+    ? fitsBeside()
       ? [
           action(
             "beside",
