@@ -174,7 +174,40 @@ const steps = {
     writeFileSync(join(out, "source.json"), JSON.stringify(source, null, 2));
     console.log(`${packages.size} packages, ${Math.round(size(out) / 1e6)} MB in ${out}`);
   },
+
+  /**
+   * The database a new person begins with, made by the service itself. Making it takes many seconds
+   * on a slow PC, so it ships. It has nothing in it but its own structure, or this step fails.
+   */
+  async database() {
+    const home = join(tools, "fresh");
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(home, { recursive: true });
+    const env = { T3CODE_HOME: home, T3CODE_TELEMETRY_ENABLED: "false", DO_NOT_TRACK: "1" };
+    run(join(out, "node.exe"), [join(out, "dist/bin.mjs"), "auth", "session", "list"], home, env);
+    const { DatabaseSync } = await import("node:sqlite");
+    const made = join(home, "userdata/statev2.sqlite");
+    const db = new DatabaseSync(made);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const count = (table) => db.prepare(`SELECT count(*) AS n FROM "${table}"`).get().n;
+    const filled = db
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+      .all()
+      .map(({ name }) => name)
+      .filter((name) => count(name) > 0);
+    console.log(`filled: ${filled.map((name) => `${name} (${count(name)})`).join(", ")}`);
+    const unknown = filled.filter((name) => !STRUCTURE.some((known) => known.test(name)));
+    for (const name of unknown) console.log(name, db.prepare(`SELECT * FROM "${name}"`).all());
+    db.close();
+    if (unknown.length) throw new Error(`the new database has something in ${unknown.join(", ")}`);
+    cpSync(made, join(out, "fresh.sqlite"));
+    rmSync(home, { recursive: true, force: true });
+    console.log(`${Math.round(statSync(join(out, "fresh.sqlite")).size / 1000)} kB`);
+  },
 };
+
+/** Tables that have rows before anybody has used it: which changes were made to it, and SQLite's own. */
+const STRUCTURE = [/^effect_sql_migrations$/, /^sqlite_/, /_(?:config|data|idx|docsize)$/];
 
 /** Nagi's icon in place of upstream's, whose name and logo are their makers' own. */
 function wearIcon() {
