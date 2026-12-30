@@ -68,8 +68,11 @@ const PAGE: Surface = {
   page: () => ({ url: "", ready: viewReady(), drawn: viewReady() }),
 };
 
+/** Until the person moves the line between the two. */
+const UNMOVED = 0.5;
+/** Below this Build has no room for its list of conversations, with the switch of modes in it. */
+const WITH_LIST = 780;
 /** How much of the width Build keeps while a page stands next to it. */
-const HALF = 0.5;
 const SHARES = [0.35, 0.7] as const;
 
 /** Build: the page of the service in `src-tauri/src/t3`, under a bar of Nagi's own. */
@@ -170,7 +173,13 @@ export function T3Shell(props: {
   const side = () => sidebarSide(arrangement());
   /** The tab in use is on the other side than the list of conversations. */
   const beside = pageBeside;
-  const share = () => session.panels.build.split;
+  const share = () => {
+    const { split } = session.panels.build;
+    if (split !== UNMOVED) return split;
+    // Where both can't have enough, the page gets what Build would only waste.
+    const list = WITH_LIST / size().width;
+    return list > 0.62 ? UNMOVED : Math.max(UNMOVED, list);
+  };
   const shownPage = () =>
     props.shell.url() === NEW_TAB ? undefined : (session.activeTabId ?? undefined);
   /** The rail of apps, or an app, stands between the page and the edge of the window. */
@@ -263,7 +272,7 @@ export function T3Shell(props: {
                 patchPanels({ split: Math.min(SHARES[1], Math.max(SHARES[0], v)) }, false)
               }
               onCommit={saveSession}
-              onReset={() => patchPanels({ split: HALF })}
+              onReset={() => patchPanels({ split: UNMOVED })}
             />
             <div class="t3-beside" style={{ flex: `${1 - share()} 1 0` }}>
               <TabStrip

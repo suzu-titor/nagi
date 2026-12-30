@@ -76,10 +76,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..4b11393c514d759f6df88f3e4049a6f838bef4ab
+index 0000000000000000000000000000000000000000..c5c57bce170e922a8b0033d86419a8f5dfc79c62
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,233 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -307,6 +307,11 @@ index 0000000000000000000000000000000000000000..4b11393c514d759f6df88f3e4049a6f8
 +  transition-duration: 0.01ms !important;
 +  animation-duration: 0.01ms !important;
 +  animation-iteration-count: 1 !important;
++}
++
++/* Next to a page Build is narrow, and its list comes out over it as wide as it always is. */
++[data-sidebar="sidebar"][data-mobile="true"] {
++  --sidebar-width: min(18rem, calc(100vw - 0.75rem)) !important;
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
