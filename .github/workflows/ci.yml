@@ -279,7 +279,10 @@ jobs:
           } else {
             # As Tauri's updater starts it, which then opens Nagi again.
             $setup = (Get-ChildItem new -Recurse -Filter 'nagi_*_x64-setup.exe').FullName
-            $done = Start-Process $setup -ArgumentList '/P', '/R', '/UPDATE' -PassThru -Wait
+            $done = Start-Process $setup -ArgumentList '/P', '/R', '/UPDATE' -PassThru
+            # Not with -Wait, which would wait for the Nagi that it opens as well.
+            $null = $done.Handle
+            if (-not $done.WaitForExit(120000)) { throw 'The update did not end.' }
             if ($done.ExitCode) { throw "The update ended with $($done.ExitCode)." }
             $until = (Get-Date).AddSeconds(60)
             do { Start-Sleep 1; $nagi = Get-Process nagi -ErrorAction Ignore | Where-Object MainWindowHandle }
