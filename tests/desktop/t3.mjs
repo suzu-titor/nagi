@@ -186,6 +186,43 @@ part("t3", async ({ run, ui, step }) => {
     }
   });
 
+  await step("a page stands next to Build, and one press adds it to the message", async () => {
+    const site = createServer((_, answer) => {
+      answer.setHeader("content-type", "text/html");
+      answer.end("<title>Tide notes</title><main><h1>Tides</h1><p>High water at four.</p></main>");
+    });
+    await new Promise((ready) => site.listen(0, "127.0.0.1", ready));
+    site.unref();
+    try {
+      await run.app.resize(1280, 760);
+      const page = await b.back();
+      await run.app.invoke("t3_go", { threadId: id });
+      await until(() => page.url().includes(id), "the conversation on screen");
+      const before = b.agent("prompt").length;
+      const url = `http://127.0.0.1:${site.address().port}/`;
+      await page.evaluate((there) => void window.open(there), url);
+      const add = run.app.ui.getByRole("button", { name: "Add this page to your message" });
+      await add.waitFor({ timeout: 40_000 });
+      assert.equal(await run.app.ui.locator(".t3-page").isVisible(), true);
+      await until(async () => {
+        const shown = await run.app.ui.locator("[data-region='document'][data-page]").count();
+        return shown === 1;
+      }, "the page next to Build");
+      await run.shot("a page next to Build");
+      await add.click();
+      const words = `The page I mean is "Tide notes" <${url}>`;
+      const said = page.locator("[contenteditable='true']").first();
+      await until(async () => (await said.textContent())?.includes(words), "the page in the box");
+      await run.shot("the page in the message");
+      assert.equal(b.agent("prompt").length, before, "nothing is sent by itself");
+      await said.fill("");
+      await run.app.ui.getByRole("button", { name: "Hide the page beside Build" }).click();
+      await add.waitFor({ state: "detached" });
+    } finally {
+      site.close();
+    }
+  });
+
   await step("an agent asks Nagi's Research with its tool", async () => {
     await run.app.invoke("t3_go", { threadId: id });
     await add("research");
@@ -215,9 +252,7 @@ part("t3", async ({ run, ui, step }) => {
       return ![null, pid].includes(listener(port()));
     }, "the service to be back");
     await b.thread(id);
-    // The link before opened in Browse.
-    await ui.layout("Build").click();
-    const page = await b.shown();
+    const page = await b.back();
     await until(
       () =>
         page.evaluate(
