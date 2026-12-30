@@ -84,7 +84,7 @@ Your assistant writes a short prompt for each task. **See what goes along** lets
 
 ## Hand a task to Build
 
-Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) (MIT), built into Nagi. Switch to **Build**, open a trusted project, and write the task for Claude Code, Codex, Grok or Gemini. Folders with or without Git work, with nothing to set up and no first commit to make.
+Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) (MIT), built into Nagi. Switch to **Build**, open a trusted project, and write the task for Claude Code, Codex, Grok, Gemini or Kimi Code. Folders with or without Git work, with nothing to set up and no first commit to make.
 
 After a turn, choose **See changes** to inspect the diff, **Keep** to accept it, or **Undo files** to revert only that turn's file changes without losing your conversation or edits you made since. Choose **Open page** to open what a build made in a tab that keeps its address after a restart and follows later changes.
 

@@ -51,6 +51,9 @@ sentence that stands for the rest.
 ### 🛠️ More for Build
 
 - Builds on a schedule. Say what should be done and when, and Nagi does it while it is open.
+- Sign in like anywhere else. Press Connect, the company's own page opens in a window, and Nagi notices when you are done. One sign-in counts for Browse, Research and Build.
+- ChatGPT and Kimi answer in Browse and Research too, beside Claude and Grok. Their tools are off there, and Nagi checks that first.
+- See which version answers, such as Opus 5.6, and choose an earlier one.
 - Each assistant wears its real logo. Claude, OpenAI, Grok, Gemini and Kimi are told apart at a glance.
 - Usage at a glance. See how much of each plan is used and when it starts anew.
 - Tools for your builds. Give them servers of your own, and type $ for skills.

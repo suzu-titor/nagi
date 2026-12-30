@@ -155,11 +155,11 @@ describe("ProvidersList", () => {
   it("signs in in a window, says so in one line and connects by itself", async () => {
     await connect();
     await emit("provider-setup:page", { sessionId: "sess-1", shown: true, code: false });
-    await screen.findByText(/in the window that opened. Nagi notices/);
+    await screen.findByText(/A window opened for signing in/);
     expect(screen.queryByRole("textbox")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show the window" }));
-    fireEvent.click(screen.getByRole("button", { name: "Use my browser instead" }));
-    await screen.findByText(/in your browser. Nagi notices/);
+    fireEvent.click(screen.getByRole("button", { name: "Use my browser" }));
+    await screen.findByText(/open in your browser/);
     const pages = calls.filter((c) => c.command === "provider_setup_page").map((c) => c.args);
     expect(pages.map((p) => p.outside)).toEqual([false, true]);
 

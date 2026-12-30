@@ -73,10 +73,10 @@ export function SignIn(props: {
           <Switch>
             <Match when={stage() === "opening"}>Opening the sign-in page of {name()}…</Match>
             <Match when={stage() === "page" && outside()}>
-              Sign in in your browser. Nagi notices when you are done.
+              The page is open in your browser. Nagi notices when you are done.
             </Match>
             <Match when={stage() === "page"}>
-              Sign in in the window that opened. Nagi notices when you are done.
+              A window opened for signing in. Nagi notices when you are done.
             </Match>
             <Match when={stage() === "checking"}>You are signed in. Connecting {name()}…</Match>
             <Match when={stage() === "closed"}>
@@ -114,7 +114,7 @@ export function SignIn(props: {
             <Button onClick={() => session.show(false)}>Show the window</Button>
           </Show>
           <Button kind="quiet" onClick={elsewhere}>
-            {outside() ? "Open the page again" : "Use my browser instead"}
+            {outside() ? "Open the page again" : "Use my browser"}
           </Button>
         </Show>
         <Show when={stage() === "closed" || stage() === "failed"}>

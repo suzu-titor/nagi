@@ -10,7 +10,7 @@ import { part } from "./part.mjs";
 
 needsBuild();
 
-/** Programs that stand for Grok, which speaks the open protocol, and Gemini, which lists models. */
+/** Programs that stand for Grok, which is signed in, and Gemini, which is not. Both speak the open protocol. */
 function programs(root) {
   const folder = join(root, "programs");
   mkdirSync(folder);
@@ -25,6 +25,19 @@ if (args[0] === "--version") console.log(name + " 1.0.0");
 else if (args[0] === "models" && name === "grok")
   console.log("You are logged in with grok.com.\\n\\nAvailable models:\\n  * grok-4.7 (default)");
 else if (args[0] === "models") console.log("gemini-4-neon-high\\tGemini Neon (High)");
+else if (args.join(" ") === "acp --stdio") {
+  const { createInterface } = await import("node:readline");
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id, method } = JSON.parse(line);
+    if (id === undefined) continue;
+    const authMethods = [{ id: "oauth-personal", name: "Continue with Google" }];
+    const said =
+      method === "initialize"
+        ? { result: { protocolVersion: 1, agentCapabilities: {}, authMethods } }
+        : { error: { code: -32000, message: "Authentication required" } };
+    console.log(JSON.stringify({ jsonrpc: "2.0", id, ...said }));
+  }
+}
 else if (args[0] === "agent" && args[1] === "stdio") {
   process.argv.splice(2);
   await import(${JSON.stringify(`file:///${acp.replaceAll("\\", "/")}`)});
@@ -59,8 +72,8 @@ part("t3-ready", async ({ run, ui, step }) => {
     const id = await start("grok", "write grok.md");
     await b.thread(id, (one) => one.state === "done");
     assert.ok(existsSync(join(project.path, "grok.md")));
-    const { antigravity, grok } = settingsOf().providerInstances;
-    assert.equal(antigravity.driver, "antigravity");
+    const { gemini, grok } = settingsOf().providerInstances;
+    assert.deepEqual(gemini.config.commandArgs.slice(-2), ["acp", "--stdio"]);
     // It is a batch file, as an install with npm leaves it.
     assert.match(grok.config.commandArgs[2], /grok\.cmd$/);
     // Words that are no command of theirs would be a first message to them.
@@ -69,7 +82,7 @@ part("t3-ready", async ({ run, ui, step }) => {
 
   await step("one that is not ready says so, and no other takes its place", async () => {
     const before = (await b.threads()).length;
-    await assert.rejects(start("antigravity", "write no.md"), (error) => {
+    await assert.rejects(start("gemini", "write no.md"), (error) => {
       console.log(error.message);
       assert.match(error.message, /assistant_not_ready/);
       assert.match(error.message, /Gemini .*Build/);
@@ -113,7 +126,7 @@ part("t3-ready", async ({ run, ui, step }) => {
       await until(async () => (await ui.box().inputValue()) === words, "the message to be back");
       await open.click();
       const page = await b.shown();
-      await until(() => /settings\/providers.*antigravity/.test(page.url()), "its settings");
+      await until(() => /settings\/providers.*gemini/.test(page.url()), "its settings");
       await page.getByRole("heading", { name: "Gemini" }).first().waitFor();
       await run.shot(`its place in Build ${theme}`);
       await page.goBack().catch(() => {});
