@@ -339,6 +339,7 @@ impl Pool {
             .retain(|_, s| workspace.is_some_and(|w| w != s.workspace))
     }
     #[cfg(test)]
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn len(&self) -> usize {
         self.0.lock().unwrap().len()
     }

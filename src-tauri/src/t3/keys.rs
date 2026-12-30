@@ -1,5 +1,8 @@
 //! Which keys are Build's own while its page is in front.
 
+// On macOS the page keeps every key for now.
+#![cfg_attr(target_os = "macos", allow(dead_code))]
+
 /// Keys that mean something in Build. There they do what Build says, as the person sees it in
 /// its menus; everywhere else they stay Nagi's.
 const THEIRS: &[&str] = &[
