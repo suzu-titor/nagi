@@ -14,7 +14,7 @@ import { nextTurn } from "../conversation/turn";
 import { nameOfBuild } from "../conversation/wish";
 import { firstLine } from "../conversation/words";
 import { newBuild, stopThread } from "../t3";
-import { labeled, pageMeant, wordsAbout } from "./plan";
+import { besideResearch, labeled, pageMeant, wordsAbout } from "./plan";
 import { ended } from "./run";
 import { startInService } from "./service";
 import { addHandoff, handoffOf, update } from "./state";
@@ -24,6 +24,9 @@ export interface Request {
   /** The project it is built in. */
   workspaceId: string;
   text: string;
+  title?: string;
+  original?: string;
+  beside?: boolean;
   topic: string;
   items: ContextAttachment[];
   who: Handoff["detail"]["who"];
@@ -49,12 +52,14 @@ export async function startBuild(r: Starting): Promise<string> {
   if (!isMain()) return askMain("startBuild", { ...r, workspaceId: await r.workspaceId });
   const about = r.items[0]?.title.replace(/^Conversation: /, "");
   const named = firstLine(r.topic) || nameOfBuild(r.text) || about || firstLine(r.text);
-  const title = named.charAt(0).toUpperCase() + named.slice(1);
+  const title = r.title ?? named.charAt(0).toUpperCase() + named.slice(1);
   if (newBuild()) return startInService(r, title);
   const workspaceId = await r.workspaceId;
   const next = nextTurn([], {
     ...{ ...emptyDraft(), mode: "build", withReading: true, attachments: r.items },
-    text: promptFor(r.text, r.items.length > 0, labeled(r.items, pageMeant(r.text, r.items))),
+    text:
+      promptFor(r.text, r.items.length > 0, labeled(r.items, pageMeant(r.text, r.items))) +
+      (r.beside ? `\n\n${besideResearch}` : ""),
   });
   if (next.problem) throw new AppError("invalid", next.problem);
   const thread = await call("thread_create", { workspaceId, origin: "build" });
@@ -74,7 +79,15 @@ export async function startBuild(r: Starting): Promise<string> {
       ...{ id, kind: "build", fromThreadId: r.from, workspaceId, threadId: thread.id },
       ...{ researchId: null, text: r.text, state: "working", createdAt: Date.now() },
       detail: {
-        ...{ title, step: "work", runId, who: r.who, searches: [], engine: null },
+        ...{
+          title,
+          original: r.original,
+          step: "work",
+          runId,
+          who: r.who,
+          searches: [],
+          engine: null,
+        },
         ...{ pages: [], needs: null, noteId: null, problem: null },
       },
     }).catch(() => {

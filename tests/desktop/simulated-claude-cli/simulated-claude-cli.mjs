@@ -267,11 +267,11 @@ if (asking) {
 }
 
 /** A few words for Nagi itself, not for a conversation. */
-function short(kind) {
+function short(kind, brief) {
   record({ event: kind, args, prompt });
   const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
-  const text = kind === "commit" ? "Say when the ferry leaves" : "Simulated title";
-  const given = kind === "commit" || prompt.includes("[simulate: title]");
+  const text = brief ?? (kind === "commit" ? "Say when the ferry leaves" : "Simulated title");
+  const given = !!brief || kind === "commit" || prompt.includes("[simulate: title]");
   out({ type: "system", subtype: "init", tools: [], mcp_servers: [] });
   const event = { type: "content_block_delta", delta: { type: "text_delta", text } };
   if (given) out({ type: "stream_event", event });
@@ -280,6 +280,16 @@ function short(kind) {
 
 async function turn() {
   const rules = seen.get("--system-prompt") ?? "";
+  if (rules.startsWith("You write a brief")) {
+    const { kind, words } = JSON.parse(prompt);
+    const brief =
+      words === "start a small research on frogs"
+        ? { kind, title: "Frogs", prompt: "I want a short study of frogs." }
+        : words === "hey start a build where its like a test html file"
+          ? { kind, title: "Test page", prompt: "I want a test HTML file." }
+          : null;
+    return short("brief", brief && JSON.stringify(brief));
+  }
   if (rules.startsWith("You name conversations")) return short("title");
   if (rules.startsWith("You write commit messages")) return short("commit");
   const files = asking ? readdirSync(".") : null;

@@ -14,7 +14,7 @@ import { isSource } from "../conversation/turn";
 import { isUpload } from "../conversation/uploads";
 import { listThreads, newBuild, openAssistant, startThread } from "../t3";
 import type { Request, Starting } from "./build";
-import { pageMeant } from "./plan";
+import { besideResearch, pageMeant } from "./plan";
 import { handoffs, save, setHandoffs, update } from "./state";
 
 /** Above the words of each file. An agent reads the file by itself, away from the message. */
@@ -70,9 +70,10 @@ const uploadsOf = (items: ContextAttachment[]): Promise<T3Attachment[]> =>
   );
 
 /** The person's own words, and what the files beside them are for. */
-export function messageOf(text: string, items: ContextAttachment[]): string {
+export function messageOf(text: string, items: ContextAttachment[], beside = false): string {
   const paths = items.flatMap((item) => (item.kind === "path" ? [`- ${item.path}`] : []));
   const parts = [text.trim()];
+  if (beside) parts.push(besideResearch);
   if (paths.length) parts.push(`These are in the project:\n${paths.join("\n")}`);
   if (paths.length < items.length) {
     parts.push(
@@ -92,9 +93,9 @@ export function messageOf(text: string, items: ContextAttachment[]): string {
 }
 
 /** All of it as words, to read before it goes. */
-export const wholeOf = (text: string, items: ContextAttachment[]): string =>
+export const wholeOf = (text: string, items: ContextAttachment[], beside = false): string =>
   [
-    messageOf(text, items),
+    messageOf(text, items, beside),
     ...filesOf(items).map((f) => `--- ${f.name} ---\n${"text" in f ? f.text : ""}`),
     ...items.filter(isUpload).map((item) => `--- ${item.title} ---\nThe file as it is.`),
   ].join("\n\n");
@@ -130,7 +131,15 @@ export async function startInService(r: Starting, title: string): Promise<string
     },
     ...{ researchId: null, text: r.text, state: "working", createdAt: Date.now() },
     detail: {
-      ...{ title, step: "work", runId: null, who: r.who, searches: [], engine: null },
+      ...{
+        title,
+        original: r.original,
+        step: "work",
+        runId: null,
+        who: r.who,
+        searches: [],
+        engine: null,
+      },
       ...{ pages: [], needs: null, noteId: null, problem: null, serviceId: null },
     },
   });
@@ -138,7 +147,7 @@ export async function startInService(r: Starting, title: string): Promise<string
     const workspaceId = await r.workspaceId;
     setHandoffs((h) => h.id === id, "workspaceId", workspaceId);
     const threadId = await startThread({
-      ...{ workspaceId, title, message: messageOf(r.text, r.items) },
+      ...{ workspaceId, title, message: messageOf(r.text, r.items, r.beside) },
       attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],
       model: agentOf(r.who),
       // The files of its project it may change, since every change can be undone there. Words from

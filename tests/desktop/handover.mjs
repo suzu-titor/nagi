@@ -264,6 +264,38 @@ part("handover", async ({ run, docs, ui, step }) => {
     await run.shot("researched, then built");
   });
 
+  await step("Browse writes separate prompts for a build and a research", async () => {
+    await ui.newConversation();
+    const before = (await all()).length;
+    await ui
+      .box()
+      .fill(
+        "hey start a build where its like a test html file and also start a small research on frogs",
+      );
+    await line().getByText("Send starts a build and a research").waitFor();
+    await ui.send().click();
+    await until(
+      async () => (await all()).length === before + 2,
+      "both conversations to start",
+      60_000,
+    );
+    const pair = (await all()).slice(before);
+    const build = pair.find((item) => item.kind === "build");
+    const research = pair.find((item) => item.kind === "research");
+    assert.notEqual(build.threadId, research.threadId);
+    assert.equal(build.text, "I want a test HTML file.");
+    assert.equal(research.text, "I want a short study of frogs.");
+    await card("Build").getByText("What it was asked").click();
+    await card("Build").getByText(build.text, { exact: true }).waitFor();
+    await run.shot("two prompts");
+    await ui.button("Stop", card("Build")).click();
+    await until(
+      async () => (await all()).slice(before).every((item) => item.state !== "working"),
+      "both to end",
+      60_000,
+    );
+  });
+
   await step("a build started from the conversation works in Build, and asks first", async () => {
     // Nagi's own sample is trusted from the start. A folder of the person's is not.
     await run.app.invoke("workspace_set_trusted", { id: project.id, trusted: false });

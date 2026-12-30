@@ -17,6 +17,7 @@ pub mod known;
 pub mod limits;
 pub mod place;
 pub(crate) mod process;
+pub mod prompts;
 pub mod protocol;
 pub mod queue;
 pub mod quick;

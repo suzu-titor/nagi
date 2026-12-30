@@ -616,6 +616,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       changed(args.threadId);
       return r.id;
     },
+    agent_prompts: ({ kind, words }) => ({ kind, title: words.slice(0, 60), prompt: words }),
     agent_start: ({ continueRunId, helpers: _, helpersAtOnce: __, permission, ...args }) => {
       const r = begin(args, { mode: "build", permission: permission ?? "edits" });
       Object.assign(entryOf(args.threadId).marks, change.restore);

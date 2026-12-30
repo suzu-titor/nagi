@@ -18,6 +18,11 @@ export interface FoundPage {
 /** How far it got. Saved as it is, so a research can go on after a restart. */
 export interface HandoffDetail {
   title: string;
+  /** Local only, before anything has started. */
+  writing?: boolean;
+  /** The words in Browse, before a brief was written. */
+  original?: string;
+  briefTitle?: string;
   /** What is happening, or where to go on from. A build only has "work". */
   step: "plan" | "search" | "read" | "write" | "work";
   /** The message that is being answered, or was answered last. */
@@ -43,6 +48,8 @@ export interface HandoffDetail {
   about?: { title: string; url: string } | null;
 }
 export interface NextBuild {
+  title?: string;
+  original?: string;
   /** What to build, as the person said it. */
   text: string;
   workspaceId: string;

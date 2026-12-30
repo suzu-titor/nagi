@@ -6,6 +6,9 @@ import { isSource } from "../conversation/turn";
 import { COVER_CHOICES, type Look, readLook } from "../notebook/library/naming";
 import { siteName } from "../shell/sites";
 
+export const besideResearch =
+  "Research is already running alongside this build, so do not start another research.";
+
 const MOST_SEARCHES = 4;
 const LONGEST_SEARCH = 160;
 /** Pages of one site, so that no single one carries the whole research. */
