@@ -26,6 +26,9 @@
   flex: none;
   padding: 0 0 4px;
 }
+.t3-beside > .sheet {
+  min-height: 0;
+}
 /* Which project it is, is said by the list in Build. */
 .t3-beside .pj-chip {
   display: none;
