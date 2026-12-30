@@ -49,7 +49,7 @@ fn sandbox(permission: Permission) -> &'static str {
     }
 }
 
-fn fail(message: &str) -> AppError {
+pub(super) fn fail(message: &str) -> AppError {
     let message = message.trim();
     AppError::Unavailable(if message.is_empty() {
         "Codex stopped before the turn finished.".into()
@@ -64,7 +64,7 @@ fn next(pipe: &Pipe) -> Result<Value> {
     Ok(serde_json::from_str(&line).unwrap_or_default())
 }
 
-fn initialize(pipe: &Pipe) -> Result<()> {
+pub(super) fn initialize(pipe: &Pipe) -> Result<()> {
     let client = json!({"name":"nagi","title":"Nagi","version":env!("CARGO_PKG_VERSION")});
     let able = json!({"experimentalApi":true,"requestAttestation":false});
     let params = json!({"clientInfo":client,"capabilities":able});
@@ -74,7 +74,7 @@ fn initialize(pipe: &Pipe) -> Result<()> {
 }
 
 /// The answer to one of Nagi's own requests, before any turn.
-fn reply(pipe: &Pipe, id: u64) -> Result<Value> {
+pub(super) fn reply(pipe: &Pipe, id: u64) -> Result<Value> {
     loop {
         let frame = next(pipe)?;
         if frame["method"].is_string() {

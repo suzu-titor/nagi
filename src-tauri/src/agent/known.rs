@@ -1,4 +1,4 @@
-//! What Grok and Gemini said last when they were asked for their models. They have no other way to
+//! What Grok, Gemini and Kimi said last when they were asked for their models. They have no other way to
 //! say whether they are signed in, and take seconds for it, which nobody who uses another one
 //! should wait for. A yes from before counts at once and is looked at again behind it. Without
 //! one Nagi waits for a moment, goes on, and says when the answer has come.

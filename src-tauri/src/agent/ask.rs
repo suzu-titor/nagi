@@ -6,16 +6,17 @@ use super::{
     threads::{Fast, ModelInfo},
 };
 use crate::error::{AppError, Result};
+use serde_json::Value;
 use std::ffi::OsString;
 
-pub const CODEX_READING_REASON: &str =
-    "Nagi can't turn off Codex's tools yet, so it is only used to build.";
-
 pub const GEMINI_READING_REASON: &str =
-    "Nagi can't turn off Gemini's tools yet, so it is only used to build.";
+    "Gemini can't be asked with its tools off yet, so Nagi only uses it to build.";
 
-pub const GEMINI_COPY_REASON: &str =
-    "Gemini can't be kept apart enough for Nagi's copy. Choose another agent, or let it work in the project folder or a worktree.";
+/// Why it can't work in Nagi's own copy.
+pub fn no_copy(provider: Provider) -> String {
+    let name = provider.name();
+    format!("{name} can't be kept apart enough for Nagi's copy. Choose another agent, or let it work in the project folder or a worktree.")
+}
 
 pub const CODEX_ASKING_REASON: &str =
     "Codex can't ask before it changes a file. Choose another agent, or let edits through in Settings.";
@@ -36,9 +37,11 @@ pub fn efforts(provider: Provider, model: Option<&str>) -> &'static [&'static st
         (Provider::Claude | Provider::Codex, _) => LEVELS,
         (Provider::Grok, Some("grok-4.5")) => &LEVELS[..3],
         (Provider::Grok | Provider::Gemini, _) => &LEVELS[..4],
+        (Provider::Kimi, _) => KIMI_LEVELS,
     }
 }
 
+const KIMI_LEVELS: &[&str] = &["low", "high", "max"];
 const LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 /// The levels that a provider's own list names for a model.
@@ -179,6 +182,48 @@ pub fn gemini_models(said: &str) -> Vec<ModelInfo> {
     found.into_iter().map(info).collect()
 }
 
+/// The names of Kimi's models have the service in front, such as "kimi-code/k3".
+fn is_kimi_model(id: &str) -> bool {
+    id.split_once('/')
+        .is_some_and(|(service, model)| is_model(service) && is_model(model))
+}
+
+/// Kimi's list of services and models has keys in it, so only this much of it is kept: how it is
+/// signed in, and a line for each model with a tab before its name and before its levels.
+pub fn kimi_said(json: &str) -> Option<String> {
+    let all: Value = serde_json::from_str(json.get(json.find('{')?..)?).ok()?;
+    let services = all["providers"].as_object()?;
+    if services.is_empty() {
+        return Some("Not signed in.".into());
+    }
+    let account = services.values().any(|s| s["oauth"].is_object());
+    let mut said = String::from(if account { "Kimi account" } else { "API key" });
+    for (id, model) in all["models"].as_object().into_iter().flatten() {
+        let name = model["displayName"].as_str().unwrap_or(id);
+        let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+        let levels = model["supportEfforts"].as_array().into_iter().flatten();
+        let levels: Vec<_> = levels.filter_map(Value::as_str).collect();
+        said += &format!("\n{id}\t{name}\t{}", levels.join(" "));
+    }
+    Some(said)
+}
+
+/// The models in what `kimi_said` kept.
+pub fn kimi_models(said: &str) -> Vec<ModelInfo> {
+    let model = |line: &str| {
+        let mut parts = line.split('\t');
+        let (id, name) = (parts.next()?, parts.next()?);
+        let thinks = parts.next().is_some_and(|levels| !levels.is_empty());
+        is_kimi_model(id).then(|| ModelInfo {
+            id: id.into(),
+            name: name.trim().into(),
+            efforts: if thinks { KIMI_LEVELS } else { &[] },
+            fast: None,
+        })
+    };
+    said.lines().filter_map(model).collect()
+}
+
 pub fn validate_effort(
     provider: Provider,
     model: Option<&str>,
@@ -200,6 +245,7 @@ pub fn validate_model(provider: Provider, model: Option<&str>) -> Result<()> {
         Provider::Claude if matches!(m, "opus" | "sonnet" | "haiku") => Ok(()),
         Provider::Grok if is_grok_model(m) => Ok(()),
         Provider::Codex | Provider::Gemini if is_model(m) => Ok(()),
+        Provider::Kimi if is_kimi_model(m) => Ok(()),
         _ => Err(AppError::Invalid("Choose one of the listed models.".into())),
     }
 }
@@ -257,6 +303,24 @@ mod tests {
         );
         assert!(models[0].efforts.contains(&"xhigh") && !models[2].efforts.contains(&"xhigh"));
         assert!(grok_models("You are not authenticated.").is_empty());
+    }
+
+    #[test]
+    fn nothing_secret_is_kept_of_kimis_list() {
+        let json = r#"{"providers":{"managed:kimi-code":{"type":"kimi","apiKey":"sk-secret","oauth":{"key":"oauth-secret"}}},
+            "models":{"kimi-code/k3":{"displayName":"K3","supportEfforts":["low","high","max"]},
+            "kimi-code/flash":{"displayName":"Flash\tx"},"--x":{"displayName":"X"}}}"#;
+        let said = kimi_said(json).unwrap();
+        assert!(!said.contains("secret"), "{said}");
+        assert!(said.starts_with("Kimi account\n"));
+        let models = kimi_models(&said);
+        let found: Vec<_> = models.iter().map(|m| (&*m.id, m.efforts.len())).collect();
+        assert_eq!(found, [("kimi-code/flash", 0), ("kimi-code/k3", 3)]);
+        assert!(validate_model(Provider::Kimi, Some("kimi-code/k3")).is_ok());
+        assert!(validate_model(Provider::Kimi, Some("--x/k3")).is_err());
+        let none = kimi_said(r#"{"providers":{},"models":{}}"#);
+        assert_eq!(none.as_deref(), Some("Not signed in."));
+        assert!(kimi_said("nothing").is_none());
     }
 
     #[test]

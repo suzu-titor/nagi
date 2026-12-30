@@ -3,8 +3,10 @@
 //! Nagi never reads another company's secret files or cookies and never asks for
 //! third-party passwords. Status comes only from each official CLI's own status
 //! command, and Connect / Install run only hardcoded official user-level commands
-//! (no administrator rights) inside a scoped PTY.
-use super::{locate, probe_both, protocol::Provider, ProbeError};
+//! (no administrator rights) inside a scoped PTY. How a sign-in gets its window is in `signin`.
+use super::{
+    ask, locate, probe, probe_both, process::Tree, protocol::Provider, signin, ProbeError,
+};
 use crate::{
     error::{AppError, Result},
     files::plain,
@@ -15,13 +17,13 @@ use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, Pt
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::{Read, Write},
     path::Path,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, State, Window};
 
 const MAX_WRITE: usize = 64 * 1024;
 const MAX_URL_LEN: usize = 4096;
@@ -54,18 +56,20 @@ pub fn install_command(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Claude => Some("irm https://claude.ai/install.ps1 | iex"),
         Provider::Codex => Some("npm install -g @openai/codex"),
-        Provider::Grok => Some("npm install -g @xai-org/grok-cli"),
-        Provider::Gemini => Some("npm install -g @google/gemini-cli"),
+        Provider::Grok => Some("irm https://x.ai/cli/install.ps1 | iex"),
+        Provider::Gemini => Some("irm https://antigravity.google/cli/install.ps1 | iex"),
+        Provider::Kimi => Some("irm https://code.kimi.com/kimi-code/install.ps1 | iex"),
     }
 }
 
-/// Official sign-in command shown to the person and run inside Nagi's setup terminal.
+/// The official command that signs in, which Nagi runs out of sight.
 pub fn login_command(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Claude => Some("claude auth login"),
         Provider::Codex => Some("codex login"),
         Provider::Grok => Some("grok login"),
         Provider::Gemini => Some("agy login"),
+        Provider::Kimi => Some("kimi login"),
     }
 }
 
@@ -84,6 +88,9 @@ pub fn billing_note(provider: Provider) -> &'static str {
         Provider::Gemini => {
             "Uses your Google account sign-in. If you configure a Gemini API key, API usage is billed separately."
         }
+        Provider::Kimi => {
+            "Uses your Kimi account. If you configure a Moonshot API key in Kimi Code, API usage is billed separately."
+        }
     }
 }
 
@@ -93,6 +100,7 @@ fn sign_in_hosts(provider: Provider) -> &'static [&'static str] {
         Provider::Codex => &["openai.com", "chatgpt.com"],
         Provider::Grok => &["x.ai", "grok.com"],
         Provider::Gemini => &["accounts.google.com", "google.com"],
+        Provider::Kimi => &["kimi.com", "kimi.ai"],
     }
 }
 
@@ -114,7 +122,7 @@ pub fn valid_sign_in_url(provider: Provider, raw: &str) -> Option<String> {
 }
 
 /// Strips ANSI CSI/OSC escape sequences so URLs printed in a PTY can be detected cleanly.
-fn strip_ansi(text: &str) -> String {
+pub(super) fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -122,9 +130,10 @@ fn strip_ansi(text: &str) -> String {
             match chars.peek().copied() {
                 Some('[') => {
                     chars.next();
-                    for ch in chars.by_ref() {
-                        if ('@'..='~').contains(&ch) {
-                            break;
+                    if let Some(end) = chars.by_ref().find(|ch| ('@'..='~').contains(ch)) {
+                        // The cursor went elsewhere, so what follows is another word.
+                        if "ABCDEFGHJKf".contains(end) {
+                            out.push(' ');
                         }
                     }
                 }
@@ -148,9 +157,12 @@ fn strip_ansi(text: &str) -> String {
     out
 }
 
+/// The first link that has come to its end. The output arrives in pieces, and half a link leads
+/// nowhere.
 pub fn extract_sign_in_url(provider: Provider, text: &str) -> Option<String> {
     let clean = strip_ansi(text);
-    for token in clean.split_whitespace() {
+    let whole = &clean[..clean.rfind(char::is_whitespace)?];
+    for token in whole.split_whitespace() {
         let Some(pos) = token.find("https://") else {
             continue;
         };
@@ -377,11 +389,32 @@ pub fn look(provider: Provider, program: &Path, timeout: Duration) -> (AuthCheck
         // They have no command for the sign-in alone. This one says it, and starts no conversation:
         // "auth status" would open one with these words as its first message.
         Provider::Grok | Provider::Gemini => &["models"],
+        Provider::Kimi => return look_at_kimi(program, timeout),
     };
     match probe_both(program, args, timeout) {
         Ok((ok, output)) => (read_auth(provider, ok, &output), output),
         Err(ProbeError::TimedOut) => (AuthCheck::TimedOut, String::new()),
         Err(ProbeError::Failed) => (AuthCheck::Unknown, String::new()),
+    }
+}
+
+/// Its list may hold keys, so what is passed on is only what `kimi_said` takes from it.
+fn look_at_kimi(program: &Path, timeout: Duration) -> (AuthCheck, String) {
+    match probe(program, &["provider", "list", "--json"], timeout) {
+        Ok(json) => match ask::kimi_said(&json) {
+            Some(words) => (parse_kimi_auth(&words), words),
+            None => (AuthCheck::Unknown, String::new()),
+        },
+        Err(ProbeError::TimedOut) => (AuthCheck::TimedOut, String::new()),
+        Err(ProbeError::Failed) => (AuthCheck::Unknown, String::new()),
+    }
+}
+
+fn parse_kimi_auth(words: &str) -> AuthCheck {
+    match words.lines().next() {
+        Some("Kimi account") => AuthCheck::Connected(None),
+        Some("API key") => AuthCheck::Connected(Some("API key (billed separately)".into())),
+        _ => AuthCheck::SignedOut,
     }
 }
 
@@ -392,23 +425,54 @@ pub fn read_auth(provider: Provider, ok: bool, output: &str) -> AuthCheck {
         Provider::Codex => parse_codex_auth(ok, output),
         Provider::Grok => parse_grok_auth(ok, output),
         Provider::Gemini => parse_gemini_auth(ok, output),
+        Provider::Kimi => parse_kimi_auth(output),
     }
 }
 
 /* Interactive PTY runner for official sign-in and installation -------------- */
 
-struct SetupSession {
-    master: Box<dyn MasterPty + Send>,
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
-    pid: Option<u32>,
+enum Runs {
+    Terminal {
+        master: Box<dyn MasterPty + Send>,
+        writer: Arc<Mutex<Box<dyn Write + Send>>>,
+        killer: Box<dyn ChildKiller + Send + Sync>,
+        pid: Option<u32>,
+    },
+    /// A program that is spoken to in messages, without a terminal.
+    Server(Arc<Tree>),
+}
+
+pub(super) struct SetupSession {
+    runs: Runs,
+    action: SetupAction,
+    /// The page it waits at, and the label of Nagi's window with it.
+    pub link: Option<String>,
+    pub window: Option<String>,
+    /// The person closed that window before it was done.
+    pub closed: bool,
+}
+
+impl SetupSession {
+    pub fn server(tree: Arc<Tree>) -> Self {
+        Self::new(Runs::Server(tree), SetupAction::Login)
+    }
+
+    fn new(runs: Runs, action: SetupAction) -> Self {
+        Self {
+            runs,
+            action,
+            link: None,
+            window: None,
+            closed: false,
+        }
+    }
 }
 
 #[derive(Default, Clone)]
 pub struct ProviderSetups(Arc<Mutex<HashMap<String, SetupSession>>>);
 
 impl ProviderSetups {
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, SetupSession>> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, HashMap<String, SetupSession>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -416,7 +480,10 @@ impl ProviderSetups {
         if data.len() > MAX_WRITE {
             return Err(AppError::Invalid("That input is too large.".into()));
         }
-        let writer = self.lock().get(id).map(|s| s.writer.clone());
+        let writer = self.lock().get(id).and_then(|s| match &s.runs {
+            Runs::Terminal { writer, .. } => Some(writer.clone()),
+            Runs::Server(_) => None,
+        });
         let writer =
             writer.ok_or_else(|| AppError::NotFound("That setup session has ended.".into()))?;
         let mut writer = writer.lock().unwrap_or_else(|e| e.into_inner());
@@ -430,23 +497,28 @@ impl ProviderSetups {
         let session = sessions
             .get(id)
             .ok_or_else(|| AppError::NotFound("That setup session has ended.".into()))?;
-        session
-            .master
-            .resize(PtySize {
-                cols: cols.clamp(20, 400),
-                rows: rows.clamp(4, 200),
-                pixel_width: 0,
-                pixel_height: 0,
-            })
+        // A sign-in is not on screen, and its links need the width it has.
+        let (Runs::Terminal { master, .. }, SetupAction::Install) = (&session.runs, session.action)
+        else {
+            return Ok(());
+        };
+        master
+            .resize(size(cols, rows))
             .map_err(|e| AppError::Unavailable(format!("Could not resize setup terminal: {e}")))
     }
 
+    /// Stops the program. What waits for its end does the rest.
     pub fn cancel(&self, id: &str) {
-        if let Some(mut session) = self.lock().remove(id) {
-            if let Some(pid) = session.pid {
-                kill_tree(pid);
+        let mut sessions = self.lock();
+        match sessions.get_mut(id).map(|s| &mut s.runs) {
+            Some(Runs::Terminal { killer, pid, .. }) => {
+                if let Some(pid) = pid {
+                    kill_tree(*pid);
+                }
+                let _ = killer.kill();
             }
-            let _ = session.killer.kill();
+            Some(Runs::Server(tree)) => tree.kill(),
+            None => {}
         }
     }
 
@@ -457,6 +529,22 @@ impl ProviderSetups {
         }
     }
 }
+
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        cols: cols.clamp(20, 400),
+        rows: rows.clamp(4, 200),
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+/// No link is wrapped at this width, which would cut it in two.
+const FOR_LINKS: PtySize = PtySize {
+    cols: 4000,
+    rows: 40,
+    pixel_width: 0,
+    pixel_height: 0,
+};
 
 fn build_setup_command(
     provider: Provider,
@@ -481,8 +569,10 @@ fn build_setup_command(
                 Provider::Codex => {
                     c.arg("login");
                 }
-                // Words that are no command of theirs are a first message to them.
-                Provider::Grok | Provider::Gemini => {
+                Provider::Grok => {
+                    c.args(["login", "--oauth"]);
+                }
+                Provider::Gemini | Provider::Kimi => {
                     c.arg("login");
                 }
             }
@@ -527,8 +617,10 @@ fn build_setup_command(
 }
 
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn provider_setup_start(
     app: AppHandle,
+    window: Window,
     store: State<'_, Store>,
     setups: State<'_, ProviderSetups>,
     provider: String,
@@ -538,17 +630,37 @@ pub fn provider_setup_start(
 ) -> Result<SetupStarted> {
     let provider = Provider::from_id(&provider)
         .ok_or_else(|| AppError::Invalid("Choose a supported assistant.".into()))?;
-    let (mut cmd, shown) = build_setup_command(provider, action)?;
     let cwd = store.1.join("setup");
     std::fs::create_dir_all(&cwd)?;
-    cmd.cwd(plain(&cwd));
+    let session_id = new_id();
+    let signs_in = action == SetupAction::Login;
+    let waits = signin::Waits {
+        app,
+        window,
+        setups: setups.inner().clone(),
+        provider,
+        id: session_id.clone(),
+    };
+    if signs_in && provider == Provider::Codex {
+        signin::with_codex(waits, &cwd)?;
+        let command = login_command(provider).unwrap_or_default().into();
+        return Ok(SetupStarted {
+            session_id,
+            command,
+        });
+    }
 
+    let (mut cmd, shown) = build_setup_command(provider, action)?;
+    cmd.cwd(plain(&cwd));
+    let handed = signs_in.then(|| cwd.join(format!("link-{session_id}")));
+    if let Some(file) = &handed {
+        signin::keep_quiet(provider, &mut cmd, file);
+    }
     let pair = native_pty_system()
-        .openpty(PtySize {
-            cols: cols.clamp(20, 400),
-            rows: rows.clamp(4, 200),
-            pixel_width: 0,
-            pixel_height: 0,
+        .openpty(if signs_in {
+            FOR_LINKS
+        } else {
+            size(cols, rows)
         })
         .map_err(|e| AppError::Unavailable(format!("Could not start setup terminal: {e}")))?;
     let mut child = pair
@@ -556,7 +668,7 @@ pub fn provider_setup_start(
         .spawn_command(cmd)
         .map_err(|e| AppError::Unavailable(format!("Could not run setup command: {e}")))?;
     drop(pair.slave);
-    let reader = pair
+    let mut reader = pair
         .master
         .try_clone_reader()
         .map_err(|e| AppError::Unavailable(format!("Could not read setup output: {e}")))?;
@@ -564,26 +676,26 @@ pub fn provider_setup_start(
         .master
         .take_writer()
         .map_err(|e| AppError::Unavailable(format!("Could not open setup input: {e}")))?;
+    let writer = Arc::new(Mutex::new(writer));
 
-    let session_id = new_id();
-    setups.lock().insert(
-        session_id.clone(),
-        SetupSession {
-            master: pair.master,
-            writer: Arc::new(Mutex::new(writer)),
-            killer: child.clone_killer(),
-            pid: child.process_id(),
-        },
-    );
+    let runs = Runs::Terminal {
+        master: pair.master,
+        writer: writer.clone(),
+        killer: child.clone_killer(),
+        pid: child.process_id(),
+    };
+    setups
+        .lock()
+        .insert(session_id.clone(), SetupSession::new(runs, action));
 
-    let data_app = app.clone();
-    let data_id = session_id.clone();
+    if let Some(file) = &handed {
+        signin::watch_for_link(waits.clone(), file.clone());
+    }
+    let said = Arc::new(Mutex::new(String::new()));
+    let (reads, tail) = (waits.clone(), said.clone());
     std::thread::spawn(move || {
-        let mut reader = reader;
         let mut buf = [0u8; 8192];
         let mut pending = Vec::new();
-        let mut line_tail = String::new();
-        let mut seen_urls = HashSet::new();
         while let Ok(n) = reader.read(&mut buf) {
             if n == 0 {
                 break;
@@ -593,41 +705,33 @@ pub fn provider_setup_start(
             if text.is_empty() {
                 continue;
             }
-            crate::windowing::tell(
-                &data_app,
-                "provider-setup:data",
-                json!({ "sessionId": data_id, "data": text }),
-            );
-            line_tail.push_str(&text);
-            if line_tail.len() > 8192 {
-                let start = line_tail.ceil_char_boundary(line_tail.len() - 4096);
-                line_tail.drain(..start);
+            let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
+            tail.push_str(&text);
+            if tail.len() > 16_384 {
+                let start = tail.ceil_char_boundary(tail.len() - 8192);
+                tail.drain(..start);
             }
-            if let Some(url) = extract_sign_in_url(provider, &line_tail) {
-                if seen_urls.insert(url.clone()) {
-                    crate::windowing::tell(
-                        &data_app,
-                        "provider-setup:url",
-                        json!({ "sessionId": data_id, "url": url }),
-                    );
+            if signs_in {
+                // It asks a terminal that nobody sees, and waits for what that would say.
+                if text.contains("\x1b[6n") {
+                    let mut writer = writer.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = writer.write_all(b"\x1b[1;1R").and_then(|()| writer.flush());
                 }
+                signin::heard(&reads, &tail);
+            } else {
+                let data = json!({ "sessionId": reads.id, "data": text });
+                crate::windowing::tell(&reads.app, "provider-setup:data", data);
             }
         }
     });
 
-    let exit_app = app.clone();
-    let exit_id = session_id.clone();
-    let all = setups.inner().clone();
     std::thread::spawn(move || {
         let code = child.wait().ok().map(|s| s.exit_code());
-        let ok = code == Some(0);
-        let session = all.lock().remove(&exit_id);
-        drop(session);
-        crate::windowing::tell(
-            &exit_app,
-            "provider-setup:exit",
-            json!({ "sessionId": exit_id, "code": code, "ok": ok }),
-        );
+        if let Some(file) = handed {
+            let _ = std::fs::remove_file(file);
+        }
+        let said = said.lock().map(|s| strip_ansi(&s)).unwrap_or_default();
+        signin::over(&waits, code == Some(0), code, &said);
     });
 
     Ok(SetupStarted {
@@ -661,28 +765,16 @@ pub fn provider_setup_cancel(setups: State<'_, ProviderSetups>, session_id: Stri
     Ok(())
 }
 
-/// Opens a verified official provider sign-in URL in the system browser.
+/// Brings the window with the sign-in page to the front, or gives the page to the person's usual
+/// browser instead.
 #[tauri::command(async)]
-pub fn provider_open_url(provider: String, url: String) -> Result<()> {
-    let provider = Provider::from_id(&provider)
-        .ok_or_else(|| AppError::Invalid("Choose a supported assistant.".into()))?;
-    let verified = valid_sign_in_url(provider, &url).ok_or_else(|| {
-        AppError::Forbidden("That link is not an official sign-in page for this assistant.".into())
-    })?;
-    #[cfg(windows)]
-    {
-        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-        use windows_core::{w, HSTRING};
-        std::thread::spawn(move || unsafe {
-            let link = HSTRING::from(verified);
-            ShellExecuteW(None, w!("open"), &link, None, None, SW_SHOWNORMAL);
-        });
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = verified;
-    }
-    Ok(())
+pub fn provider_setup_page(
+    app: AppHandle,
+    setups: State<'_, ProviderSetups>,
+    session_id: String,
+    outside: bool,
+) -> Result<()> {
+    signin::show(&app, &setups, &session_id, outside)
 }
 
 #[cfg(test)]
@@ -753,9 +845,16 @@ mod tests {
         assert_eq!(
             extract_sign_in_url(
                 Provider::Claude,
-                "\x1b[32mOpen https://claude.ai/oauth/authorize?code=123.\x1b[0m"
+                "\x1b[32mOpen https://claude.ai/oauth/authorize?code=123.\x1b[0m\r\n"
             ),
             Some("https://claude.ai/oauth/authorize?code=123".into())
+        );
+        // It arrives in pieces, and a move of the cursor ends it as well as a new line.
+        let half = "Open https://accounts.google.com/o/oauth2/auth?client_id=12";
+        assert_eq!(extract_sign_in_url(Provider::Gemini, half), None);
+        assert_eq!(
+            extract_sign_in_url(Provider::Gemini, &format!("{half}34\x1b[5;1HPaste")),
+            Some("https://accounts.google.com/o/oauth2/auth?client_id=1234".into())
         );
         assert_eq!(
             valid_sign_in_url(Provider::Claude, "http://claude.ai/login"),

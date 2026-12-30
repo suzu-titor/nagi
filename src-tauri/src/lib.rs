@@ -390,7 +390,7 @@ pub fn run() {
             agent::setup::provider_setup_write,
             agent::setup::provider_setup_resize,
             agent::setup::provider_setup_cancel,
-            agent::setup::provider_open_url,
+            agent::setup::provider_setup_page,
             agent::run_rules,
             agent::run_prompt,
             agent::ask_start,

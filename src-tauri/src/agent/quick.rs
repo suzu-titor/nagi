@@ -4,9 +4,11 @@
 //! wording stays.
 use super::{
     ask, grok, installed,
-    process::{self, Next},
+    process::{self, Next, Tree},
     protocol::{check_ask, AskCheck, Item, Parsed, Provider},
-    quiet, threads,
+    quiet,
+    reading::{self, Question},
+    threads,
     threads::Thread,
     Agents,
 };
@@ -16,7 +18,12 @@ use crate::{
     store::{new_id, Store},
 };
 use rusqlite::{params, OptionalExtension};
-use std::{ffi::OsString, path::Path, sync::mpsc, time::Duration};
+use std::{
+    ffi::OsString,
+    path::Path,
+    sync::{mpsc, Arc},
+    time::Duration,
+};
 use tauri::State;
 
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -35,26 +42,8 @@ fn arguments(provider: Provider, rules: &str) -> Option<Vec<OsString>> {
     let mut args = match provider {
         Provider::Claude => ask::claude_ask_args(Some("haiku"), None),
         Provider::Grok => grok::ask_args(None, Some("low")),
-        // It has tools still, but only reads, and nothing leaves through a search.
-        Provider::Codex => [
-            "exec",
-            "--json",
-            "--sandbox",
-            "read-only",
-            "--ephemeral",
-            "--ignore-user-config",
-            "--ignore-rules",
-            "--skip-git-repo-check",
-            "--config",
-            "web_search=disabled",
-            "--effort",
-            "low",
-            "-",
-        ]
-        .map(Into::into)
-        .into(),
-        // Its tools can't be turned off, and this must not do anything.
-        Provider::Gemini => return None,
+        // Spoken to in messages, or not at all.
+        Provider::Codex | Provider::Kimi | Provider::Gemini => return None,
     };
     for arg in &mut args {
         if arg == ask::ASK_RULES {
@@ -71,14 +60,14 @@ fn say(
     rules: &str,
     about: &str,
 ) -> Result<String> {
+    let mut message: String = about.chars().take(MAX_SENT).collect();
+    if reading::speaks(provider) {
+        return speak(provider, program, data, rules, &message);
+    }
     let args = arguments(provider, rules).ok_or_else(|| {
         let name = provider.name();
         AppError::Unavailable(format!("{name} can't be asked for a few words alone yet."))
     })?;
-    let mut message: String = about.chars().take(MAX_SENT).collect();
-    if provider == Provider::Codex {
-        message = format!("{rules}\n\n{message}");
-    }
     if provider == Provider::Grok {
         message = grok::harmless(&message);
     }
@@ -87,30 +76,21 @@ fn say(
     let mut command = quiet(program);
     command.args(args);
     let (over, waits) = mpsc::channel::<()>();
-    let (mut said, mut clean, mut ended) = (String::new(), provider == Provider::Codex, None);
+    let (mut said, mut clean, mut ended) = (String::new(), false, None);
     let ran = process::run(
         command,
         &folder,
         process::all_at_once(message),
-        move |tree| {
-            std::thread::spawn(move || {
-                if waits.recv_timeout(PATIENCE) == Err(mpsc::RecvTimeoutError::Timeout) {
-                    tree.kill();
-                }
-            });
-            true
-        },
+        move |tree| until(waits, tree),
         |line| {
             // The same proof as for a question: every tool is off before it says anything.
-            if provider != Provider::Codex {
-                match check_ask(provider, line) {
-                    AskCheck::InitClean => clean = true,
-                    AskCheck::UnsafeTools => {
-                        clean = false;
-                        return Next::Kill;
-                    }
-                    AskCheck::Other => {}
+            match check_ask(provider, line) {
+                AskCheck::InitClean => clean = true,
+                AskCheck::UnsafeTools => {
+                    clean = false;
+                    return Next::Kill;
                 }
+                AskCheck::Other => {}
             }
             for part in provider.parse(line) {
                 match part {
@@ -133,6 +113,51 @@ fn say(
         Some(Some(why)) => Err(AppError::Unavailable(why)),
         Some(None) if clean && !said.trim().is_empty() => Ok(said.trim().to_string()),
         _ => Err(no_words()),
+    }
+}
+
+/// Stops it after a while, unless it is over before.
+fn until(waits: mpsc::Receiver<()>, tree: Arc<Tree>) -> bool {
+    std::thread::spawn(move || {
+        if waits.recv_timeout(PATIENCE) == Err(mpsc::RecvTimeoutError::Timeout) {
+            tree.kill();
+        }
+    });
+    true
+}
+
+/// The same from one that is spoken to in messages.
+fn speak(
+    provider: Provider,
+    program: &Path,
+    data: &Path,
+    rules: &str,
+    words: &str,
+) -> Result<String> {
+    let folder = data.join("ask").join(new_id());
+    std::fs::create_dir_all(&folder)?;
+    let question = Question {
+        provider,
+        program,
+        folder: &folder,
+        rules,
+        words,
+        model: None,
+        effort: (provider == Provider::Codex).then_some("low"),
+    };
+    let (over, waits) = mpsc::channel::<()>();
+    let mut said = String::new();
+    let started = move |tree| until(waits, tree);
+    let ran = reading::reply(&question, started, |words| {
+        said.push_str(words);
+        said.len() <= MAX_SAID
+    });
+    drop(over);
+    let _ = std::fs::remove_dir_all(&folder);
+    ran?;
+    match said.trim() {
+        "" => Err(no_words()),
+        said => Ok(said.into()),
     }
 }
 
@@ -318,11 +343,11 @@ mod tests {
 
     #[test]
     fn every_provider_is_asked_with_its_tools_off() {
-        for provider in [Provider::Claude, Provider::Grok, Provider::Codex] {
+        for provider in [Provider::Claude, Provider::Grok] {
             let args = arguments(provider, "RULES").unwrap();
             assert!(args.iter().all(|a| a != ask::ASK_RULES), "{provider:?}");
             let own = args.iter().any(|a| a == "RULES");
-            assert_eq!(own, provider != Provider::Codex);
+            assert!(own, "{provider:?}");
         }
         assert!(arguments(Provider::Gemini, "RULES").is_none());
         assert!(![TITLE, COMMIT].concat().contains(['"', '\n', '%']));
