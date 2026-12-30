@@ -72,6 +72,7 @@ pub(super) fn add(
     mode: &str,
 ) -> Result<()> {
     session::prompt(text, context)?;
+    crate::notes::unseen::check_context(store, context)?;
     let db = store.conn();
     let info = threads::find(&db, thread)?;
     if !matches!(mode, "build" | "ask")
@@ -312,6 +313,7 @@ pub fn queue_edit(
     context: Vec<ContextAttachment>,
 ) -> Result<Queue> {
     session::prompt(&text, &context)?;
+    crate::notes::unseen::check_context(&store, &context)?;
     let thread=store.conn().query_row("UPDATE waiting_messages SET text=?2,context=?3,version=version+1 WHERE id=?1 RETURNING thread_id",params![id,text,serde_json::to_string(&context)?],|r|r.get(0)).optional()?.ok_or_else(missing)?;
     refresh(app, thread)
 }

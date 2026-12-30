@@ -137,6 +137,8 @@ export async function startInService(r: Starting, title: string): Promise<string
   try {
     const workspaceId = await r.workspaceId;
     setHandoffs((h) => h.id === id, "workspaceId", workspaceId);
+    // What goes to the Build service is plain files, so the core is asked about it here.
+    await call("ai_check", { context: structuredClone(r.items) });
     const threadId = await startThread({
       ...{ workspaceId, title, message: messageOf(r.text, r.items) },
       attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],

@@ -246,6 +246,8 @@ export function nextTurn(
     reports?: ContextAttachment[];
     /** Whether Nagi may no longer read this site. What it read before stays here then. */
     off?: (url: string) => boolean;
+    /** Whether it is of a notebook that was hidden from AI since. */
+    unseen?: (item: ContextAttachment) => boolean;
   } = {},
 ): NextTurn {
   const continues = more.continues ?? null;
@@ -271,7 +273,7 @@ export function nextTurn(
   // Newest first, so the latest copy of a changed note is the one that stays.
   for (const item of relevant.flatMap((r) => r.context).reverse()) {
     const key = contextKey(item);
-    if (have.has(key) || left.has(key)) continue;
+    if (have.has(key) || left.has(key) || more.unseen?.(item)) continue;
     // What a build was given, such as its brief, is still needed. Pages are not.
     if (isSource(item) && !withReading) continue;
     if (isSource(item) && more.off?.(item.source.url)) continue;
@@ -288,7 +290,7 @@ export function nextTurn(
   }
   const reports = (more.reports ?? []).filter((r) => {
     const key = contextKey(r);
-    return !have.has(key) && !left.has(key);
+    return !have.has(key) && !left.has(key) && !more.unseen?.(r);
   });
 
   let space =

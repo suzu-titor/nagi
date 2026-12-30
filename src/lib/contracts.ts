@@ -301,6 +301,8 @@ export interface Notebook {
   arrangement: Arrangement;
   /** The one that holds the page of each day. */
   daily: boolean;
+  /** No assistant is given anything of it. */
+  hiddenFromAi?: boolean;
 }
 
 export interface Choice {
@@ -998,6 +1000,11 @@ export interface Commands
   ];
 
   notebook_list: [{ workspaceId: string }, Notebook[]];
+  notebook_set_hidden_from_ai: [{ workspaceId: string; id: string; hidden: boolean }, Notebook];
+  /** Every id that is of a notebook hidden from AI. */
+  ai_unseen: [undefined, string[]];
+  /** Fails, with what to do about it, when something hidden from AI is among these. */
+  ai_check: [{ context: ContextAttachment[] }, null];
   notebook_create: [
     {
       workspaceId: string;

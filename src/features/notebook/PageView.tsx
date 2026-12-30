@@ -14,7 +14,7 @@ import { showTag } from "./cards";
 import { lookup, numbered } from "./cite";
 import { tickTask } from "./editor-link";
 import { Links } from "./Links";
-import { MiniCover } from "./library";
+import { HiddenMark, MiniCover } from "./library";
 import { MAX_TITLE_CHARS } from "./limits";
 import {
   ALL_PAGES,
@@ -98,6 +98,7 @@ export function PageView(props: PageViewProps) {
           onClick={list}
         >
           <span>{nameOf(props.book)}</span>
+          <HiddenMark book={props.book} />
           <Icon name="down" size={12} />
         </button>
         <Show when={inResearch()}>
