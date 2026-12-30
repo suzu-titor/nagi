@@ -183,13 +183,15 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   });
 
   /** F6 moves between the main areas, including into a web page. */
-  const cycleRegion = (by: 1 | -1, fromPage: boolean) => {
+  const cycleRegion = (by: 1 | -1, fromPage: boolean, tabId: string | null) => {
+    // Build names no tab with its keys, and a page can stand next to it.
+    const inBuild = !tabId && shell.building();
     const all = [...document.querySelectorAll<HTMLElement>("[data-region]")].filter(
       // The window's own buttons are fixed, which leaves them without an offset parent.
       (r) => r.offsetParent !== null || r.getClientRects().length > 0,
     );
     const at = fromPage
-      ? all.findIndex((r) => r.dataset.page)
+      ? all.findIndex((r) => (inBuild ? r.dataset.build !== undefined : r.dataset.page))
       : all.findIndex((r) => r.contains(document.activeElement));
     const next = all[(at + by + all.length) % all.length];
     const page = next?.dataset.page;
@@ -258,8 +260,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
           if (!id || (shell.building() && !pageBeside()) || shell.url() === NEW_TAB) return false;
           pageTool(id, tool);
         },
-        nextRegion: ({ fromPage }) => cycleRegion(1, fromPage),
-        previousRegion: ({ fromPage }) => cycleRegion(-1, fromPage),
+        nextRegion: ({ fromPage, tabId }) => cycleRegion(1, fromPage, tabId),
+        previousRegion: ({ fromPage, tabId }) => cycleRegion(-1, fromPage, tabId),
         // Declined, the key is left for whatever has the keyboard.
         ask: () => (tabsOnly() ? false : shell.askNagi()),
         note: ({ fromPage }) => toggleNote(fromPage),

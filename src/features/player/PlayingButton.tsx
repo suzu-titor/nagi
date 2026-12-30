@@ -1,5 +1,5 @@
 /** In the bar over Build, which has no sidebar of Nagi's with the player in it. */
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { IconButton, Popover } from "../../ui";
 import { isOnScreen } from "../browser/on-screen";
 import type { ShellActions } from "../shell/types";
@@ -13,6 +13,10 @@ export function PlayingButton(props: { actions: ShellActions; onSelectTab: (id: 
     const playing = now();
     return playing && !isOnScreen(playing.page.id) ? playing : null;
   };
+  // The next one that plays brings back the button, and not the card as well.
+  createEffect(() => {
+    if (!away()) setOpen(false);
+  });
   const title = () => away()?.media.title || away()?.page.title;
   return (
     <Show when={away()}>

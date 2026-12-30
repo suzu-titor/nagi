@@ -161,7 +161,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
       requestAnimationFrame(() => {
         if (blank() !== id || coming() || covered() || modalOpen()) return;
         const at = document.activeElement;
-        const pressed = at?.closest("[data-tab]") && !at.matches(":focus-visible");
+        const pressed =
+          at?.closest("[data-tab], .sh-toolbar button") && !at.matches(":focus-visible");
         if (at && at !== document.body && !pressed) return;
         if (!document.hasFocus() && frameState().focused && !building())
           void call("browser_focus_ui").catch(() => {});

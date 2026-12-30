@@ -431,6 +431,8 @@ export function AddressField(props: {
         }}
         onInput={(e) => {
           const text = e.currentTarget.value;
+          // Whoever types here has the keyboard here, whatever the window has said meanwhile.
+          setAway(false);
           added = null;
           typing = !(e.inputType ?? "").startsWith("delete");
           // From "Paste and go" in the field's menu.

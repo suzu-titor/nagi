@@ -128,9 +128,11 @@ export function T3Shell(props: {
     onCleanup(() => removeEventListener("nagi:focus-build", focus));
   });
   createEffect(() => {
-    if (props.shown && viewReady() && document.activeElement === document.body) {
+    if (!props.shown || !viewReady()) return;
+    const at = document.activeElement;
+    // A button of the bar only led here, through its menu.
+    if (at === document.body || at?.closest(".sh-toolbar button"))
       void call("t3_focus").catch(() => {});
-    }
   });
 
   const more = (e: MouseEvent & { currentTarget: HTMLElement }) => {

@@ -36,6 +36,10 @@
 .sh[data-page-fullscreen] :is(.t3-page, .t3-beside > .sh-strip) {
   display: none;
 }
+/* The frame has no margin then. With one taken off, the page would begin outside the window. */
+:root[data-fullscreen] .t3-page {
+  --desk: 0px;
+}
 /* What stands at the window's edge is not covered. */
 .t3-page[data-left] {
   margin-left: 0;
