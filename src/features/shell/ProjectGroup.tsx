@@ -2,6 +2,7 @@ import { For, type JSX, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { ThreadSummary, Workspace } from "../../lib/contracts";
 import { Button, Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { iconOf, spaceOf } from "../spaces";
 import { attempt, setTrusted } from "./data";
 import { ProjectTile } from "./ProjectTile";
 import { chooseLogo, fold, lookOf, setLogo } from "./rail";
@@ -45,6 +46,11 @@ export function ProjectGroup(props: {
   const working = () => count(isWorking);
   const needs = () => (props.open ? 0 : count(needsYou));
   const hidden = () => props.group.threads.length - props.rows.length;
+
+  const spaceIcon = () => {
+    const space = spaceOf(project());
+    return space ? iconOf(space) : "browse";
+  };
 
   const menu = (at: MouseEvent | HTMLElement) => {
     const w = project();
@@ -124,7 +130,7 @@ export function ProjectGroup(props: {
           onKeyDown={headKey}
           onFocus={() => props.onFocus(`project:${project().id}`)}
         >
-          <Show when={!isBrowsing(project())} fallback={<Icon name="browse" />}>
+          <Show when={!isBrowsing(project())} fallback={<Icon name={spaceIcon()} />}>
             <ProjectTile project={project()} small />
           </Show>
           <span class="bw-project-text">
@@ -176,9 +182,9 @@ export function ProjectGroup(props: {
       <Show when={props.open}>
         <Show when={isBrowsing(project())}>
           <div class="sb-browsing">
-            <p>Conversations here are kept until Nagi closes.</p>
+            <p>Building needs a project folder.</p>
             <Button icon="folder" onClick={() => props.onOpenProject()}>
-              Open a project
+              Add a project
             </Button>
           </div>
         </Show>

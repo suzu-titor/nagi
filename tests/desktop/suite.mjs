@@ -15,7 +15,7 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { launch, pathWithoutAgents } from "./app.mjs";
+import { desk, launch, pathWithoutAgents } from "./app.mjs";
 
 const simulatedCli = join(import.meta.dirname, "simulated-claude-cli");
 
@@ -41,8 +41,9 @@ export function suite(name) {
   mkdirSync(output, { recursive: true });
   // The long form of the path, which is what Git and the app report back.
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), `nagi-desktop-${name}-`)));
-  const data = join(root, "data");
-  mkdirSync(data);
+  // Several versions of Nagi one after the other have the same data, to try an update.
+  const data = process.env.NAGI_TEST_DATA ?? join(root, "data");
+  mkdirSync(data, { recursive: true });
   const agentLog = join(root, "simulated-agent.jsonl");
   const agentStop = join(root, "simulated-agent.stop");
   const bare = pathWithoutAgents();
@@ -122,6 +123,12 @@ export function suite(name) {
       const file = `${String(shots).padStart(2, "0")}-${label.replace(/\W+/g, "-")}.png`;
       await app.screenshot(join(output, file)).catch((error) => console.log(error.message));
     },
+    /** What else is on the screen. Not on anybody's own computer: it shows all that is open. */
+    async desk(label) {
+      if (!process.env.CI) return;
+      const file = join(output, `${label.replace(/\W+/g, "-")}.png`);
+      console.log(await desk(file).catch((error) => error.message));
+    },
     async cleanup() {
       if (app?.errors.length) {
         writeFileSync(join(output, "console-errors.log"), app.errors.join("\n"));
@@ -158,7 +165,10 @@ export function steps(t, run, { inOrder = false } = {}) {
         await work();
         passed = true;
       } catch (error) {
+        // Said at once: a run that is ended for hanging later on never gets to its summary.
+        console.log(`${name}: ${error.message}`);
         await run.shot(`failed ${name}`);
+        await run.desk(`screen ${name}`);
         throw error;
       }
     });
@@ -284,6 +294,7 @@ export function site() {
   });
   return new Promise((done) => {
     server.listen(0, "127.0.0.1", () => {
+      server.unref();
       const origin = `http://127.0.0.1:${server.address().port}`;
       done({
         guide: `${origin}/guide`,

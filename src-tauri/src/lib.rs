@@ -11,6 +11,7 @@ pub mod downloads;
 pub mod error;
 pub mod files;
 pub mod find;
+pub mod findings;
 pub mod frame;
 pub mod git;
 pub mod history;
@@ -30,7 +31,9 @@ pub mod research;
 pub mod scripts;
 pub mod shield;
 pub mod site;
+mod spaces;
 pub mod store;
+mod t3;
 pub mod terminal;
 pub mod themes;
 pub mod update;
@@ -152,8 +155,12 @@ fn shut(app: &AppHandle) {
     if let Some(agents) = app.try_state::<agent::Agents>() {
         agents.close(&app.state::<Store>());
     }
-    app.state::<preview::Previews>().stop_all();
+    if let Some(previews) = app.try_state::<preview::Previews>() {
+        previews.stop_all();
+    }
     app.state::<terminal::Terminals>().close_all();
+    t3::close(app);
+    app.state::<agent::setup::ProviderSetups>().close_all();
 }
 
 /// Called by the interface once everything is saved.
@@ -207,14 +214,14 @@ pub fn run() {
         }));
     }
     builder
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(FileDialogs(tauri_plugin_dialog::init()))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(browser::Browser::default())
         .manage(windowing::Windowing::default())
         .manage(keys::Forwarded::default())
         .manage(apps::SideApps::default())
         .manage(terminal::Terminals::default())
-        .manage(preview::Previews::default())
+        .manage(agent::setup::ProviderSetups::default())
         .invoke_handler(guarded(tauri::generate_handler![
             app_ready,
             users::user_change,
@@ -238,17 +245,35 @@ pub fn run() {
             workspace::workspace_set_trusted,
             workspace::workspace_forget,
             workspace::workspace_browsing,
+            spaces::space_list,
+            spaces::space_open,
+            spaces::space_save,
+            spaces::space_order,
+            spaces::space_put,
+            spaces::space_archive,
+            spaces::space_remove,
+            spaces::space_restore,
+            spaces::space_erase,
+            spaces::space_project_save,
+            spaces::space_project_fold,
+            spaces::space_project_order,
+            spaces::space_project_archive,
             workspace::session_load,
             workspace::session_save,
             workspace::settings_load,
             workspace::settings_save,
             browser::tab_list,
+            browser::tab_places,
+            browser::tab_move,
+            browser::tab_group_move,
             browser::tab_create,
             browser::tab_close,
             browser::tab_reopen,
             browser::tab_reorder,
             browser::tab_set_pinned,
             browser::tab_set_sound,
+            browser::tab_media,
+            browser::tab_media_act,
             browser::tab_group_list,
             browser::tab_group_create,
             browser::tab_group_save,
@@ -285,8 +310,10 @@ pub fn run() {
             browser::lookup_read,
             research::handoff_save,
             research::handoff_list,
+            findings::research_asked,
             files::file_list,
             files::file_read,
+            files::file_read_image,
             files::file_write,
             files::file_create,
             files::file_rename,
@@ -318,6 +345,7 @@ pub fn run() {
             scripts::script_list,
             scripts::script_save,
             preview::preview_start,
+            preview::preview_changed,
             preview::preview_stop,
             agent::place::thread_set_place,
             agent::session::run_steer,
@@ -331,6 +359,20 @@ pub fn run() {
             uploads::upload_keep,
             uploads::upload_show,
             agent::quick::thread_retitle,
+            agent::limits::usage_limits,
+            agent::usage::usage_counts,
+            agent::timed::task_list,
+            agent::timed::task_save,
+            agent::timed::task_pause,
+            agent::timed::task_run,
+            agent::timed::task_skip,
+            agent::timed::task_delete,
+            agent::tools::tools_list,
+            agent::tools::tools_save,
+            agent::tools::tools_use,
+            agent::tools::tools_remove,
+            agent::tools::tools_test,
+            agent::found::tools_found,
             agent::history::thread_fork,
             agent::history::thread_rewind,
             agent::thread_list,
@@ -344,9 +386,15 @@ pub fn run() {
             agent::thread_delete,
             agent::thread_move,
             agent::agent_providers,
+            agent::setup::provider_setup_start,
+            agent::setup::provider_setup_write,
+            agent::setup::provider_setup_resize,
+            agent::setup::provider_setup_cancel,
+            agent::setup::provider_setup_page,
             agent::run_rules,
             agent::run_prompt,
             agent::ask_start,
+            agent::prompts::agent_prompts,
             agent::agent_start,
             agent::agent_delegate,
             agent::agent_cancel,
@@ -364,9 +412,16 @@ pub fn run() {
             agent::rail::thread_set_auto_settle,
             agent::rail::project_fold,
             agent::rail::project_set_logo,
+            agent::rail::project_set_icon,
             agent::rail::project_set_settings,
             agent::rail::project_create,
+            agent::rail::project_new,
             agent::rail::project_clone,
+            agent::rail::github_repos,
+            agent::groups::thread_group_create,
+            agent::groups::thread_group_update,
+            agent::groups::thread_group_delete,
+            agent::groups::thread_set_group,
             notes::notebook_list,
             notes::notebook_create,
             notes::notebook_update,
@@ -374,6 +429,13 @@ pub fn run() {
             notes::notebook_restore,
             notes::notebook_previews,
             notes::notebook_set_favorite,
+            notes::notebook_set_pinned,
+            notes::notebook_set_hidden_from_ai,
+            notes::ai_unseen,
+            notes::ai_check,
+            notes::notebook_set_archived,
+            notes::notebook_reorder,
+            notes::notebook_transfer,
             notes::note_list,
             notes::note_search,
             notes::note_create,
@@ -537,13 +599,38 @@ pub fn run() {
             passwords::passwords_open,
             passwords::passwords_place,
             passwords::passwords_close,
+            passwords::passwords_prepare,
+            passwords::passwords_wake,
             passwords::passwords_forget,
             bring::bring_sources,
             bring::bring_take,
             bring::bring_file,
+            bring::vaults::bring_vaults,
             bring::t3::bring_t3_here,
             bring::t3::bring_t3_look,
             bring::t3::bring_t3_take,
+            // Build.
+            t3::t3_here,
+            t3::t3_status,
+            t3::t3_ensure,
+            t3::t3_project,
+            t3::t3_start,
+            t3::t3_stop,
+            t3::t3_add,
+            t3::t3_answer,
+            t3::t3_threads,
+            t3::t3_go,
+            t3::t3_assistant,
+            t3::t3_page,
+            t3::t3_show,
+            t3::t3_bounds,
+            t3::t3_hide,
+            t3::t3_sidebar,
+            t3::t3_snapshot,
+            t3::t3_keepsake,
+            t3::t3_reload,
+            t3::t3_focus,
+            t3::t3_look,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -556,6 +643,7 @@ pub fn run() {
             let (users, data) = users::Users::open(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
+            app.manage(agent::known::Known::new(&data));
             app.manage(calendar::Calendars::new(&data));
             windowing::incognito::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;
@@ -582,6 +670,7 @@ pub fn run() {
             }
             let keeper = prefs_state.get().privacy.passwords;
             app.manage(prefs_state);
+            app.manage(preview::Previews::remembered(&data));
             let agents = agent::Agents::new(
                 app.state::<preview::Previews>().inner().clone(),
                 agent::tell_interface(app.handle().clone()),
@@ -592,18 +681,24 @@ pub fn run() {
             app.manage(store);
             app.manage(agents);
             app.manage(shield);
+            findings::start(app.handle())?;
+            app.manage(t3::Server::default());
+            app.manage(t3::View::default());
+            t3::prepare_ahead(app.handle());
             shield::start(app.handle().clone());
+            agent::timed::follow(app.handle().clone());
             app.manage(passwords::Passwords::default());
             passwords::follow(app.handle(), keeper);
 
             browser::start(app.handle().clone());
+            spaces::sweep(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(520.0, 420.0)
                 .visible(false)
                 .build()?;
-            frame::open_unseen(&window)?;
+            frame::open_unseen(&window, std::time::Duration::from_secs(6))?;
             app.manage(Closing::default());
             app.manage(update::Updates::default());
             let app_handle = app.handle().clone();
@@ -632,6 +727,7 @@ pub fn run() {
                 .remember_arguments(ui_browser_args.clone());
             let mut ui_builder =
                 WebviewBuilder::new(UI_WEBVIEW, WebviewUrl::App("index.html".into()))
+                    .on_navigation(notices::navigation(app.config()))
                     .data_directory(data.join("ui"))
                     .scroll_bar_style(ScrollBarStyle::FluentOverlay)
                     // Tauri's own file-drop handler swallows HTML drag and drop.
@@ -660,6 +756,28 @@ pub fn run() {
                 shut(app);
             }
         });
+}
+
+// Keep the picker commands without injecting the plugin's async confirm and alert
+// into every document. Sites need WebView2's synchronous decisions, including in frames.
+struct FileDialogs(tauri::plugin::TauriPlugin<tauri::Wry>);
+
+impl tauri::plugin::Plugin<tauri::Wry> for FileDialogs {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+
+    fn initialize(
+        &mut self,
+        app: &tauri::AppHandle,
+        config: serde_json::Value,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.0.initialize(app, config)
+    }
+
+    fn extend_api(&mut self, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+        self.0.extend_api(invoke)
+    }
 }
 
 #[cfg(test)]

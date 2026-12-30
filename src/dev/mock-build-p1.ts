@@ -4,7 +4,12 @@
  * row states (PR badge, worktree path, working duration, woke, snoozed, draft).
  */
 import { emit } from "@tauri-apps/api/event";
-import type { ProjectDefaults, ProjectLook } from "../lib/commands/threads";
+import type {
+  GithubRepo,
+  ProjectDefaults,
+  ProjectLook,
+  ThreadGroup,
+} from "../lib/commands/threads";
 import type { ThreadSummary, Workspace } from "../lib/contracts";
 import { type Handlers, HOUR, id, now } from "./mock-tools";
 
@@ -15,6 +20,7 @@ interface ThreadMeta {
   autoSettle: boolean;
   workingStartedAt: number | null;
   draftText: string | null;
+  groupId: string | null;
   worktreePath: string | null;
   pullRequest: ThreadSummary["pullRequest"];
   /** Override for renamed/retitled titles in mock. */
@@ -30,6 +36,8 @@ export function buildP1Handlers(
 ): Handlers {
   const meta = new Map<string, ThreadMeta>();
   const projectDefaults = new Map<string, ProjectDefaults>();
+  const projectIcons = new Map<string, string | null>();
+  let groups: ThreadGroup[] = [];
   const seeded = new Set<string>();
   const extraLooks: ProjectLook[] = [];
 
@@ -46,6 +54,7 @@ export function buildP1Handlers(
             ? Date.now() - 18_000
             : null,
         draftText: null,
+        groupId: null,
         worktreePath: null,
         pullRequest: null,
       };
@@ -103,6 +112,7 @@ export function buildP1Handlers(
             ? (m.workingStartedAt ?? nowMs - 12_000)
             : null,
         draftText: m.draftText,
+        groupId: m.groupId,
         worktreePath: m.worktreePath,
         pullRequest: m.pullRequest,
       };
@@ -129,10 +139,14 @@ export function buildP1Handlers(
       const allLooks = [...raw.projects, ...extraLooks].map((look) => ({
         ...look,
         ...(projectDefaults.get(look.workspaceId) ?? {}),
+        icon: projectIcons.has(look.workspaceId)
+          ? (projectIcons.get(look.workspaceId) ?? null)
+          : (look.icon ?? null),
       }));
       return {
         projects: allLooks,
         threads: enrich(raw.threads),
+        groups: [...groups],
       };
     },
     thread_list: (args) => {
@@ -167,6 +181,7 @@ export function buildP1Handlers(
           autoSettle: true,
           workingStartedAt: null,
           draftText: firstLine,
+          groupId: null,
           worktreePath: null,
           pullRequest: null,
         });
@@ -181,6 +196,7 @@ export function buildP1Handlers(
         autoSettle: true,
         workingStartedAt: null,
         draftText: null,
+        groupId: null,
         worktreePath: null,
         pullRequest: null,
       };
@@ -209,6 +225,7 @@ export function buildP1Handlers(
             autoSettle: true,
             workingStartedAt: null,
             draftText: null,
+            groupId: null,
             worktreePath: null,
             pullRequest: null,
           });
@@ -233,8 +250,69 @@ export function buildP1Handlers(
       notify(threadId);
       return { ...found, title: next };
     },
+    project_set_icon: ({ workspaceId, icon }) => {
+      projectIcons.set(workspaceId, icon);
+      return null;
+    },
     project_set_settings: ({ workspaceId, defaults }) => {
       projectDefaults.set(workspaceId, defaults);
+      return null;
+    },
+    github_repos: ({ query }) => {
+      const sample: GithubRepo[] = [
+        {
+          nameWithOwner: "harbour/tide-tables",
+          url: "https://github.com/harbour/tide-tables.git",
+          description: "Coastal tide predictions and charts",
+          isPrivate: false,
+        },
+        {
+          nameWithOwner: "harbour/lantern-fw",
+          url: "https://github.com/harbour/lantern-fw.git",
+          description: "Dimmer firmware for harbour beacons",
+          isPrivate: true,
+        },
+      ];
+      const q = (query ?? "").trim().toLowerCase();
+      return q ? sample.filter((r) => r.nameWithOwner.toLowerCase().includes(q)) : sample;
+    },
+    thread_group_create: ({ name, icon }) => {
+      const g: ThreadGroup = {
+        id: id("group"),
+        name: name.trim(),
+        icon: icon || "folder",
+        collapsed: false,
+        sortOrder: groups.length * 100,
+      };
+      groups = [...groups, g];
+      return g;
+    },
+    thread_group_update: ({ groupId, name, icon, collapsed }) => {
+      let updated: ThreadGroup | null = null;
+      groups = groups.map((g) => {
+        if (g.id !== groupId) return g;
+        updated = {
+          ...g,
+          name: name ?? g.name,
+          icon: icon ?? g.icon,
+          collapsed: collapsed ?? g.collapsed,
+        };
+        return updated;
+      });
+      if (!updated) throw { code: "not_found", message: "That group no longer exists." };
+      return updated;
+    },
+    thread_group_delete: ({ groupId }) => {
+      groups = groups.filter((g) => g.id !== groupId);
+      for (const m of meta.values()) {
+        if (m.groupId === groupId) m.groupId = null;
+      }
+      return null;
+    },
+    thread_set_group: ({ threadId, groupId }) => {
+      const m = meta.get(threadId);
+      if (m) m.groupId = groupId;
+      notify(threadId);
       return null;
     },
     project_create: ({ parentPath, name }) => {
@@ -247,6 +325,15 @@ export function buildP1Handlers(
         trusted: false,
         createdAt: now,
         lastOpenedAt: Date.now(),
+      };
+      projects.add(created);
+      extraLooks.push({ workspaceId: created.id, branch: "main", logo: null, folded: false });
+      return created;
+    },
+    project_new: ({ name }) => {
+      const created: Workspace = {
+        ...{ id: id("project"), name, path: `C:\\Users\\you\\Nagi\\${name}`, trusted: true },
+        ...{ createdAt: now, lastOpenedAt: Date.now() },
       };
       projects.add(created);
       extraLooks.push({ workspaceId: created.id, branch: "main", logo: null, folded: false });

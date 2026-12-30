@@ -48,6 +48,43 @@
   outline: 2px solid var(--focus);
   outline-offset: -1px;
 }
+.cv-choices fieldset {
+  display: grid;
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.cv-choices legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.cv-choices label {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+}
+.cv-choices label:hover,
+.cv-choices label:has(:checked) {
+  background: var(--track);
+}
+.cv-choices label .cv-hint {
+  display: block;
+}
+.cv-choices label input {
+  accent-color: currentColor;
+}
+.cv-choices input[type="text"] {
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+  background: var(--track);
+}
 .cv-actions {
   display: flex;
   flex-wrap: wrap;
@@ -72,7 +109,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  margin: 10px 0 0 -9px;
+  margin: 10px 0 0 -7px;
 }
 .cv-after:not([data-last]) {
   opacity: 0;

@@ -55,6 +55,7 @@ fn a_new_worktree_is_set_up_once_and_a_failure_says_why() {
         command: command.into(),
         on_worktree,
         url: None,
+        shared: false,
     };
     let keep = |scripts| crate::scripts::save(&w.store, &id, scripts).unwrap();
     let start = |t: &str| {

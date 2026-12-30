@@ -2,15 +2,41 @@
 .wl-page {
   position: relative;
   display: grid;
-  grid-template: "top top" auto "words sheet" 1fr "foot sheet" auto / minmax(0, 1fr) 432px;
-  column-gap: 56px;
-  width: min(1080px, 100% - 80px);
+  grid-template: "top top" auto "words sheet" 1fr "foot sheet" auto / minmax(0, 1fr) 468px;
+  column-gap: 48px;
+  width: min(1100px, 100% - 72px);
   min-height: 100%;
   margin: 0 auto;
-  padding-bottom: 15vh;
+  padding-bottom: 12vh;
 }
 .wl .gr-top {
   grid-area: top;
+}
+.wl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: var(--caption-room, 0px);
+}
+.wl-top-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--page) 48%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.wl-top-end:not(:has(button)) {
+  padding-right: 12px;
+}
+.wl-step-count {
+  font-size: var(--text-s);
+  color: inherit;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
 }
 .wl-words {
   grid-area: words;
@@ -19,19 +45,24 @@
 }
 .wl-words h1 {
   outline: 0;
-  font-size: 56px;
-  line-height: 1.04;
+  font-size: 52px;
+  line-height: 1.06;
   text-wrap: balance;
 }
-.wl[data-step="hello"] .wl-words h1,
 .wl[data-step="done"] .wl-words h1 {
-  font-size: 68px;
+  font-size: 62px;
 }
 .wl-words p {
   margin-top: 16px;
   font-size: var(--text-l);
   line-height: 1.5;
   text-wrap: pretty;
+}
+.wl-name-line {
+  display: block;
+  margin-top: 10px;
+  font-size: var(--text-m);
+  opacity: 0.82;
 }
 .wl-buttons {
   grid-area: foot;
@@ -45,19 +76,333 @@
   align-self: end;
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 170px);
-  overflow: auto;
-  padding: 14px 22px;
+  max-height: calc(88vh - 108px);
+  overflow: hidden;
   border-radius: var(--radius-dialog);
   corner-shape: var(--curve);
   background: var(--sheet);
   color: var(--ink);
   box-shadow: var(--sheet-edge), var(--sheet-shadow);
 }
+.wl-sheet-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 22px;
+}
+/* Like a dialog, fields on dark paper lift above the sheet instead of sinking into it. */
+:root[data-theme="dark"] .wl-sheet {
+  --field: var(--dialog-field);
+  --raised: var(--dialog-raised);
+}
 .wl-empty {
   padding: 12px 0;
   color: var(--ink-2);
   line-height: 1.55;
+}
+
+/* Living demo on step 1 ------------------------------------------- */
+.wl-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wl-demo-bar {
+  display: flex;
+  justify-content: flex-start;
+}
+.wl-demo-ask {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.wl-demo-page,
+.wl-demo-chat,
+.wl-demo-note,
+.wl-demo-preview {
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wl-demo-url {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.wl-demo-serif {
+  margin: 0;
+  font: 500 var(--serif-m) / 1.2 var(--font-serif);
+  color: var(--ink);
+}
+.wl-demo-page p,
+.wl-demo-note p {
+  margin: 0;
+  font-size: var(--text-s);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.wl-demo-mark {
+  background: transparent;
+  color: inherit;
+  border-radius: 4px;
+  padding: 1px 2px;
+  transition: background var(--t-hover) var(--ease);
+}
+.wl-demo-mark[data-on] {
+  background: var(--marked);
+  color: var(--marked-ink);
+  box-shadow: inset 0 -1px 0 var(--marked-edge);
+}
+.wl-demo-user {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-s);
+  background: var(--said);
+  color: var(--ink);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.wl-demo-reply {
+  margin: 0;
+  font-size: var(--text-s);
+  line-height: 1.5;
+  color: var(--ink);
+}
+.wl-demo-cite {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--track);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: baseline;
+}
+.wl-demo-cite[aria-pressed="true"] {
+  background: var(--marked);
+  color: var(--marked-ink);
+}
+.wl-demo-hint,
+.wl-demo-saved {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.wl-demo-research,
+.wl-demo-build {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wl-demo-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.wl-demo-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.wl-demo-source small {
+  color: var(--added);
+  font-weight: 500;
+}
+.wl-demo-source[aria-pressed="true"] {
+  background: var(--current);
+  box-shadow: var(--lift-small);
+  color: var(--ink);
+}
+.wl-demo-diff {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background: var(--field);
+  font: 400 12px / 1.55 var(--font-code);
+  overflow-x: auto;
+}
+.wl-diff-ctx {
+  color: var(--ink-3);
+}
+.wl-diff-add {
+  color: var(--added);
+  font-weight: 500;
+}
+.wl-demo-preview {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.wl-demo-tide {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.wl-demo-window {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.wl-demo-window[data-shown] {
+  color: var(--added);
+  font-weight: 500;
+}
+
+/* Bring things along ---------------------------------------------- */
+.wl-bring-all {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.wl-bring-all h2 {
+  margin: 0 0 4px;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.wl-rows + .wl-choices {
+  border-top: 1px solid var(--line);
+}
+/* As wide as the marks above them, so all the names stand in one line. */
+.wl-bring-all .wl-keepers .wl-choice > :first-child {
+  margin-inline: 3px;
+}
+.wl-found-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+}
+.wl-found-row .ui-button {
+  flex: none;
+}
+.wl-mark[data-plain] {
+  background: none;
+  color: var(--ink-2);
+}
+
+/* Modes step ------------------------------------------------------ */
+.wl-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wl-mode-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wl-mode-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+}
+.wl-mode-row + .wl-mode-row {
+  border-top: 1px solid var(--line);
+}
+.wl-mode-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wl-mode-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+.wl-mode-name small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 400;
+}
+.wl-mode-rename {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.wl-mode-rename input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  color: var(--ink);
+}
+.wl-mode-actions {
+  display: flex;
+  gap: 4px;
+}
+.wl-tints {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.wl-tint {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--tint, var(--track));
+}
+.wl-tint[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.wl-mode-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.wl-mode-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wl-mode-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wl-mode-form .ui-field {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.wl-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-s);
 }
 
 /* A browser or a password manager: its mark, its name, and the box or dot at the end. */
@@ -92,18 +437,21 @@
   font-weight: 400;
 }
 .wl-icon,
-.wl-letter {
+.wl-mark {
   flex: none;
   width: 28px;
   height: 28px;
 }
-.wl-letter {
+.wl-mark {
   display: grid;
   place-items: center;
   border-radius: var(--radius-s);
   background: var(--field);
   color: var(--ink-2);
-  font-weight: 600;
+}
+.wl-mark svg {
+  width: 20px;
+  height: 20px;
 }
 .wl-what small[role] {
   font-variant-numeric: tabular-nums;
@@ -118,7 +466,7 @@
 .wl-foot {
   padding: 8px 0;
 }
-.wl-sheet > .ui-segmented {
+.wl-sheet-scroll > .ui-segmented {
   align-self: flex-start;
   margin: 8px 0 14px;
 }
@@ -131,29 +479,55 @@
   align-items: center;
   padding: 8px 4px;
 }
+.wl-themes .th-label {
+  text-align: center;
+}
 
 /* Too narrow for both side by side: the words, the paper, then the buttons. */
 @media (max-width: 980px) {
   .wl-page {
     grid-template: "top" auto "words" auto "sheet" auto "foot" 1fr / minmax(0, 1fr);
-    width: calc(100% - 48px);
-    padding-bottom: 32px;
+    width: calc(100% - 40px);
+    padding-bottom: 24px;
   }
   .wl-words {
-    margin-top: 9vh;
+    margin-top: 16px;
   }
-  .wl[data-step="hello"] .wl-words,
-  .wl[data-step="done"] .wl-words {
-    margin-top: 22vh;
-  }
-  .wl-words h1 {
-    font-size: 44px;
+  .wl-words h1,
+  .wl[data-step="done"] .wl-words h1 {
+    font-size: 38px;
   }
   .wl-sheet {
     align-self: start;
-    max-width: 520px;
-    max-height: none;
-    margin-top: 28px;
+    max-width: 560px;
+    max-height: calc(100vh - 280px);
+    margin-top: 16px;
+  }
+  .wl-buttons {
+    margin-top: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .wl-page {
+    width: calc(100% - 24px);
+  }
+  .wl-words h1,
+  .wl[data-step="done"] .wl-words h1 {
+    font-size: 30px;
+  }
+  .wl-sheet-scroll {
+    padding: 14px 16px;
+  }
+  .wl-demo-ask {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wl-demo-preview,
+  .wl-found-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .wl-themes {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 @media (forced-colors: active) {

@@ -251,6 +251,14 @@ describe("today, import and export", () => {
     await waitFor(() =>
       expect(side.called("note_import")).toEqual([{ workspaceId: "w1", directory: "C:/vault" }]),
     );
+    vi.mocked(chooseFolder).mockResolvedValue("C:/export.zip");
+    press("More for all notebooks");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Import a Notion export…/ }));
+    await waitFor(() =>
+      expect(side.called("note_import")[1]).toEqual({
+        ...{ workspaceId: "w1", directory: "C:/export.zip" },
+      }),
+    );
     press("More for all notebooks");
     fireEvent.click(screen.getByRole("menuitem", { name: /Export all notebooks…/ }));
     await waitFor(() => expect(side.called("note_export")[0]).toMatchObject({ notebookId: null }));

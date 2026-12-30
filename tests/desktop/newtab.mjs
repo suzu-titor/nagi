@@ -31,11 +31,12 @@ part("new tab page", async ({ run, ui, step }) => {
     return Number(minutes) * 60 + Number(rest);
   };
   let arranged;
+  let project;
 
   await step("the page has one search field, and typing goes to it", async () => {
     await run.start();
     await run.app.invoke("workspace_open_folder", { path: run.folder("Pier gauge") });
-    await ui.openSample();
+    project = await ui.openSample();
     await page().getByRole("button", { name: "Customize new tab" }).waitFor();
     await page().keyboard.press("Control+l");
     const focused = () => page().evaluate(() => !!document.activeElement?.closest(".nt-grid"));
@@ -45,7 +46,7 @@ part("new tab page", async ({ run, ui, step }) => {
 
   await step("widgets are added and the clock changes style and font", async () => {
     await page().getByRole("button", { name: "Customize new tab" }).click();
-    for (const name of ["Focus timer", "Recent projects", "Coding agents"]) {
+    for (const name of ["Focus timer", "Recent projects", "Builds"]) {
       await tray()
         .getByRole("button", { name: `Add ${name}` })
         .click();
@@ -112,5 +113,24 @@ part("new tab page", async ({ run, ui, step }) => {
     await ui.button("Pause", widget("Focus timer")).waitFor();
     await run.shot("after a restart");
     noProblems(run);
+  });
+
+  await step("connecting a calendar goes on while Google's page is still coming", async () => {
+    await page().getByRole("button", { name: "Customize new tab" }).click();
+    if (!(await widget("Calendar").count()))
+      await tray().getByRole("button", { name: "Add Calendar" }).click();
+    await tray().getByRole("button", { name: "Done" }).click();
+    await ui.button("Connect Google Calendar", widget("Calendar")).click();
+    // The page can't be reached here. Its tab is there, and nothing says that it is gone.
+    const tabs = () => run.app.invoke("tab_list", { workspaceId: project.id });
+    await until(
+      async () => (await tabs()).some((t) => t.url.startsWith("https://calendar.google.com/")),
+      "a tab with Google Calendar",
+    );
+    for (let n = 0; n < 25; n += 1) {
+      assert.equal(await page().getByText("This tab is no longer available.").count(), 0);
+      await sleep(100);
+    }
+    await run.shot("connecting a calendar");
   });
 });

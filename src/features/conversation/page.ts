@@ -11,8 +11,16 @@ import type { ContextAttachment, Note, PageCapture, Tab, Workspace } from "../..
 import { AppError } from "../../lib/ipc";
 import { AI, accessFor, hostOf, isPersonal, type SiteAccess } from "../../lib/prefs/ai";
 import { tabTitle } from "../shell/tab-title";
-import { type About, aboutPage, namesPage } from "./about";
-import { handing, setPageChoice, usesPage } from "./handing";
+import {
+  type About,
+  aboutPage,
+  couldBeAbout,
+  namesPage,
+  speaksOf,
+  type Vocabulary,
+  vocabulary,
+} from "./about";
+import { handing, pageChoice, setPageChoice, usesPage } from "./handing";
 import {
   allRead,
   clearPlaced,
@@ -59,6 +67,8 @@ interface Shell {
   openProject: (project: Workspace) => Promise<unknown>;
   /** Lets the person choose a folder and opens it. */
   openFolder: () => void;
+  /** Opens the built-in sample project with its live page and notebook. */
+  openSample: () => void;
   /** Asks whether a project may run things, before anything is built in it. */
   trust: (project: Workspace) => void;
 }
@@ -66,7 +76,7 @@ const nothing = () => {};
 let links: Shell = {
   ...{ others: () => [], chooseTabs: nothing, continueInBuild: nothing, showNote: nothing },
   ...{ openConversation: nothing, openHandoff: nothing, trust: nothing },
-  ...{ openProject: async () => {}, openFolder: nothing },
+  ...{ openProject: async () => {}, openFolder: nothing, openSample: nothing },
 };
 /** What only the window around the conversation can do. */
 export const shell = () => links;
@@ -107,6 +117,8 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
   const [trouble, setTrouble] = createSignal<(Trouble & { url: string }) | null>(null);
   /** The person wants the page even though text is selected on it. */
   const [whole, setWhole] = createSignal(false);
+  /** The words of the page on screen, to tell a question about it. They stay in this window. */
+  const [seen, setSeen] = createSignal<{ of: string; words: Vocabulary } | null>(null);
   /** Changes with every reading, so an older one can tell that it is no longer wanted. */
   let job = 0;
 
@@ -122,8 +134,14 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
       title: tabTitle(tab),
       icon: now?.favicon ?? null,
       warning: !!now?.warning,
+      loading: !!now?.loading,
     };
   });
+  /** What the words were taken from. A page that is still arriving has more to say later. */
+  const sight = () => {
+    const at = here();
+    return at ? JSON.stringify([at.id, at.url, at.title, at.loading]) : "";
+  };
   const access = (): SiteAccess => accessFor(ai(), here()?.url ?? "");
   const isHere = (item: Source) => {
     const at = here();
@@ -136,7 +154,10 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     const { text, mode, attachments } = draft();
     // A research or a build takes the page as a whole, or not at all.
     if (handing()) {
-      return usesPage() && here() ? { what: "page", all: false, gist: false, asked: true } : null;
+      const at = here();
+      // Mail, a bank or a sign-in page goes there only when the person adds it.
+      if (at && pageChoice() !== true && isPersonal(hostOf(at.url))) return null;
+      return usesPage() && at ? { what: "page", all: false, gist: false, asked: true } : null;
     }
     const about = aboutPage(text, mode === "build");
     const chosen = attachments.some((a) => !own.has(contextKey(a)) && !(isSource(a) && isHere(a)));
@@ -151,13 +172,35 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     // Mail, a bank or a sign-in page is only read when the question asks for it.
     const always = access() === "always";
     const open = access() !== "never" && !isPersonal(hostOf(at.url));
-    const named = open && !chosen && !about && namesPage(text, at.title);
+    const free = open && !chosen && !about;
+    const known = seen();
+    const named =
+      free && (namesPage(text, at.title) || (known?.of === sight() && speaksOf(text, known.words)));
     return always || named ? { what: "page", all: false, gist: false, asked: false } : null;
   });
   const need = () => (leftOff() ? null : wanted());
 
   /** What goes along of the page on screen. Something just added comes before what was sent before. */
   const item = createMemo(() => turn().context.filter(isSource).findLast(isHere) ?? null);
+
+  /** Only the page's own words can tell whether this question is about it. */
+  const unsure = createMemo(() => {
+    const { text, mode, attachments } = draft();
+    const at = here();
+    if (!at || at.warning || mode !== "ask" || handing() || wanted() || item()) return false;
+    if (seen()?.of === sight() || access() !== "ask" || isPersonal(hostOf(at.url))) return false;
+    return attachments.length === 0 && !aboutPage(text) && couldBeAbout(text);
+  });
+  /** Looks at the page on this computer, and adds nothing. A page that can't be read tells nothing. */
+  async function look(): Promise<void> {
+    const at = here();
+    const of = sight();
+    if (!at) return;
+    const page = await reader()
+      .take(at.id, "page")
+      .catch(() => null);
+    if (of === sight()) setSeen({ of, words: vocabulary(page ? words(page) : "") });
+  }
 
   const state = (): PageState => {
     // Looking whether a page has changed is not worth a word until it holds up Send.
@@ -332,6 +375,14 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
       onCleanup(() => clearTimeout(wait));
     }),
   );
+  // Only once per page, and only when someone has stopped typing a question.
+  createEffect(
+    on([unsure, sight, () => draft().text], ([looks]) => {
+      if (!looks || !shown() || busy()) return;
+      const wait = setTimeout(() => void look(), PAUSE);
+      onCleanup(() => clearTimeout(wait));
+    }),
+  );
   // What the person adds instead of a page that can't be read is their answer to that.
   createEffect(
     on(
@@ -376,6 +427,7 @@ export function createPage(pageId: () => string | null, shown: () => boolean) {
     setBusy("sending");
     const mine = job;
     const added = await allRead();
+    if (added && unsure()) await look();
     if (mine === job) setBusy(null);
     if (!added || mine !== job) return false;
     const wants = need();

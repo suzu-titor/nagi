@@ -1,11 +1,12 @@
 import { createResource, createSignal, For, Show } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { session, workspace } from "../../lib/app-state";
 import type { AgentRun } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, Dialog, Icon, IconButton, type IconName, showToast } from "../../ui";
 import type { ConversationProps } from "./Conversation";
 import { briefFrom, toNote } from "./citations";
 import { HandOver, type Helper, HelperList } from "./Helpers";
+import { LimitBanner, parseLimitReset } from "./LimitBanner";
 import { Offer, offered } from "./Offer";
 import { Proposal } from "./Proposal";
 import { Reply } from "./Reply";
@@ -19,6 +20,7 @@ import {
   rewindThread,
 } from "./state";
 import { isActive, isSource, replyText } from "./turn";
+import { isUpload, pictureOf } from "./uploads";
 import { files, firstLine, REVIEW, STATE } from "./words";
 
 const FOLD_CHARS = 420;
@@ -86,6 +88,11 @@ export function RunView(props: {
   /** Set when it was still going as it came on screen, so what arrives is shown arriving. */
   const live = isActive(props.run.state);
   const reply = () => replyText(props.run);
+  const uploads = () => props.run.context.filter(isUpload);
+  const uploadNames = () =>
+    uploads()
+      .map((u) => u.title)
+      .join(", ");
   const longMine = () =>
     props.build &&
     (props.run.text.length > FOLD_CHARS || props.run.text.split("\n").length > FOLD_LINES);
@@ -117,8 +124,13 @@ export function RunView(props: {
     }
   };
   const build = () => {
-    prepareBuild([briefFrom(props.run)]);
-    props.surface.onBuild();
+    const brief = briefFrom(props.run);
+    if (session.layout === "build") {
+      // Here it is the next request of this very conversation.
+      prepareBuild([brief]);
+      return props.surface.onBuild();
+    }
+    void import("../handoff/start").then((s) => s.buildFrom([brief]));
   };
   const [looking, setLooking] = createSignal(false);
   const research = async () => {
@@ -201,9 +213,32 @@ export function RunView(props: {
       data-live={live ? "" : undefined}
     >
       <div class="cv-mine" data-folded={longMine() && !mineOpen() ? "" : undefined}>
-        <p>
-          <span class="cv-mine-text">{props.run.text}</span>
-        </p>
+        <Show when={props.build && uploads().length > 0}>
+          <div class="wk-mine-uploads">
+            <For each={uploads()}>
+              {(item) => (
+                <Show
+                  when={item.kind === "image" && pictureOf(item.id)}
+                  fallback={
+                    <span class="wk-mine-file">
+                      <Icon name="file" size={13} />
+                      <span>{item.title}</span>
+                    </span>
+                  }
+                >
+                  {(src) => (
+                    <img class="wk-mine-img" src={src()} alt={item.title} title={item.title} />
+                  )}
+                </Show>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={props.run.text.trim() || !uploads().length}>
+          <p>
+            <span class="cv-mine-text">{props.run.text || uploadNames()}</span>
+          </p>
+        </Show>
         <div class="cv-mine-acts">
           <Show when={longMine()}>
             <button
@@ -283,18 +318,25 @@ export function RunView(props: {
             </p>
           }
         >
-          <div class="wk-error" role="status" data-state={props.run.state}>
-            <Icon name="alert" size={15} />
-            <span class="wk-error-text">
-              {STATE[props.run.state]}
-              <Show when={props.run.message}>. {props.run.message}</Show>
-            </span>
-            <Show when={!activeRun()}>
-              <Button kind="quiet" onClick={retry}>
-                Retry
-              </Button>
-            </Show>
-          </div>
+          <Show
+            when={parseLimitReset(props.run.message).isLimit}
+            fallback={
+              <div class="wk-error" role="status" data-state={props.run.state}>
+                <Icon name="alert" size={15} />
+                <span class="wk-error-text">
+                  {STATE[props.run.state]}
+                  <Show when={props.run.message}>. {props.run.message}</Show>
+                </span>
+                <Show when={!activeRun()}>
+                  <Button kind="quiet" onClick={retry}>
+                    Retry
+                  </Button>
+                </Show>
+              </div>
+            }
+          >
+            <LimitBanner run={props.run} onRetry={retry} />
+          </Show>
         </Show>
       </Show>
       <Show when={!active() && outcome()}>{(text) => <p class="cv-state">{text()}</p>}</Show>

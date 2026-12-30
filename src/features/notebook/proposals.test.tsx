@@ -13,14 +13,14 @@ import { setSession, setWorkspace } from "../../lib/app-state";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { flushAll } from "../../lib/flush";
 import { call } from "../../lib/ipc";
-import { conversation, openThread, showWorkspace, startTask } from "../conversation";
+import { conversation, openThread, showWorkspace } from "../conversation";
 import { receive, setConversation, setProviders } from "../conversation/state";
+import { looking } from "../handoff/looking";
 import { replyForPage, resetAsks } from "./asks";
 import { liveEditor } from "./editor/PageEditor";
 import { Notebook } from "./Notebook";
 
 prepareDom();
-const built = vi.fn();
 const BODY = "Before.\n\nThe tide turns twice.[^aaaaaa]\n\nAfter.";
 const PASSAGE = "The tide turns twice.[^aaaaaa]";
 let count = 0;
@@ -45,15 +45,7 @@ async function open(
   setWorkspace(project("w1"));
   setSession({ openNotebookId: book, openNoteId: id });
   await openThread("t1");
-  render(() => (
-    <Notebook
-      workspaceId="w1"
-      full={false}
-      onFull={() => {}}
-      onOpenUrl={() => {}}
-      onBuild={built}
-    />
-  ));
+  render(() => <Notebook workspaceId="w1" full={false} onFull={() => {}} onOpenUrl={() => {}} />);
   await screen.findByRole("textbox", { name: "Page text" });
   return { native, id };
 }
@@ -85,7 +77,6 @@ const reply = (run: AgentRun, text: string) => {
 describe("asking Nagi in a page", () => {
   beforeEach(() => {
     resetAsks();
-    built.mockReset();
   });
 
   it("sends only the selected part and the sources it cites, and changes nothing", async () => {
@@ -273,8 +264,10 @@ describe("asking Nagi in a page", () => {
     await waitFor(() => expect(native.called("agent_providers")).toHaveLength(1));
     select(PASSAGE);
     const bar = await screen.findByRole("toolbar", { name: "Selected text" });
-    const said = bar.getAttribute("aria-describedby") ?? "";
-    expect(document.getElementById(said)?.textContent).toBe("Goes to Claude Code");
+    const said = () => bar.getAttribute("aria-describedby") ?? "";
+    await waitFor(() =>
+      expect(document.getElementById(said())?.textContent).toBe("Goes to Claude Code"),
+    );
     fireEvent.click(await button("Rewrite"));
     const reply = await screen.findByRole("region", { name: "Rewritten passage" });
     expect(reply.querySelector("header")?.textContent).toContain("Claude Code");
@@ -324,12 +317,8 @@ describe("asking Nagi in a page", () => {
     reply(run, "**Goal**\n\nShow both tides.");
     // The selection bar is gone, so this is the proposal's own button.
     fireEvent.click(await button("Build from this"));
-    expect(built).toHaveBeenCalledOnce();
-    expect(conversation.open?.draft.mode).toBe("ask");
-    setSession("layout", "build");
-    await startTask();
-    await waitFor(() => expect(conversation.open?.draft.mode).toBe("build"));
-    expect(conversation.open?.draft.attachments[0]).toMatchObject({
+    await waitFor(() => expect(looking()?.kind).toBe("build"));
+    expect(looking()?.items[0]).toMatchObject({
       title: `Brief from ${id}`,
       content: "**Goal**\n\nShow both tides.",
     });

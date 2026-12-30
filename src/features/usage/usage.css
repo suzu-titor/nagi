@@ -1,0 +1,283 @@
+/* What is used of the plans, and what Nagi did. Every mark is one neutral colour, because each
+   picture shows one thing. */
+.use-asked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.use-asked .st-note {
+  margin: 0;
+}
+.use-asked .ui-button {
+  flex: none;
+}
+.use-plan {
+  padding: 14px 0;
+}
+.use-plan + .use-plan {
+  border-top: 1px solid var(--line);
+}
+.use-plan h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: inherit;
+  font-weight: 600;
+}
+.use-plan h4 small {
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 400;
+}
+.use-limit {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 96px;
+  align-items: center;
+  gap: 0 14px;
+  padding: 6px 0;
+}
+.use-limit > span {
+  color: var(--ink-2);
+}
+.use-limit > strong {
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+.use-limit > small {
+  grid-column: 2 / -1;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.use-meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--track);
+}
+.use-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ink-2);
+}
+.use-limit[data-state="full"] .use-meter i {
+  background: var(--danger);
+}
+.use-limit[data-state="full"] > strong {
+  color: var(--danger);
+}
+
+/* What to show ---------------------------------------------------- */
+.use-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 6px 0 14px;
+  border: 0;
+}
+.use-choices > :last-child {
+  margin-left: auto;
+}
+.use-by {
+  margin: 26px 0 6px;
+  font-size: inherit;
+  font-weight: 600;
+}
+.use-notes {
+  margin-top: 22px;
+}
+
+/* A column for each day ------------------------------------------- */
+.use-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 10px;
+  margin-top: 18px;
+  border-radius: var(--radius-s);
+  outline-offset: 6px;
+}
+.use-axis {
+  position: relative;
+  /* As wide as its longest word, which itself takes no room. */
+  min-width: 48px;
+  height: 150px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.use-axis span {
+  position: absolute;
+  right: 0;
+  translate: 0 50%;
+  white-space: nowrap;
+}
+.use-plot {
+  position: relative;
+  display: flex;
+  height: 150px;
+}
+.use-plot hr {
+  position: absolute;
+  inset-inline: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.use-day {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  /* Half of the two pixels between neighbours. */
+  padding: 0 1px;
+}
+.use-day i {
+  z-index: 1;
+  width: 100%;
+  max-width: 18px;
+  border-radius: 4px 4px 0 0;
+  background: var(--control-line);
+}
+.use-day[data-on] i {
+  background: var(--ink);
+}
+.use-day[data-on]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--hover);
+}
+.use-day small {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.use-day small[data-end] {
+  right: 0;
+  left: auto;
+  translate: 0 0;
+}
+.use-said {
+  grid-column: 2;
+  margin-top: 26px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.use-said strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Parts on one baseline ------------------------------------------- */
+.use-parts li {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: 14px;
+  min-height: 28px;
+}
+.use-parts span {
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.use-parts i {
+  display: block;
+  min-width: 2px;
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--control-line);
+}
+.use-parts strong {
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+/* The same as a table --------------------------------------------- */
+.use-table {
+  overflow-x: auto;
+  margin-top: 18px;
+}
+.use-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}
+.use-table :is(th, td) {
+  padding: 7px 0 7px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.use-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.use-table thead th {
+  color: var(--ink-3);
+}
+.use-table thead th:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 479px) {
+  .use-asked {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .use-limit {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 14px;
+  }
+  .use-limit > strong {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .use-limit > :is(.use-meter, small) {
+    grid-column: 1 / -1;
+  }
+  .use-choices > :last-child {
+    margin-left: 0;
+  }
+  .use-parts li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 14px;
+    padding: 5px 0;
+  }
+  .use-parts li > div {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+@media (forced-colors: active) {
+  .use-meter {
+    border: 1px solid CanvasText;
+  }
+  .use-meter i,
+  .use-day i,
+  .use-parts i {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+  .use-day[data-on] i {
+    background: Highlight;
+  }
+}

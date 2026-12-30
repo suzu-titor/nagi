@@ -72,6 +72,7 @@ pub(super) fn add(
     mode: &str,
 ) -> Result<()> {
     session::prompt(text, context)?;
+    crate::notes::unseen::check_context(store, context)?;
     let db = store.conn();
     let info = threads::find(&db, thread)?;
     if !matches!(mode, "build" | "ask")
@@ -87,10 +88,11 @@ pub(super) fn add(
     })?;
     let mut options = threads::parse_draft(&draft, mode);
     if options.mode != mode || options.provider.is_none() {
-        if let Some((provider,model,effort))=db.query_row("SELECT provider,model,effort FROM agent_runs WHERE thread_id=?1 AND mode=?2 ORDER BY queued_at DESC,rowid DESC LIMIT 1",[thread,mode],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?{
+        if let Some((provider,model,effort,fast))=db.query_row("SELECT provider,model,effort,fast FROM agent_runs WHERE thread_id=?1 AND mode=?2 ORDER BY queued_at DESC,rowid DESC LIMIT 1",[thread,mode],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?{
             options.provider=Some(provider);
             options.model=model;
             options.effort=effort;
+            options.fast=fast;
         }else{
             let key=if mode=="build"{"buildProvider"}else{"askProvider"};
             let settings:String=db.query_row("SELECT value FROM settings WHERE key='preferences'",[],|r|r.get(0)).optional()?.unwrap_or_default();
@@ -98,6 +100,7 @@ pub(super) fn add(
             options.provider=settings["ai"][key].as_str().map(Into::into);
             options.model=None;
             options.effort=None;
+            options.fast=None;
         }
     }
     if options.provider.is_none() {
@@ -105,6 +108,18 @@ pub(super) fn add(
             "Choose an agent for this message first.".into(),
         ));
     }
+    put(&db, thread, text, context, mode, options)
+}
+
+/// Adds a message with everything that was chosen for it.
+pub(super) fn put(
+    db: &Connection,
+    thread: &str,
+    text: &str,
+    context: &[ContextAttachment],
+    mode: &str,
+    mut options: ThreadDraft,
+) -> Result<()> {
     options.text.clear();
     options.attachments.clear();
     if db.execute("INSERT INTO waiting_messages(id,thread_id,text,context,mode,queued_at,options)
@@ -122,7 +137,7 @@ pub(super) fn claim(db: &Connection, thread: &str, id: &str, version: i64) -> Re
     Ok(())
 }
 
-fn tell(app: &AppHandle, thread: &str) {
+pub(super) fn tell(app: &AppHandle, thread: &str) {
     crate::windowing::tell(app, "queue:changed", json!({"threadId":thread}));
 }
 
@@ -161,6 +176,7 @@ fn send(core: &Core, store: &Store, thread: &str) -> Result<()> {
     let message = Message {
         model: options.model,
         effort: options.effort,
+        fast: options.fast,
         prompt,
         current: None,
         text: item.text,
@@ -204,7 +220,7 @@ fn send(core: &Core, store: &Store, thread: &str) -> Result<()> {
     Ok(())
 }
 
-fn pump(core: &Core, thread: &str) -> Result<()> {
+pub(super) fn pump(core: &Core, thread: &str) -> Result<()> {
     if core.agents.any(|_, r| r.thread_id == thread) {
         return Ok(());
     }
@@ -297,6 +313,7 @@ pub fn queue_edit(
     context: Vec<ContextAttachment>,
 ) -> Result<Queue> {
     session::prompt(&text, &context)?;
+    crate::notes::unseen::check_context(&store, &context)?;
     let thread=store.conn().query_row("UPDATE waiting_messages SET text=?2,context=?3,version=version+1 WHERE id=?1 RETURNING thread_id",params![id,text,serde_json::to_string(&context)?],|r|r.get(0)).optional()?.ok_or_else(missing)?;
     refresh(app, thread)
 }

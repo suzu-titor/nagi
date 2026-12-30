@@ -17,6 +17,7 @@ import {
   closeTab,
   navigateInput,
   newTab,
+  pageThere,
   reopenTab,
   selectTab,
 } from "./features/browser";
@@ -31,11 +32,20 @@ import {
   TerminalPane,
 } from "./features/build";
 import { attachContextMenu } from "./features/context-menu";
-import { attachConversationEvents, onRevealPage, showWorkspace } from "./features/conversation";
+import {
+  attachConversationEvents,
+  loadProviders,
+  onRevealPage,
+  showWorkspace,
+} from "./features/conversation";
+import { followAsked } from "./features/handoff/asked";
+import { followService } from "./features/handoff/service";
 import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
 import { ManagerSheet } from "./features/passwords/ManagerSheet";
+import { attachPlayer } from "./features/player";
+import { followProviders } from "./features/providers/state";
 import { showCitedInResearch } from "./features/research";
 import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
@@ -43,7 +53,6 @@ import {
   bookmarks,
   CaptionButtons,
   type ConversationPaneProps,
-  endYouTime,
   Greeting,
   missedPassage,
   type NotebookPaneProps,
@@ -59,8 +68,14 @@ import {
   useRequests,
   useWindowFrame,
 } from "./features/shell";
+import { keepPlace } from "./features/shell/places";
+import { attachSiteIcons } from "./features/shell/site-icons";
+import { leaving } from "./features/shell/way-back";
 import { prepareSky } from "./features/sky";
+import { dismissArchivedProject, loadSpaces, SpaceDialogs } from "./features/spaces";
 import { unkeptNotes } from "./features/sticky";
+import { askWhetherHere } from "./features/t3";
+import { useBuild } from "./features/t3/follow";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import { useWindows } from "./features/windows/follow";
@@ -71,6 +86,7 @@ import {
   openWorkspace,
   previewTabId,
   runtime,
+  session,
   setSession,
   setSettings,
   setTabs,
@@ -148,19 +164,22 @@ const actions: ShellActions = {
     setTabs((t) => t.id === id, pinned ? { pinned, groupId: null } : { pinned });
   },
   keepSelection: async (id) => keep(await call("browser_capture_selection", { id })),
-  openWorkspace: async (target) => {
-    // Going to a project any other way ends You Time as well.
-    if (target.path !== null) endYouTime();
+  openWorkspace: async (target, at) => {
     await Promise.all([flushAll(), endPreview()]);
-    await openWorkspace(target);
+    keepPlace();
+    leaving(target);
+    await openWorkspace(target, { at });
+    dismissArchivedProject(target.id);
     await freshStart(actions);
+    // Modes come back with what was open in them last, which is this now.
+    void loadSpaces().catch(() => {});
   },
   closeWorkspace: async () => {
-    endYouTime();
     await comeHome();
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
-    setWorkspaces(await call("workspace_list"));
+    const [all] = await Promise.all([call("workspace_list"), loadSpaces()]);
+    setWorkspaces(all);
   },
 };
 
@@ -203,6 +222,10 @@ const realPanes: ShellPanes = {
   terminal: TerminalPane,
 };
 
+const HandoffSheet = lazy(async () => ({
+  default: (await import("./features/handoff/HandoffSheet")).HandoffSheet,
+}));
+
 /** `panes` replaces some of the real ones, for the browser-only preview of the interface. */
 export default function App(props: {
   panes?: Partial<ShellPanes>;
@@ -228,8 +251,28 @@ export default function App(props: {
   useWindows(actions, setUnsaved);
   if (isMain()) {
     useNotices(actions);
+    followService();
     useApps({
       openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+    });
+    const isAt = (tab: { id: string; url: string }, place: string) =>
+      (runtime[tab.id]?.url ?? tab.url).startsWith(place);
+    useBuild({
+      openTab: (url) => void attempt("Couldn't open that page", () => showPage(url, null, actions)),
+      openPage: async (workspaceId, url) => {
+        const all = await call("workspace_list");
+        setWorkspaces(all);
+        const target = all.find((one) => one.id === workspaceId);
+        if (target && workspace()?.id !== workspaceId) await actions.openWorkspace(target);
+        const known = tabs.find((tab) => isAt(tab, url));
+        await showPage(known ? null : url, known?.id ?? null, actions);
+        if (known) await actions.reload(known.id);
+      },
+      refreshPages: (origin) => {
+        for (const tab of tabs) {
+          if (isAt(tab, `${origin}/`)) void Promise.resolve(actions.reload(tab.id)).catch(() => {});
+        }
+      },
     });
   }
   createEffect(() => {
@@ -258,6 +301,10 @@ export default function App(props: {
       attachBrowserEvents(),
       attachConversationEvents(),
       attachFind(),
+      attachPlayer(),
+      followAsked(),
+      followProviders(),
+      attachSiteIcons(),
       on("browser:shortcut", ({ combo, tabId }) => void runCombo(combo, tabId)),
       on("browser:action", runPageAction),
       on(
@@ -284,6 +331,8 @@ export default function App(props: {
         call("settings_load"),
         call("workspace_list"),
         call("storage_recovery"),
+        loadSpaces(),
+        isMain() ? askWhetherHere() : undefined,
       ]);
       setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);
@@ -302,9 +351,13 @@ export default function App(props: {
     if (begin) await attempt("Couldn't free that tab", settleIn);
     if (!workspace()) await prepareSky();
     setReady(true);
+    if (!begin) void loadProviders().catch(() => {});
     if (!props.panes) void tellNews();
-    // The window opens on this picture.
-    onFirstPicture(() => void call("app_ready").catch(() => {}));
+    // The window opens on this picture. One made for a tab has the tab's page in it.
+    onFirstPicture(() => {
+      const shown = tabsOnly() ? pageThere(session.activeTabId) : Promise.resolve();
+      void shown.then(() => call("app_ready")).catch(() => {});
+    });
     requestAnimationFrame(() => {
       requestIdleCallback(() => {
         void Conversation.preload();
@@ -331,9 +384,11 @@ export default function App(props: {
         </Show>
         <SettingsLayers actions={actions} />
         <News />
+        <SpaceDialogs actions={actions} />
         <Show when={workspace()}>
           <SaveToNotebook onShow={showNotebook} />
           <ResearchDialogs />
+          <HandoffSheet />
         </Show>
       </Show>
       <Dialog

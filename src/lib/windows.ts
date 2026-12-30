@@ -106,6 +106,8 @@ export function say(said: Said): void {
 
 /** Longer than starting anything takes. */
 const PATIENCE = 60_000;
+/** A build may first set up a copy of its project. Asked twice, it would begin twice. */
+const LONGER: Record<string, number> = { startBuild: 330_000 };
 
 /**
  * Has the main window do some work that must go on when this one closes. What goes with it and
@@ -121,7 +123,7 @@ export function askMain<T>(work: string, ...given: unknown[]): Promise<T> {
     const late = setTimeout(() => {
       end();
       fail(new AppError("internal", "Nagi's main window did not answer. Try again."));
-    }, PATIENCE);
+    }, LONGER[work] ?? PATIENCE);
     const stop = hear((said) => {
       if (said.kind !== "answer" || said.id !== id) return;
       end();

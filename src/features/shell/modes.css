@@ -1,0 +1,349 @@
+/* Modes along the top of the sidebar ----------------------------------- */
+.mo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  overflow: hidden;
+}
+.mo-mark {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  transition:
+    background var(--t-hover) var(--ease),
+    color var(--t-hover) var(--ease),
+    scale var(--t-press) var(--ease);
+}
+.mo-mark:hover {
+  background: color-mix(in oklab, var(--tint) 20%, transparent);
+  color: var(--ink);
+}
+/* The open one spells itself out, and its colour goes on in the projects below. */
+.mo-mark[aria-current] {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px 0 8px;
+  background: color-mix(in oklab, var(--tint) 34%, transparent);
+  color: var(--ink);
+}
+.mo-mark[aria-current]:hover {
+  background: color-mix(in oklab, var(--tint) 44%, transparent);
+}
+.mo-mark .ui-icon {
+  flex: none;
+}
+.mo-mark[data-over] {
+  background: color-mix(in oklab, var(--tint) 46%, transparent);
+  color: var(--ink);
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.mo-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-more {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+}
+/* Who is at work there, small enough to be left alone. */
+.mo-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 50%;
+  background: var(--chrome);
+}
+.mo-dot[data-kind="needs"] {
+  border-color: var(--marked-edge);
+  background: var(--marked-edge);
+}
+.mo-dot[data-kind="finished"] {
+  background: var(--ink-3);
+}
+.mo-dot[data-kind="stopped"] {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+/* Projects ------------------------------------------------------------- */
+.sb-places {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden auto;
+  /* Room for focus rings. */
+  margin: 4px -2px 0;
+  padding: 2px 2px 14px;
+  scroll-padding-block: 40px 16px;
+  mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+}
+.pj {
+  position: relative;
+  flex: none;
+  border-radius: var(--radius-m);
+  corner-shape: var(--curve);
+}
+/* The open project is a tray that carries its tabs, so nothing has to be indented. */
+.pj[data-active][data-tint] {
+  --tray: color-mix(in oklab, var(--tint) 17%, var(--chrome));
+  /* On a dark tray the usual greys would be darker than what they lie on. */
+  --current: light-dark(#fbfbfa, color-mix(in oklab, #fff 16%, var(--tray)));
+  --lit: light-dark(rgb(251 251 250 / 0.45), rgb(255 255 255 / 0.07));
+  background: var(--tray);
+}
+.pj[data-active][data-tint][data-open] {
+  margin-block: 4px;
+  padding-bottom: 4px;
+}
+.pj[data-active][data-tint]:first-child {
+  margin-top: 0;
+}
+.pj-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  border-radius: inherit;
+}
+/* The name stays while a long list of its tabs goes by. */
+.pj[data-active][data-open] > .pj-head {
+  position: sticky;
+  z-index: 2;
+  top: -2px;
+  background: var(--tray, var(--chrome));
+}
+.pj-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 6px;
+  border-radius: var(--radius-s);
+  color: var(--ink-2);
+  font-weight: 500;
+  text-align: left;
+  touch-action: none;
+}
+.pj:not([data-active]) > .pj-head:hover .pj-main {
+  background: var(--lit);
+  color: var(--ink);
+}
+.pj[data-active] > .pj-head .pj-main {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* What is in no project is a plain list, not a container like the others. */
+.pj:not([data-project]) {
+  margin-top: 6px;
+}
+.pj:not([data-project]):first-child {
+  margin-top: 0;
+}
+.pj:not([data-project]) .pj-main {
+  padding-left: 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 500;
+}
+.pj:not([data-project]) > .pj-head:hover .pj-main {
+  color: var(--ink);
+}
+.pj-count {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.pj-work {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.pj-work .bw-glyph {
+  width: 16px;
+  height: 16px;
+}
+.pj-tools {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  opacity: 0;
+}
+.pj[data-active] > .pj-head .pj-tools {
+  position: static;
+}
+.pj-head:is(:hover, :focus-within) .pj-tools {
+  opacity: 1;
+}
+.pj-tools .ui-icon-button,
+.pj-new.ui-icon-button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.pj-new.ui-icon-button {
+  margin-right: 4px;
+}
+/* The buttons take the place of the count, not of the name. */
+.pj:not([data-active]) > .pj-head:is(:hover, :focus-within):has(.pj-tools > *) .pj-main {
+  padding-right: 60px;
+}
+.pj:not([data-active]) > .pj-head:is(:hover, :focus-within) .pj-tools:not(:empty) {
+  background: none;
+}
+.pj:not([data-active]) > .pj-head:is(:hover, :focus-within):has(.pj-tools > *) .pj-count {
+  display: none;
+}
+.pj[data-tint] > .pj-tabs {
+  padding: 0 4px;
+}
+/* The tabs of a project that is not open are quieter than those of the one that is. */
+.pj[data-project]:not([data-active]) > .pj-tabs {
+  position: relative;
+  padding: 0 0 6px 12px;
+}
+.pj[data-project]:not([data-active]) > .pj-tabs::before {
+  position: absolute;
+  inset: 2px auto 8px 15px;
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in oklab, var(--tint) 55%, transparent);
+  content: "";
+}
+.pj[data-project]:not([data-active]) .sb-list {
+  padding-left: 10px;
+}
+.pj[data-over] {
+  background: color-mix(in oklab, var(--tint, var(--ink-3)) 26%, var(--chrome));
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.sb-places .sb-list[data-dragging] :is(.sb-row, .sb-group)[data-lifted],
+.pj[data-lifted] {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+.pj[data-lifted] {
+  background: var(--raised);
+  box-shadow: var(--lift), var(--float-shadow-small);
+}
+/* The name of the place it would go to can be read through it. */
+.sb-places:has(.pj[data-over]) .sb-list[data-dragging] :is(.sb-row, .sb-group)[data-lifted] {
+  opacity: 0.55;
+}
+.pj[data-lifted] > .pj-head {
+  background: none;
+}
+/* Where a lifted project would go. */
+.pj:is([data-before], [data-after])::after {
+  position: absolute;
+  z-index: 3;
+  right: 6px;
+  left: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-3);
+  content: "";
+}
+.pj[data-before]::after {
+  top: -2px;
+}
+.pj[data-after]::after {
+  bottom: -2px;
+}
+.pj-note {
+  flex: none;
+  margin: 8px 8px 0;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
+.pj-add {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-3);
+  text-align: left;
+}
+.pj-add:hover {
+  background: var(--lit);
+  color: var(--ink);
+}
+
+/* At the start of tabs along the top: whose they are. */
+.pj-chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 190px;
+  height: 30px;
+  margin-right: 2px;
+  padding: 0 9px 0 5px;
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  font-weight: 600;
+}
+.pj-chip[data-tint] {
+  background: color-mix(in oklab, var(--tint) 17%, var(--chrome));
+}
+.pj-chip:hover {
+  background: color-mix(in oklab, var(--tint, var(--ink-3)) 28%, var(--chrome));
+}
+.pj-chip .sb-label {
+  flex: 0 1 auto;
+}
+.sh-strip[data-full] .pj-chip {
+  max-width: 120px;
+}
+.sh[data-compact-tabs] .pj-head,
+.sh[data-compact-tabs] .sb-places :is(.sb-row, .sb-group) {
+  height: 28px;
+}
+.sh[data-compact-tabs] .pj-main {
+  height: 28px;
+}
+
+@media (forced-colors: active) {
+  .mo-mark[aria-current],
+  .pj[data-active][data-tint],
+  .pj[data-over],
+  .pj-chip {
+    border: 1px solid CanvasText;
+  }
+  .mo-dot {
+    border-color: CanvasText;
+  }
+}

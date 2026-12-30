@@ -1,6 +1,7 @@
 //! The list of all conversations: what the person has marked, snoozed, ordered,
 //! and how projects look or are added in it.
 use super::{
+    groups::{self, ThreadGroup},
     protocol::Provider,
     schedule::{Agents, Permission},
     threads::{self, ThreadSummary},
@@ -35,6 +36,8 @@ pub struct ProjectLook {
     pub branch: Option<String>,
     /// A `data:` address, so that no page can ever ask for the file.
     pub logo: Option<String>,
+    /// Optional icon name (`icon:folder`) or emoji (`emoji:🧭`) when no picture is set.
+    pub icon: Option<String>,
     pub folded: bool,
     pub default_place: Option<String>,
     pub default_provider: Option<String>,
@@ -47,6 +50,16 @@ pub struct ProjectLook {
 pub struct Rail {
     pub projects: Vec<ProjectLook>,
     pub threads: Vec<ThreadSummary>,
+    pub groups: Vec<ThreadGroup>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubRepo {
+    pub name_with_owner: String,
+    pub url: String,
+    pub description: Option<String>,
+    pub is_private: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -108,17 +121,18 @@ pub fn load(store: &Store, agents: &Agents) -> Result<Rail> {
         String,
         String,
         bool,
+        Option<String>,
         bool,
         Option<String>,
         Option<String>,
         Option<String>,
         Option<String>,
     );
-    let (rows, threads) = {
+    let (rows, threads, groups) = {
         let conn = store.conn();
         let rows: Vec<Row> = conn
             .prepare(
-                "SELECT w.id, w.path, COALESCE(l.logo, 0), COALESCE(l.folded, 0),
+                "SELECT w.id, w.path, COALESCE(l.logo, 0), l.icon, COALESCE(l.folded, 0),
                         l.default_place, l.default_provider, l.default_model, l.default_permission
                  FROM workspaces w LEFT JOIN project_looks l ON l.workspace_id = w.id
                  WHERE w.path IS NOT NULL ORDER BY w.last_opened_at DESC",
@@ -133,10 +147,15 @@ pub fn load(store: &Store, agents: &Agents) -> Result<Rail> {
                     r.get(5)?,
                     r.get(6)?,
                     r.get(7)?,
+                    r.get(8)?,
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        (rows, threads::summaries(&conn, agents, None)?)
+        (
+            rows,
+            threads::summaries(&conn, agents, None)?,
+            groups::list(&conn)?,
+        )
     };
     let projects = rows
         .into_iter()
@@ -145,6 +164,7 @@ pub fn load(store: &Store, agents: &Agents) -> Result<Rail> {
                 id,
                 path,
                 logo,
+                icon,
                 folded,
                 default_place,
                 default_provider,
@@ -157,6 +177,7 @@ pub fn load(store: &Store, agents: &Agents) -> Result<Rail> {
                     .then(|| fs::read(logo_file(store, &id)).ok())
                     .flatten()
                     .map(|png| format!("data:image/png;base64,{}", STANDARD.encode(png))),
+                icon,
                 workspace_id: id,
                 folded,
                 default_place,
@@ -166,7 +187,11 @@ pub fn load(store: &Store, agents: &Agents) -> Result<Rail> {
             },
         )
         .collect();
-    Ok(Rail { projects, threads })
+    Ok(Rail {
+        projects,
+        threads,
+        groups,
+    })
 }
 
 /// Settles what had no activity for this many days. Never what is pinned, snoozed,
@@ -443,6 +468,22 @@ pub fn remove_logo(store: &Store, workspace_id: &str) {
     let _ = fs::remove_file(logo_file(store, workspace_id));
 }
 
+/// Saves an icon (`icon:name`) or emoji (`emoji:...`) for a project, or clears it back to letters.
+pub fn set_icon(store: &Store, workspace_id: &str, icon: Option<&str>) -> Result<()> {
+    let clean = icon
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(32).collect::<String>());
+    let conn = store.conn();
+    ensure_project(&conn, workspace_id)?;
+    conn.execute(
+        "INSERT INTO project_looks (workspace_id, icon) VALUES (?1, ?2)
+         ON CONFLICT (workspace_id) DO UPDATE SET icon = ?2",
+        params![workspace_id, clean],
+    )?;
+    Ok(())
+}
+
 fn validate_folder_name(raw: &str) -> Result<String> {
     let name = raw.trim();
     if name.is_empty() || name.chars().count() > MAX_PROJECT_NAME {
@@ -531,6 +572,24 @@ pub fn validate_clone_url(raw: &str) -> Result<String> {
             }
         }
     }
+    // GitHub shorthand: owner/repo -> https://github.com/owner/repo.git
+    if !url.contains(':') {
+        if let Some((owner, repo)) = url.split_once('/') {
+            let clean_part = |s: &str| {
+                !s.is_empty()
+                    && !s.starts_with('.')
+                    && !s.starts_with('-')
+                    && s != "."
+                    && s != ".."
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            };
+            let repo_stem = repo.strip_suffix(".git").unwrap_or(repo);
+            if !repo.contains('/') && clean_part(owner) && clean_part(repo_stem) {
+                return Ok(format!("https://github.com/{owner}/{repo_stem}.git"));
+            }
+        }
+    }
     Err(AppError::Invalid(
         "Only HTTPS and SSH Git addresses are allowed.".into(),
     ))
@@ -596,6 +655,80 @@ pub fn create_project(store: &Store, parent_path: &str, name: &str) -> Result<Wo
         return Err(e);
     }
     workspace::open(store, &dir, false)
+}
+
+/// A project for something that is about to be built, so that nobody has to make a folder first.
+/// It gets a free name in Nagi's own folder. Nothing but a README is in it, so it is trusted.
+pub fn new_project(store: &Store, base: &Path, name: &str) -> Result<Workspace> {
+    let clean: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .take(60)
+        .collect();
+    let words = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = words.trim_matches(['.', ' ']);
+    // Windows keeps these names for devices, whatever follows the first dot.
+    let stem = words.split('.').next().unwrap_or("").trim().to_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    let name = match words {
+        "" => "New project".to_string(),
+        w if device => format!("{w} project"),
+        w => w.to_string(),
+    };
+    fs::create_dir_all(base)?;
+    let mut dir = base.join(&name);
+    let mut n = 2;
+    while let Err(e) = fs::create_dir(&dir) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists || n > 999 {
+            return Err(e.into());
+        }
+        dir = base.join(format!("{name} {n}"));
+        n += 1;
+    }
+    let title = dir.file_name().unwrap_or_default().to_string_lossy();
+    fs::write(dir.join("README.md"), format!("# {title}\n"))?;
+    // With Git its changes can be told apart. Without Git it can be built in all the same.
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "README.md"],
+        &[
+            "-c",
+            "user.name=Nagi",
+            "-c",
+            "user.email=nagi@local.invalid",
+            "commit",
+            "--no-gpg-sign",
+            "-qm",
+            "Initial commit",
+        ],
+    ] {
+        let done = safe_git()
+            .current_dir(&dir)
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .output();
+        if !done.is_ok_and(|o| o.status.success()) {
+            break;
+        }
+    }
+    workspace::open(store, &dir, true)
+}
+
+/// Where those projects are: a folder that is easy to find, or beside the data of a test.
+fn own_folder(store: &Store) -> Result<PathBuf> {
+    if std::env::var_os("NAGI_DATA_DIR").is_some() {
+        return Ok(store.1.join("projects"));
+    }
+    std::env::home_dir()
+        .map(|home| home.join("Nagi"))
+        .ok_or_else(|| AppError::Unavailable("Nagi could not find your home folder.".into()))
 }
 
 /// Clones an HTTPS or SSH Git repository into `parent_path` without running hooks or trusting it.
@@ -732,6 +865,67 @@ pub fn project_create(
     name: String,
 ) -> Result<Workspace> {
     create_project(&store, &parent_path, &name)
+}
+
+#[tauri::command(async)]
+pub fn project_new(store: State<'_, Store>, name: String) -> Result<Workspace> {
+    new_project(&store, &own_folder(&store)?, &name)
+}
+
+#[tauri::command(async)]
+pub fn project_set_icon(
+    store: State<'_, Store>,
+    workspace_id: String,
+    icon: Option<String>,
+) -> Result<()> {
+    set_icon(&store, &workspace_id, icon.as_deref())
+}
+
+/// Lists the signed-in user's GitHub repositories via `gh`, when `gh` is installed and signed in.
+pub fn list_github_repos(query: Option<&str>) -> Result<Vec<GithubRepo>> {
+    let mut cmd = Command::new("gh");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.env("GH_PROMPT_DISABLED", "1");
+    cmd.args([
+        "repo",
+        "list",
+        "--limit",
+        "25",
+        "--json",
+        "nameWithOwner,url,description,isPrivate",
+    ]);
+    let out = cmd.output().map_err(|_| {
+        AppError::Unavailable("GitHub CLI (gh) is not installed on this computer.".into())
+    })?;
+    if !out.status.success() {
+        return Err(AppError::Unavailable(
+            "Sign in with GitHub CLI (gh auth login) to browse your repositories, or paste a Git URL.".into(),
+        ));
+    }
+    let mut repos: Vec<GithubRepo> = serde_json::from_slice(&out.stdout).map_err(|_| {
+        AppError::Unavailable("Could not read repositories from GitHub CLI.".into())
+    })?;
+    if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
+        let lower = q.to_lowercase();
+        repos.retain(|r| {
+            r.name_with_owner.to_lowercase().contains(&lower)
+                || r.description
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains(&lower)
+        });
+    }
+    Ok(repos)
+}
+
+#[tauri::command(async)]
+pub fn github_repos(query: Option<String>) -> Result<Vec<GithubRepo>> {
+    list_github_repos(query.as_deref())
 }
 
 #[tauri::command(async)]

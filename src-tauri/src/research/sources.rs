@@ -306,6 +306,12 @@ pub fn add_source(
     let mut conn = store.conn();
     require_research(&conn, workspace_id, research_id)?;
     let from = origin(&conn, workspace_id, &new)?;
+    // A copy of a hidden page would be read with a research that is not hidden.
+    if let Some(note) = from.2.as_deref() {
+        if notes::unseen::unseen(&conn, note)? && !notes::unseen::unseen(&conn, research_id)? {
+            return Err(notes::unseen::refusal(&new.title));
+        }
+    }
     if let Some(id) = existing(&conn, research_id, new.kind, &from)? {
         return Ok(AddedSource {
             source: load(&conn, workspace_id, &id)?,

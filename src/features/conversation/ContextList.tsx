@@ -9,16 +9,13 @@ import type {
 import { call } from "../../lib/ipc";
 import { IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
+import { exactText } from "./exact";
 import { chosenProvider, draft, permission, removeContext, turn } from "./state";
-import { contextHead, contextKey, contextText, isKept, isSource, isTalk } from "./turn";
+import { contextKey, isKept, isSource, isTalk } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
 
-/** Exactly what an item adds to the message, with the lines Nagi puts above it. */
-export const exactText = (item: ContextAttachment) =>
-  [...contextHead(item), "", contextText(item)].join("\n");
-
-function missing(item: ContextAttachment): string | null {
+export function missing(item: ContextAttachment): string | null {
   if (!isSource(item)) return null;
   const { truncated, frames, fields, scans, transcript } = item.omitted;
   const parts = [
@@ -32,7 +29,7 @@ function missing(item: ContextAttachment): string | null {
 }
 
 /** How much of a page goes along, short enough to stand beside its name. */
-function extent(item: ContextAttachment): string {
+export function extent(item: ContextAttachment): string {
   if (!isSource(item)) return "";
   if (item.omitted.truncated) return "first part only";
   if (item.kind === "selection") return "selected text";
@@ -44,7 +41,7 @@ function extent(item: ContextAttachment): string {
 const pageOf = (item: ContextAttachment) =>
   isSource(item) && !isKept(item.source.url) && item.source.url;
 
-const kind = (item: ContextAttachment) => {
+export const kindOf = (item: ContextAttachment) => {
   if (isSource(item) && isKept(item.source.url)) return "Kept in Research";
   if (item.kind === "page") return `Page on ${siteName(item.source.url)}`;
   if (item.kind === "selection") return `Selected on ${siteName(item.source.url)}`;
@@ -178,7 +175,9 @@ export function ContextList(props: {
                   turn().carried.includes(item)
                     ? "sent before"
                     : turn().reports.includes(item)
-                      ? "helper's report"
+                      ? item.kind === "note"
+                        ? "research"
+                        : "helper's report"
                       : extent(item)
                 }
                 open={props.open === contextKey(item)}
@@ -213,7 +212,7 @@ export function ContextList(props: {
         {(item) => (
           <Detail>
             <p>
-              {kind(item())}. {size(exactText(item()).length)}, for{" "}
+              {kindOf(item())}. {size(exactText(item()).length)}, for{" "}
               {props.provider?.name ?? "the provider"}.{" "}
               <Show when={pageOf(item())}>
                 {(url) => (

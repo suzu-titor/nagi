@@ -1,9 +1,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Note, Notebook, PageCard } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
-import { noteToAttachment, writeAttachmentDrag } from "../conversation";
+import { addContext, focusComposer, noteToAttachment, writeAttachmentDrag } from "../conversation";
+import { showPanel } from "../shell/view";
 import { isTemplate } from "./cards";
-import { MiniCover } from "./library";
+import { HiddenMark, MiniCover } from "./library";
 import { ALL_PAGES, placePage, plainPages, templatePages, templatesIn } from "./linked";
 import { pageMenu } from "./page-menu";
 import { nameOf, pages } from "./pages";
@@ -30,6 +31,8 @@ export function newPageMenu(book: Notebook, add: (from: PageCard | null) => void
 export function Contents(props: {
   book: Notebook;
   current: string | null;
+  backLabel?: string;
+  hideBack?: boolean;
   onOpen: (id: string) => void;
   onNew: (from: PageCard | null) => void;
   onBack: () => void;
@@ -45,6 +48,13 @@ export function Contents(props: {
   /** Arrow keys go through every row. With Alt they move the page, and the keyboard goes along. */
   const key = (event: KeyboardEvent & { currentTarget: HTMLElement }, note: Note, at: number) => {
     if (event.ctrlKey || event.shiftKey || event.metaKey) return;
+    if (event.key === "a" && !event.altKey) {
+      event.preventDefault();
+      showPanel("agent");
+      addContext(noteToAttachment(note));
+      focusComposer();
+      return;
+    }
     const all = rows();
     const here = all.indexOf(event.currentTarget);
     const last = all.length - 1;
@@ -112,7 +122,7 @@ export function Contents(props: {
                 // One row takes Tab; arrow keys reach the others.
                 tabIndex={stop() === note.id ? 0 : -1}
                 aria-current={note.id === props.current ? "page" : undefined}
-                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown A"
                 title={nameOf(note)}
                 draggable={true}
                 onDragStart={(event) => {
@@ -139,12 +149,17 @@ export function Contents(props: {
   const choice = () => templatesIn(props.book.id).length > 0;
   return (
     <nav ref={nav} class="nb-contents" aria-label="Pages">
-      <button type="button" class="nb-back" onClick={() => props.onBack()}>
-        <Icon name="back" />
-        Notebooks
-      </button>
+      <Show when={!props.hideBack}>
+        <button type="button" class="nb-back" onClick={() => props.onBack()}>
+          <Icon name="back" />
+          {props.backLabel ?? "Notebooks"}
+        </button>
+      </Show>
       <MiniCover notebook={props.book} width={56} />
-      <h2>{nameOf(props.book)}</h2>
+      <h2>
+        {nameOf(props.book)}
+        <HiddenMark book={props.book} />
+      </h2>
       <button
         type="button"
         class="nb-row nb-all"

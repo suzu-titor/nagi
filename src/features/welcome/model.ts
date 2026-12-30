@@ -1,17 +1,17 @@
 /** The welcome's own rules and sentences, apart from how it looks. */
 import type { BringSource, Brought, T3Brought, T3Project } from "../../lib/commands/system";
+import type { Imported } from "../../lib/contracts";
 import type { Sun } from "../sky";
 
-export const STEPS = ["hello", "bring", "passwords", "look", "rest", "done"] as const;
+export const STEPS = ["hello", "providers", "bring", "modes", "done"] as const;
 export type Step = (typeof STEPS)[number];
 
 /** A day passes on the way: the sun over each step. The last one has the real sky. */
 export const SUNS: Record<Step, Sun | null> = {
   hello: { altitude: 0, rising: true },
-  bring: { altitude: 7, rising: true },
-  passwords: { altitude: 40, rising: true },
-  look: { altitude: 8, rising: false },
-  rest: { altitude: -1, rising: false },
+  providers: { altitude: 10, rising: true },
+  bring: { altitude: 38, rising: true },
+  modes: { altitude: 8, rising: false },
   done: null,
 };
 
@@ -45,6 +45,29 @@ export const messagesOf = (n: number) => (n ? count(n, "message") : "No messages
 /** The threads of a project that are not in Nagi yet and have a place to go to. */
 export const canCome = (project: T3Project): string[] =>
   project.here ? project.threads.filter((t) => !t.brought).map((t) => t.id) : [];
+
+/** What of T3 Code is still to come. */
+export function sayWaiting(projects: T3Project[] | null): string {
+  const from = projects?.map(canCome).filter((ids) => ids.length > 0) ?? [];
+  const threads = from.reduce((sum, ids) => sum + ids.length, 0);
+  if (threads)
+    return `${threadsOf(threads)} in ${count(from.length, "project")}. T3 Code keeps its own.`;
+  if (projects?.some((p) => p.threads.some((t) => t.brought))) return "All of them are in Nagi.";
+  return "Copy conversations into their projects in Build.";
+}
+
+/** What came over from a folder or an export of notes. */
+export function sayPages({ pages, notebooks, had, tables, leftOut }: Imported): string {
+  if (had && !pages)
+    return had === 1 ? "That page is in Nagi already." : "Those pages are in Nagi already.";
+  const said = [`${count(pages, "page")} in ${count(notebooks, "notebook")} of Study.`];
+  if (tables)
+    said.push(
+      `${count(tables, "table")} without pages stayed there, since Nagi has no tables like Notion's.`,
+    );
+  if (leftOut.length) said.push(`Not readable: ${leftOut.slice(0, 3).join(", ")}.`);
+  return said.join(" ");
+}
 
 /** What came over from T3 Code, where it is, and what did not make it. */
 export function sayThreads({ threads, settled, missed, shortened }: T3Brought): string {

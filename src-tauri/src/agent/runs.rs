@@ -3,7 +3,7 @@ use super::{
     acp, ask, delegate, grok, place,
     process::{self, Next, Ran},
     protocol::{self, AskCheck, Item, Parsed, Provider},
-    quiet,
+    quiet, reading,
     review::{remove_copy, Decision},
     schedule::{Agents, End, Lane, Permission, Reservation},
     sending,
@@ -39,6 +39,8 @@ pub(crate) struct Core {
 pub(crate) struct Message {
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Codex alone can be told. None leaves it to its own set-up.
+    pub fast: Option<bool>,
     pub text: String,
     pub prompt: String,
     pub context: Vec<ContextAttachment>,
@@ -107,7 +109,7 @@ fn check_message(message: &Message, provider: Provider, empty: &str) -> Result<(
 
 /// What is saved is what is sent, so this comes before saving.
 fn settle_wording(message: &mut Message, provider: Provider) {
-    if matches!(provider, Provider::Grok | Provider::Gemini) {
+    if matches!(provider, Provider::Grok | Provider::Gemini | Provider::Kimi) {
         message.prompt = grok::harmless(&message.prompt);
         message.current = message.current.as_deref().map(grok::harmless);
     }
@@ -175,15 +177,28 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
     if let Some((id, version)) = &message.waiting {
         super::queue::claim(&tx, &thread.id, id, *version)?;
     }
-    threads::touch(&tx, &thread, &message.text)?;
+    let title_seed = if !message.text.trim().is_empty() {
+        message.text.as_str()
+    } else {
+        message
+            .context
+            .iter()
+            .find_map(|c| match c {
+                ContextAttachment::Image { title, .. }
+                | ContextAttachment::Upload { title, .. } => Some(title.as_str()),
+                _ => None,
+            })
+            .unwrap_or("")
+    };
+    threads::touch(&tx, &thread, title_seed)?;
     if let Some(decision) = row.continues {
         decision.settle(&tx, "continued", &[])?;
     }
     tx.execute(
         "INSERT INTO agent_runs
          (id, thread_id, workspace_id, mode, provider, model, text, prompt, context, earlier,
-          target, state, parent_run_id, continued_from, queued_at, effort, permission)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+          target, state, parent_run_id, continued_from, queued_at, effort, permission, fast)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             row.id,
             place.thread_id,
@@ -202,6 +217,7 @@ fn save_new(store: &Store, row: &NewRow) -> Result<()> {
             now_ms(),
             message.effort,
             row.permission.map(Permission::id),
+            message.fast,
         ],
     )?;
     if let Some(work) = row.work {
@@ -360,8 +376,8 @@ fn place_lead(place: &Place) -> Option<&str> {
 
 /// Not every agent can work in Nagi's own copy, or follow every setting there.
 fn check_permission(provider: Provider, permission: Permission) -> Result<()> {
-    if provider == Provider::Gemini {
-        return Err(AppError::Unavailable(ask::GEMINI_COPY_REASON.into()));
+    if matches!(provider, Provider::Gemini | Provider::Kimi) {
+        return Err(AppError::Unavailable(ask::no_copy(provider)));
     }
     if provider == Provider::Codex && permission == Permission::All {
         return Err(AppError::Unavailable(ask::CODEX_ASKING_REASON.into()));
@@ -583,7 +599,9 @@ fn drive_build(
     })?;
     let (model, effort) = (req.message.model.as_deref(), req.message.effort.as_deref());
     match req.provider {
-        Provider::Gemini => return acp::run(core, id, req, &copy.root, permission),
+        Provider::Gemini | Provider::Kimi => {
+            return acp::run(core, id, req, &copy.root, permission)
+        }
         Provider::Grok if !isolated => return acp::run(core, id, req, &copy.root, permission),
         Provider::Grok => {
             command.args(grok::build_args(model, effort));
@@ -662,15 +680,19 @@ fn drive(
 /* Asking ------------------------------------------------------------------ */
 
 pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
-    match req.provider {
-        Provider::Codex => Err(ask::CODEX_READING_REASON),
-        Provider::Gemini => Err(ask::GEMINI_READING_REASON),
-        Provider::Claude | Provider::Grok => Ok(()),
+    if req.provider == Provider::Gemini {
+        return Err(AppError::Unavailable(ask::GEMINI_READING_REASON.into()));
     }
-    .map_err(|why| AppError::Unavailable(why.into()))?;
     check_message(&req.message, req.provider, "Write a question first.")?;
     if let Some(target) = &req.target {
         threads::validate_note_target(target)?;
+        core.store.with(|s| {
+            let hidden = crate::notes::unseen::unseen(&s.conn(), &target.note_id)?;
+            match hidden {
+                true => Err(crate::notes::unseen::refusal("That page")),
+                false => Ok(()),
+            }
+        })?;
     }
     core.store.with(|s| sending::check_ask(s, &req.message))?;
     settle_wording(&mut req.message, req.provider);
@@ -755,14 +777,33 @@ fn drive_ask(
     }
     std::fs::create_dir_all(folder)?;
     core.store.with(|s| save_start(s, id, None, None))?;
-    let mut command = quiet(&req.program);
     let (model, effort) = (req.message.model.as_deref(), req.message.effort.as_deref());
+    let mut reading = Reading::new(core, id, req.provider);
+    if reading::speaks(req.provider) {
+        let question = reading::Question {
+            provider: req.provider,
+            program: &req.program,
+            folder,
+            rules: ask::ASK_RULES,
+            words: &req.message.prompt,
+            model,
+            effort,
+        };
+        let started = |tree| core.agents.attach(id, tree);
+        let hear = |words: &str| {
+            let text = words.into();
+            let item = Parsed::Item(Item::Text { text });
+            !matches!(reading.hear(vec![item]), Next::Kill)
+        };
+        let replied = reading::reply(&question, started, hear);
+        return Ok(reading.problem.or(replied.err().map(|e| e.to_string())));
+    }
+    let mut command = quiet(&req.program);
     command.args(match req.provider {
         Provider::Grok => grok::ask_args(model, effort),
         _ => ask::claude_ask_args(model, effort),
     });
     let not_off = || ask::tools_not_off(req.provider);
-    let mut reading = Reading::new(core, id, req.provider);
     let mut confirmed = false;
     let on_line = |line: &str| match protocol::check_ask(req.provider, line) {
         AskCheck::InitClean => {

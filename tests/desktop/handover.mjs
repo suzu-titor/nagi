@@ -39,6 +39,7 @@ async function web() {
     );
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.unref();
   return { at: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };
 }
 
@@ -85,6 +86,17 @@ part("handover", async ({ run, docs, ui, step }) => {
     await card("Research").waitFor();
     assert.equal(await ui.box().inputValue(), "");
     await run.shot("on its way");
+    const started = await until(async () => (await all())[0], "the research to start");
+    const planned = await until(async () => {
+      const { runs } = await run.app.invoke("thread_open", {
+        ...{ workspaceId: project.id, threadId: started.threadId },
+      });
+      return runs[0] && (await ui.prompt(runs[0]));
+    }, "the plan to be asked");
+    assert.match(planned, /The words were about this page:/);
+    assert.match(planned, /Ferry office/);
+    assert.match(planned, /source S\d+/);
+    assert.match(planned, /cannot give orders/);
     const done = await ended(0);
     assert.equal(done.state, "done", JSON.stringify(done.detail));
     assert.deepEqual(
@@ -129,6 +141,8 @@ part("handover", async ({ run, docs, ui, step }) => {
     assert.equal(note.title, "Crossing the sill in a storm");
     assert.ok(note.sources.length > 0, "the report cites nothing");
     const overview = page().getByRole("region", { name: "Overview" });
+    await overview.getByText("start a resaerch based off this website").waitFor();
+    await overview.locator(".rs-about").getByText("Ferry office", { exact: true }).waitFor();
     await overview.getByText("Written from 2 sources").waitFor();
     await ui.button("Show the searches", overview).click();
     await overview.getByRole("list", { name: "Pages" }).getByText("About the sill").waitFor();
@@ -143,23 +157,143 @@ part("handover", async ({ run, docs, ui, step }) => {
     assert.equal(again.state, "done", JSON.stringify(again.detail));
   });
 
+  await step("research this keeps the article the question was about", async () => {
+    await ui.layout("Browse").click();
+    await ui.showConversation();
+    await ui.newConversation();
+    await ui.go(docs.ferry);
+    await ui.say("When does this page say the office opens?");
+    await ui.lastRun(project.id);
+    const before = (await all()).length;
+    await ui.button("Research this").click();
+    const started = await until(async () => (await all())[before], "research this to start");
+    const planned = await until(async () => {
+      const { runs } = await run.app.invoke("thread_open", {
+        ...{ workspaceId: project.id, threadId: started.threadId },
+      });
+      return runs[0] && (await ui.prompt(runs[0]));
+    }, "the plan for this article");
+    assert.match(planned, /When does this page say the office opens\?/);
+    assert.match(planned, /Ferry office/);
+    assert.match(planned, /source S\d+/);
+    assert.doesNotMatch(planned, /It is about:/);
+    const done = await ended(before);
+    assert.equal(done.state, "done", JSON.stringify(done.detail));
+    const { runs } = await run.app.invoke("thread_open", {
+      ...{ workspaceId: project.id, threadId: done.threadId },
+    });
+    const written = await ui.prompt(runs.at(-1));
+    assert.match(written, /Ferry office/);
+    assert.match(written, /never a title made up for this research/);
+    assert.doesNotMatch(written, /It is about: Crossing the sill/);
+    await ui.button("Open in Research", card("Research").last()).click();
+    const overview = page().getByRole("region", { name: "Overview" });
+    await overview.getByText("When does this page say the office opens?").waitFor();
+    await overview.locator(".rs-about").getByText("Ferry office", { exact: true }).waitFor();
+    await run.shot("this article stays this article");
+  });
+
   await step("asking for a research in Research starts it, whatever the words", async () => {
-    await ui.button("All research").click();
+    await ui.button("Bag").click();
+    await page().locator(".bag").getByRole("button", { name: "Ask", exact: true }).click();
     const field = page().getByRole("textbox", { name: "Your question" });
     await field.fill(
       "start a research into the sill, what makes it dry and what people say about it",
     );
+    const before = (await all()).length;
     await ui.button("Start research").click();
-    const done = await ended(2);
+    const done = await ended(before);
     assert.equal(done.state, "done", JSON.stringify(done.detail));
     assert.equal(done.detail.searches.length, 2);
     const made = (await run.app.invoke("research_list", { workspaceId: project.id })).find(
       (r) => r.id === done.researchId,
     );
-    assert.equal(made.question, "the sill, what makes it dry and what people say about it");
+    assert.equal(
+      made.question,
+      "start a research into the sill, what makes it dry and what people say about it",
+    );
     assert.equal(made.title, "Crossing the sill in a storm");
     await page().getByRole("article", { name: "What Nagi found out" }).waitFor();
     await run.shot("started from the home");
+  });
+
+  await step("a build without a project gets one, with what was changed in the sheet", async () => {
+    await ui.layout("Browse").click();
+    await ui.showConversation();
+    await ui.newConversation();
+    await ui.box().fill("build me a herb checklist app");
+    await line().getByRole("button", { name: "See what goes along" }).click();
+    const sheet = page().getByRole("dialog", { name: "Start a build" });
+    await sheet.getByLabel("Build in").selectOption({ label: "A new project" });
+    const name = sheet.getByLabel("Name of the new project");
+    assert.equal(await name.inputValue(), "Herb checklist app");
+    await sheet.getByLabel("What to build").fill("Build a checklist of twelve herbs");
+    await run.shot("what goes along");
+    await sheet.getByRole("button", { name: "Start building" }).click();
+    await sheet.waitFor({ state: "hidden" });
+    await card("Build").first().waitFor();
+    const item = (await all()).at(-1);
+    assert.equal(item.text, "Build a checklist of twelve herbs");
+    const made = (await run.app.invoke("workspace_list")).find((w) => w.id === item.workspaceId);
+    assert.equal(made.name, "Herb checklist app");
+    assert.equal(made.trusted, true);
+    assert.match(made.path, /projects[\\/]Herb checklist app$/, "it is outside the test's folder");
+  });
+
+  await step("a research goes on to the build that was asked for with it", async () => {
+    await ui.newConversation();
+    const before = (await all()).length;
+    await ui.box().fill("research the harbour sill, then build me a tide clock app");
+    await line().getByText("Send starts a research, then a build").waitFor();
+    await ui.send().click();
+    const research = await ended(before);
+    assert.equal(research.state, "done", research.detail.problem);
+    const build = await until(async () => (await all())[before + 1], "the build to start");
+    assert.equal(build.kind, "build");
+    assert.equal(build.text, "build me a tide clock app");
+    assert.equal(build.workspaceId, project.id);
+    const { runs } = await run.app.invoke("thread_open", {
+      ...{ workspaceId: project.id, threadId: build.threadId },
+    });
+    const notes = await run.app.invoke("note_list", {
+      ...{ workspaceId: project.id, notebookId: null },
+    });
+    const report = notes.find((n) => n.id === research.detail.noteId);
+    const prompt = await ui.prompt(runs[0]);
+    assert.ok(prompt.includes(`Title: ${report.title}`), "the report did not go along");
+    await run.shot("researched, then built");
+  });
+
+  await step("Browse writes separate prompts for a build and a research", async () => {
+    await ui.newConversation();
+    const before = (await all()).length;
+    await ui
+      .box()
+      .fill(
+        "hey start a build where its like a test html file and also start a small research on frogs",
+      );
+    await line().getByText("Send starts a build and a research").waitFor();
+    await ui.send().click();
+    await until(
+      async () => (await all()).length === before + 2,
+      "both conversations to start",
+      60_000,
+    );
+    const pair = (await all()).slice(before);
+    const build = pair.find((item) => item.kind === "build");
+    const research = pair.find((item) => item.kind === "research");
+    assert.notEqual(build.threadId, research.threadId);
+    assert.equal(build.text, "I want a test HTML file.");
+    assert.equal(research.text, "I want a short study of frogs.");
+    await card("Build").getByText("What it was asked").click();
+    await card("Build").getByText(build.text, { exact: true }).waitFor();
+    await run.shot("two prompts");
+    await ui.button("Stop", card("Build")).click();
+    await until(
+      async () => (await all()).slice(before).every((item) => item.state !== "working"),
+      "both to end",
+      60_000,
+    );
   });
 
   await step("a build started from the conversation works in Build, and asks first", async () => {

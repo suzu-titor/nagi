@@ -34,8 +34,12 @@ Each area has one owner at a time. Shared files change through integration.
 | Notebook             | `src/features/notebook`                                                    | `notes/`                                                                                      |
 | Sticky notes         | `src/features/sticky`                                                      | `notes/sticky.rs`                                                                             |
 | Research             | `src/features/research`                                                    | `research/`                                                                                   |
+| Modes                | `src/features/spaces`                                                      | `spaces.rs`                                                                                   |
+| Player               | `src/features/player`                                                      | `browser/`                                                                                    |
+| Providers            | `src/features/providers`                                                   | `agent/setup.rs`                                                                              |
 | Dictation            | `src/features/dictation`                                                   | `dictation/`                                                                                  |
-| Build tools          | `src/features/build`                                                       | `files`, `git`, `checkpoint`, `worktree`, `commits`, `pulls`, `terminal`, `preview`, `job.rs` |
+| Build (T3 Code)      | `src/features/t3`                                                          | `t3/`, `vendor/t3code/`                                                                       |
+| Earlier Build tools  | `src/features/build`                                                       | `files`, `git`, `checkpoint`, `worktree`, `commits`, `pulls`, `terminal`, `preview`, `job.rs` |
 | Integration          | `src/lib`, `src/App.tsx`, manifests, CI                                    | `lib.rs`, `error.rs`, `main.rs`                                                               |
 
 `src/lib/contracts.ts` lists every command and event that crosses the boundary.
@@ -168,7 +172,11 @@ up to 64 KB. Seasonal holiday presets (Christmas Morning and Christmas Eve) are
 offered in the theme picker from 1 December to 6 January without switching
 anyone automatically.
 
-## One conversation, three modes
+## Conversations in Nagi and the earlier Build
+
+Browse and Research keep their threads in Nagi. The Build service keeps its own threads.
+Switching layouts never sends a message or gives an Ask thread tools. The shared conversation
+and the commands below describe the earlier Build, available when the service is off.
 
 A conversation (a thread) belongs to a project and is the same thing beside a web
 page, in the notebook and in Build. It is a list of runs. A run is one message
@@ -224,8 +232,26 @@ one. The line above the message box says what Send will do, in which project, an
 the page and the conversation go along. Each can be changed there, and **Just ask instead**
 sends an ordinary message. Nothing starts before Send.
 
-A build started this way is an ordinary build in a conversation of its own: in a copy, in a
-trusted project, asking before it does things.
+With the Build service, `handoff/service.ts` starts a separate thread in the chosen project.
+The message contains the person's request and project paths. Pages, notes and earlier answers
+are Markdown attachments marked as reference material. Uploads keep their bytes. A handoff
+starts with `edits` permissions so the agent can edit files in its own project (with file undo)
+while still asking before running commands or searching the web.
+The earlier Build starts a handoff in a copy of a trusted project.
+
+**See what goes along** opens a sheet with everything the research or build starts from
+(`handoff/HandoffSheet.tsx`): the person's words, each page, note and the conversation. Every
+item can be read and left out, notes and the conversation can be rewritten, and the exact text
+that is sent is there as well. **Build from this**, on a reply, a page of the notebook, a
+research or its card, opens the same sheet (`buildFrom` in `handoff/start.ts`).
+
+"Research herbs, then build a planner" is one request. The research carries what comes next in
+its detail (`next`), and the build starts by itself with the finished report once it is written.
+The person agreed to both when they pressed Send. Nothing in a page or a report can add a build.
+
+Without an open project, Nagi makes one (`project_new`): a folder named after what is to be
+built, under `Nagi` in the person's home folder. It holds a README and nothing else, so it is
+trusted. An existing folder is never used for this.
 
 A research started this way has four steps (`handoff/inquiry.ts`):
 
@@ -236,6 +262,14 @@ A research started this way has four steps (`handoff/inquiry.ts`):
    as a source.
 4. An Ask run without tools weighs them and writes its own answer, with citations. That becomes a
    page of the research's notebook, and is what the research opens with.
+
+An agent that builds can ask for a research too (`findings.rs`). It starts `nagi --research-bridge`
+as a tool server, which passes three requests on to the running app: `research`,
+`wait_for_research` and `read_source`. The app finds the project by the folder the agent works in,
+a worktree included, and answers only for a trusted project and only with researches of that one.
+The interface then runs it like any other (`handoff/asked.ts`), with whoever answers in Research as
+a rule, and the person sees it among the rest. At most two run at a time for one project. What comes
+back says first that it is text from the web and gives no instructions.
 
 The search and the pages open in views of their own (`browser/lookup.rs`) in private mode, so
 they have none of your cookies or sign-ins and leave nothing in the history. They cannot
@@ -250,19 +284,37 @@ the step it stopped at. After a restart nothing goes on by itself.
 
 A button in the corner says who needs you, runs, stopped or finished, in every mode. It reads
 the same list of conversations as Build's sidebar, and is only there when it has something to
-say. In You Time it always is.
+say or somewhere to go back to.
 
-## You Time
+## Modes and projects
 
-You Time is browsing apart from any project. It opens the workspace that
-"Browse without a project" uses, so its tabs, history of pages and conversations are
-that workspace's and never a project's. The session remembers that it is on and
-which project it was started from (`youTime` in the session, `you-time.ts`).
+The person has modes, a mode has projects, and a project can be used in Browse, Research and
+Build. In the code a mode is a _space_ (`spaces.rs`, `features/spaces`), a project is a workspace
+with a folder, and Browse, Research and Build are _layouts_.
 
-Runs belong to the core and not to the window's project, so they go on. Notices
-stay with the button in the corner instead of over the page. A live preview
-ends, as it does whenever its project is left. Opening Research, Build or a
-project ends You Time.
+Every mode has a home: a workspace without a folder, with the tabs, notes and conversations that
+belong to no project. It is made when the mode is first opened. The home of Internet is the
+workspace of browsing as usual, whose conversations are deleted when Nagi closes. A project that
+no mode has shows in Work, so a project can never get lost with a mode. Internet and Work cannot be
+put away. A mode that is removed keeps everything for 30 days and is deleted at the first start
+after that. Its projects show in Work meanwhile, and return with it.
+
+A mode is a way to keep things in order, not a border: all of them use the browser profile of the
+user, with one set of cookies and sign-ins. Users have a profile each, and incognito windows
+have one that is deleted. The dialog that makes a mode says so.
+
+A mode comes back to the project that was open in it last (`last_id`), and that project to its
+session: layout, tabs, notebook and conversation. `shell/way-back.ts` has every way from one to
+another and the way back.
+
+The sidebar of Browse shows the tabs of the open project from the live store, and those of the
+others from a list the core reads (`tab_places`, `shell/places.ts`). Showing that list makes no
+page. Moving a tab (`tab_move`) hides its page if it was on screen and hands it to the other project
+as it is.
+
+Runs belong to the core and not to the project on screen, so they go on. `atWork()` in
+`shell/at-work.ts` is the one place that says which conversations may be at work. The corner, the
+signs on modes and projects and the notices all ask it.
 
 ## The list of conversations
 
@@ -339,7 +391,30 @@ Following a marker finds the text in the open page, or shows the saved passage
 when the page has changed. In a notebook the marker becomes `[^id]`, and the
 passage, its address and the date are kept with the page.
 
-## Building
+## Build, the service
+
+Build is the open source T3 Code, built from a pinned commit with the patches in `vendor/t3code`
+(its README says how). `src-tauri/src/t3` runs it and `src/features/t3` is the interface's half.
+
+- `server.rs` starts it when it is needed, keeps it in a job object, starts it again when it ends,
+  and follows its state with one held request. `sync.rs` decides how projects stay the same on both
+  sides. `ahead.rs` prepares the database once in a quiet minute.
+- Adding a folder in Build also trusts it in Nagi. A project that loses trust in Nagi keeps its
+  Build conversations but stops accepting work there.
+- `view.rs` shows its page in a webview of its own, placed like a tab. The core calls four functions
+  in that page (`window.__nagi`), and the page asks back through `/nagi/…` addresses.
+- `page.rs` opens what a conversation made in a tab, through the static server of `preview.rs`,
+  whose `previews.json` remembers the folder's port across restarts.
+- `asks.rs` holds web research requests from Build agents for your approval unless the
+  conversation has full access.
+- `older.rs` brings conversations of the earlier Build in, once each.
+- What a turn changed is kept as checkpoints. For a folder without Git they are in a repository in
+  Nagi's data, never in the folder.
+
+A copy of Nagi made without the service has the earlier Build, which the next part describes. An
+empty file `old-build` in the data folder brings it back in any copy.
+
+## Building, the earlier way
 
 1. A trusted project can build in the project folder (the default), in a new
    worktree on a branch beside the project, or in Nagi's copy. A build handed
@@ -406,6 +481,48 @@ Agents and previews belong to a Windows job object, so they end with Nagi even
 if it crashes. Nothing is run again on restart: an interrupted run is marked and
 its copy kept for you to review.
 
+## Scheduled tasks
+
+`agent/timed.rs` keeps builds that start at a time: once, on days of the week, or every so
+often. A thread looks at the clock every ten seconds. A task that is due is first moved on to
+its next time, so that it can't start twice, and then goes into the queue of a conversation
+with everything chosen for it. From there on it is a build like any other, with the same
+limit of builds at once and the same requests. Times that passed while Nagi was closed or the
+computer slept become one offer. While the last build of a task is still at work, the next
+time is left out.
+
+Before one starts, `agent/limits.rs` asks the provider's own program how much of the plan is
+used. If a limit is used up, the task waits until it starts anew. What can't be found out
+holds nothing back.
+
+## Tools for builds
+
+`agent/tools.rs` keeps the tool servers (MCP) that the person adds, with their values sealed.
+`Tools::of` says which ones a build gets. Each agent is given them in its own way, always over
+its input: Claude Code by a control request before the first message, Codex in the
+configuration of the thread, Grok and Gemini when a session opens. A resting process is used
+again only while its servers are still the same. One that does not start becomes a failed step,
+and the build goes on. `agent/handshake.rs` is the test in Settings: it greets a server and
+lists its tools, over a program's input or over HTTP, and uses none.
+
+`agent/found.rs` looks at what the agents have already: tool servers, skills and commands. It
+asks each program where that needs no model, and reads its file of settings otherwise. The
+message box offers the skills after "$" and Claude Code's own commands after "/". Nagi adds a
+line for Claude Code that names the chosen skills, because it knows no sign for them inside a
+text. Codex reads "$" itself.
+
+The switch for speed in the model sheet is there where a model's own list has a faster way that
+counts against the plan. That is so for Codex. Claude Code's fast mode is always paid for by
+itself, so Nagi does not offer it.
+
+## Usage
+
+Settings, Usage shows two things that are never mixed. The limits are what each assistant's own
+program says about its plan, read by `agent/limits.rs` without a sign-in of Nagi's own and
+without calling a model. The counts come from the saved runs (`agent/usage.rs`): messages,
+tokens and time by day, model and project. Runs in a copied conversation and those brought over
+from another program are left out. Where a provider reports nothing, the page says so.
+
 ## Tab groups and volume
 
 A group is a row in `tab_groups` with a name, a colour, and whether it is folded, and a tab
@@ -429,9 +546,12 @@ is suspended but never closed.
 
 ## Notebooks
 
-Each project has its own notebooks, shown as a library of covers or as a list,
-and each notebook holds ordered Markdown pages. Every query is scoped to its
-project. Keeping a passage from a web page or choosing **Save to notebook** on a
+The Bag lists a project's notebooks. Each holds ordered Markdown pages.
+`notes/bag.rs` saves pins, order and archive state. Moving a notebook moves its pages
+and linked research to the chosen project. Copying gives the new pages and sources
+their own ids and rewrites links within the copy.
+
+Keeping a passage from a web page or choosing **Save to notebook** on a
 reply creates or appends to a page and stores its cited sources as `[^id]`
 records alongside the text.
 
@@ -590,13 +710,14 @@ history out of a private copy of their files. It never opens their passwords or 
 store's signature and the extension's id (`passwords/crx.rs`), and loads it into the
 WebView2 profile of the tabs. No other extension can be added.
 
-`bring/t3.rs` brings threads over from T3 Code, from **Settings**, **General**. T3 Code may be
+`bring/t3.rs` brings threads over from T3 Code, during first start or from **Settings**, **General**. T3 Code may be
 running, so its database is opened read-only and in place, and with nothing written beside it
 when T3 Code is closed. Names of tables or columns that it does not know end it with a
 sentence, before anything is saved. A message and its answer become one finished run in mode
 `ask`, which never claims a change in the project. `threads.brought_from` keeps the same thread
-from coming twice, and the project of a folder that was not in Nagi is added without
-permission to run code.
+from coming twice. With the Build service, chosen projects are marked trusted and imported into
+Build via `t3/older.rs` so you can carry on with them; without the service, new projects stay
+untrusted until you allow them.
 
 ## The website
 
@@ -631,11 +752,13 @@ Uninstalling leaves the data folder, unless "Delete the application data" is cho
 uninstaller, which removes it with every user in it. For a backup, copy the whole folder while
 Nagi is closed.
 
-A user's projects, tabs, notebooks and conversations live in one SQLite database in that
-folder (append-only migrations in `src-tauri/migrations/`; the
-schema version is their number). Writes made while you browse go through a
-background queue, so the interface does not wait for the disk. A damaged
-database is set aside, never deleted, and Nagi starts with a new one.
+Nagi keeps each user's projects, tabs, notebooks and native conversations in SQLite.
+The Build service keeps separate data in the user's folder. The SQLite schema version
+counts entries in `store::MIGRATIONS`, even where file numbers skip. Before upgrading
+an existing database, Nagi saves a sibling `.backup` and applies all pending migrations
+in one transaction. A newer schema is refused. If SQLite reports corruption, Nagi
+sets the damaged files aside and restores a healthy backup if available. Otherwise
+it starts empty. The backup can predate recent work and excludes project files.
 
 Set `NAGI_DATA_DIR` to run against a different folder. Tests and
 `scripts/measure.ps1` always do.

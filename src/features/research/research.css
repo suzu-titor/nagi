@@ -506,6 +506,12 @@
   font-size: 19px;
   white-space: pre-wrap;
 }
+.rs-about {
+  margin-top: 6px;
+  color: var(--ink-3);
+  font: 400 var(--serif-m) / 1.45 var(--font-serif);
+  overflow-wrap: anywhere;
+}
 .rs-ask {
   margin-top: 10px;
   color: var(--ink-3);
@@ -1082,11 +1088,16 @@
   line-height: 28px;
 }
 .rs-side > .ui-segmented {
+  display: flex;
+  width: 100%;
   margin: 8px 0 4px;
 }
 .rs-side > .ui-segmented button {
   flex: 1 1 auto;
-  padding: 0 7px;
+  min-width: 0;
+  padding: 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rs-list {
   flex: 1;
@@ -1177,7 +1188,7 @@
   height: 18px;
   color: var(--ink-3);
 }
-/* The mark gives its place to the box that chooses the row. */
+/* The mark gives its place to the box only when choosing it, not when reading the row. */
 .rs-tick {
   position: absolute;
   top: 8px;
@@ -1187,11 +1198,13 @@
   margin: 0;
   opacity: 0;
 }
-.rs-row:is(:hover, :focus-within, [data-chosen]) .rs-tick,
+.rs-tick:is(:hover, :focus-visible),
+.rs-row[data-chosen] .rs-tick,
 .rs-list:has(.rs-chosen) .rs-tick {
   opacity: 1;
 }
-.rs-row:is(:hover, :focus-within, [data-chosen]) .rs-mark,
+.rs-row:has(.rs-tick:is(:hover, :focus-visible)) .rs-mark,
+.rs-row[data-chosen] .rs-mark,
 .rs-list:has(.rs-chosen) .rs-mark {
   visibility: hidden;
 }

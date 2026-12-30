@@ -1,19 +1,24 @@
 //! Notebooks and pages. Every query is scoped to a workspace so one project
 //! can never read, change or delete another's notes.
+pub mod bag;
 pub mod covers;
 mod export;
 mod import;
 mod linked;
 mod previews;
 mod sticky;
+mod unpack;
+pub(crate) mod unseen;
 mod url;
 
+pub use bag::*;
 pub(crate) use covers::sweep;
 pub use export::ExportSources;
 pub use import::*;
 pub use linked::*;
 pub use previews::*;
 pub use sticky::*;
+pub use unseen::*;
 pub use url::{clean_kept_url, clean_source_url, drop_secrets};
 
 use crate::{
@@ -85,6 +90,11 @@ pub struct Notebook {
     pub picture: Option<String>,
     pub pages: i64,
     pub favorite: bool,
+    pub pinned: bool,
+    pub archived: bool,
+    pub position: Option<i64>,
+    pub sources: i64,
+    pub research_count: i64,
     pub created_at: i64,
     pub updated_at: i64,
     /// What every page in it has a value for.
@@ -93,6 +103,8 @@ pub struct Notebook {
     pub arrangement: serde_json::Value,
     /// The one that holds the page of each day.
     pub daily: bool,
+    /// No assistant is given anything of it.
+    pub hidden_from_ai: bool,
 }
 
 /// What a cover is made of, apart from its picture.
@@ -243,13 +255,36 @@ fn read_notebook(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notebook> {
         fields: serde_json::from_str(&row.get::<_, String>(11)?).unwrap_or_default(),
         arrangement: object(&row.get::<_, String>(12)?),
         daily: row.get(13)?,
+        pinned: row.get(14)?,
+        archived: row.get(15)?,
+        position: row.get(16)?,
+        sources: row.get(17)?,
+        research_count: row.get(18)?,
+        hidden_from_ai: row.get(19)?,
     })
 }
 
 const NOTEBOOK_SELECT: &str =
     "SELECT n.id, n.workspace_id, n.title, n.color, n.symbol, n.texture, n.picture,
         (SELECT COUNT(*) FROM notes p WHERE p.notebook_id = n.id AND p.deleted_at IS NULL),
-        n.created_at, n.updated_at, n.favorite, n.fields, n.arrangement, n.daily
+        n.created_at, n.updated_at, n.favorite, n.fields, n.arrangement, n.daily,
+        n.pinned, n.archived_at IS NOT NULL, n.position,
+        (SELECT COUNT(*) FROM research_sources rs
+          JOIN research r ON r.id = rs.research_id
+          WHERE r.notebook_id = n.id AND r.deleted_at IS NULL AND rs.deleted_at IS NULL)
+        + (SELECT COUNT(DISTINCT ns.url) FROM note_sources ns
+          JOIN notes p ON p.id = ns.note_id
+          WHERE p.notebook_id = n.id AND p.deleted_at IS NULL
+            AND ns.url NOT LIKE 'nagi:source/%'
+            AND NOT EXISTS (
+              SELECT 1 FROM research_sources rs
+              JOIN research r ON r.id = rs.research_id
+              WHERE r.notebook_id = n.id AND r.deleted_at IS NULL AND rs.deleted_at IS NULL
+                AND rs.url = ns.url
+            )),
+        (SELECT COUNT(*) FROM research r
+          WHERE r.notebook_id = n.id AND r.deleted_at IS NULL),
+        n.hidden_from_ai
      FROM notebooks n";
 
 pub(crate) fn load_notebook(
@@ -678,11 +713,17 @@ pub(crate) fn insert_notebook(
         picture: None,
         pages: 0,
         favorite: false,
+        pinned: false,
+        archived: false,
+        position: None,
+        sources: 0,
+        research_count: 0,
         created_at: now,
         updated_at: now,
         fields: Vec::new(),
         arrangement: serde_json::json!({}),
         daily: false,
+        hidden_from_ai: false,
     };
     conn.execute(
         "INSERT INTO notebooks (id, workspace_id, title, color, symbol, texture, created_at, updated_at)
@@ -730,7 +771,8 @@ pub fn notebook_list_all(store: &Store, workspace_id: &str) -> Result<Vec<Notebo
     let mut stmt = conn.prepare(&format!(
         "{NOTEBOOK_SELECT}
          WHERE n.workspace_id = ?1 AND n.deleted_at IS NULL AND n.sticky = 0
-         ORDER BY n.updated_at DESC, n.id DESC"
+         ORDER BY n.archived_at IS NOT NULL, n.pinned DESC,
+                  n.position IS NULL, n.position ASC, n.updated_at DESC, n.id DESC"
     ))?;
     let notebooks = stmt
         .query_map([workspace_id], read_notebook)?

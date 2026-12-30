@@ -1,5 +1,5 @@
-//! Grok and Gemini in the project folder and in worktrees, over the Agent Client Protocol.
-//! Both sign in by themselves with the person's subscription. They only listen between two
+//! Grok, Gemini and Kimi in the project folder and in worktrees, over the Agent Client Protocol.
+//! They sign in by themselves with the person's subscription. They only listen between two
 //! turns, so a message to one at work waits for its end. Grok in Nagi's own copy stays in
 //! `grok`, with more taken away from it.
 use super::{
@@ -11,6 +11,7 @@ use super::{
     sending,
     session::{self, Format, Pipe, Session, Steering},
     timeline::{self, number, text, Timeline},
+    tools::Tools,
     Permission,
 };
 use crate::{
@@ -23,8 +24,26 @@ use serde_json::{json, Value};
 use std::{
     collections::HashSet,
     path::Path,
+    process::Command,
     sync::{Arc, Mutex},
 };
+
+const KEYS: [&str; 5] = [
+    "XAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "KIMI_API_KEY",
+    "MOONSHOT_API_KEY",
+];
+
+/// What has a program speak the protocol.
+pub(crate) fn args(provider: Provider) -> &'static [&'static str] {
+    match provider {
+        Provider::Gemini => &["acp", "--stdio"],
+        Provider::Kimi => &["acp"],
+        _ => &["agent", "stdio"],
+    }
+}
 
 const HELLO: u64 = 1;
 const OPEN: u64 = 2;
@@ -32,9 +51,17 @@ const OPEN_AFRESH: u64 = 3;
 const SETTING: u64 = 4;
 const PROMPT: u64 = 5;
 
-struct Failed(String);
+pub(super) struct Failed(pub String);
 
-fn fail(name: &str, message: &str) -> Failed {
+/// A key would be billed by itself, and Nagi only uses subscriptions.
+pub(super) fn without_keys(cmd: &mut Command) -> &mut Command {
+    for key in KEYS {
+        cmd.env_remove(key);
+    }
+    cmd
+}
+
+pub(super) fn fail(name: &str, message: &str) -> Failed {
     let message = message.trim();
     let low = message.to_lowercase();
     let full = [
@@ -69,12 +96,12 @@ struct Talk<'a> {
     context: Value,
 }
 
-fn next(name: &str, pipe: &Pipe) -> std::result::Result<Value, Failed> {
+pub(super) fn next(name: &str, pipe: &Pipe) -> std::result::Result<Value, Failed> {
     let line = pipe.next().map_err(|e| fail(name, &e))?;
     Ok(serde_json::from_str(&line).unwrap_or_default())
 }
 
-fn tell(name: &str, pipe: &Pipe, mut frame: Value) -> std::result::Result<(), Failed> {
+pub(super) fn tell(name: &str, pipe: &Pipe, mut frame: Value) -> std::result::Result<(), Failed> {
     frame["jsonrpc"] = json!("2.0");
     pipe.send(frame).map_err(|e| fail(name, &e.to_string()))
 }
@@ -341,32 +368,52 @@ impl Talk<'_> {
 /* The conversation ----------------------------------------------------------- */
 
 /// Settles what it was asked to use. What the agent does not offer is an error, not a guess.
-fn settle(
-    req: &BuildRequest,
+pub(super) fn settle(
+    (provider, model, effort): (Provider, Option<&str>, Option<&str>),
     pipe: &Pipe,
     native: &str,
     offered: &Value,
 ) -> std::result::Result<(), Failed> {
-    let name = req.provider.name();
-    if req.provider == Provider::Grok {
+    let name = provider.name();
+    if provider == Provider::Grok {
         // It was told all of this when it started.
         return Ok(());
     }
     // Its own settings could let everything through.
     let wanted = [
         ("mode", Some("default")),
-        ("model", req.message.model.as_deref()),
-        ("thought_level", req.message.effort.as_deref()),
+        ("model", model),
+        ("thought_level", effort),
     ];
     for (id, value) in wanted {
+        // Each has names of its own for them, but the kinds are the same.
         let mut options = offered.as_array().into_iter().flatten();
-        let now = options.find(|o| o["id"] == id).map(|o| &o["currentValue"]);
-        if let Some(value) = value.filter(|v| now.and_then(Value::as_str) != Some(*v)) {
+        let option = options.find(|o| o["id"] == id || o["category"] == id);
+        let now = option.and_then(|o| o["currentValue"].as_str());
+        if let Some(value) = value.filter(|v| now != Some(*v)) {
+            let id = option.and_then(|o| o["id"].as_str()).unwrap_or(id);
             let params = json!({"sessionId":native,"configId":id,"value":value});
             request(name, pipe, SETTING, "session/set_config_option", params)?;
         }
     }
     Ok(())
+}
+
+/// Opens one without tools of others. Comes back with what can be set in it.
+pub(super) fn open_plain(
+    name: &str,
+    pipe: &Pipe,
+    folder: &Path,
+) -> std::result::Result<(String, Value), Failed> {
+    let able = json!({"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false});
+    let hello = json!({"protocolVersion":1,"clientCapabilities":able});
+    request(name, pipe, HELLO, "initialize", hello)?;
+    let params = json!({"cwd":plain(folder),"mcpServers":[]});
+    let new = request(name, pipe, OPEN_AFRESH, "session/new", params)?;
+    match text(&new["sessionId"]) {
+        "" => Err(fail(name, "")),
+        native => Ok((native.into(), new["configOptions"].clone())),
+    }
 }
 
 /// Opens the conversation. Says whether the agent still knows what was said before.
@@ -375,14 +422,16 @@ fn open(
     folder: &Path,
     pipe: &Pipe,
     rules: &str,
+    tools: &Tools,
     resume: Option<&str>,
 ) -> std::result::Result<(String, bool), Failed> {
     let name = req.provider.name();
     // Without these it works in the folder by itself, and asks first.
     let able = json!({"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false});
     let hello = json!({"protocolVersion":1,"clientCapabilities":able});
-    request(name, pipe, HELLO, "initialize", hello)?;
-    let mut params = json!({"cwd":plain(folder),"mcpServers":[]});
+    let known = request(name, pipe, HELLO, "initialize", hello)?;
+    let web = known["agentCapabilities"]["mcpCapabilities"]["http"] == true;
+    let mut params = json!({"cwd":plain(folder),"mcpServers":tools.for_acp(web)});
     if req.provider == Provider::Grok {
         params["_meta"] = json!({"rules":rules,"yoloMode":false,"autoMode":false});
     }
@@ -404,7 +453,13 @@ fn open(
     if native.is_empty() {
         return Err(fail(name, ""));
     }
-    settle(req, pipe, &native, &offered["configOptions"])?;
+    let message = &req.message;
+    let wanted = (
+        req.provider,
+        message.model.as_deref(),
+        message.effort.as_deref(),
+    );
+    settle(wanted, pipe, &native, &offered["configOptions"])?;
     Ok((native, resumed))
 }
 
@@ -427,13 +482,15 @@ pub(super) fn run(
     let (name, message) = (provider.name(), &req.message);
     let gone = || AppError::Unavailable(format!("{name} stopped before finishing."));
     let resume = core.store.with(|s| session::previous(s, req, id, folder))?;
+    let tools = core.store.with(|s| Tools::of(s, req))?;
     let key = json!([
         provider.id(),
         req.program,
         folder,
         permission,
         message.model,
-        message.effort
+        message.effort,
+        tools.mark()
     ]);
     let key = key.to_string();
     let rules = delegate::direct_rules(provider, false, permission);
@@ -444,22 +501,20 @@ pub(super) fn run(
         Some(s) => (s, true),
         None => {
             let mut cmd = quiet(&req.program);
-            // A key would be billed by itself, and Nagi only uses subscriptions.
-            for key in ["XAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"] {
-                cmd.env_remove(key);
-            }
+            without_keys(&mut cmd);
             if provider == Provider::Grok {
                 let (model, effort) = (message.model.as_deref(), message.effort.as_deref());
                 cmd.args(grok::direct_args(model, effort));
             } else {
-                cmd.args(["acp", "--stdio"]);
+                cmd.args(args(provider));
             }
             let pipe = Pipe::start(cmd, folder)?;
             if !core.agents.attach(id, pipe.tree.clone()) {
                 return Err(gone());
             }
+            tools.tell_left_out(core, id);
             // From here on it has started, so what goes wrong is how the run ended.
-            let (native, resumed) = match open(req, folder, &pipe, &rules, known) {
+            let (native, resumed) = match open(req, folder, &pipe, &rules, &tools, known) {
                 Ok(opened) => opened,
                 Err(Failed(why)) => return Ok(Some(why)),
             };
@@ -473,7 +528,7 @@ pub(super) fn run(
     let native = &session.native;
     session::remember(core, id, folder, native)?;
     let (mut words, kept) = session::turn_prompt(core, id, req, resumed)?;
-    if provider == Provider::Gemini && !resumed {
+    if provider != Provider::Grok && !resumed {
         words = format!("How to work here: {rules}\n\n{words}");
     }
     let stop = json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":native}});

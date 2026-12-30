@@ -1,9 +1,11 @@
 import { createSignal, For, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
 import { IconButton, type MenuItem, openMenu } from "../../../ui";
-import { nameOf } from "../pages";
+import { archiveNotebook, attachNotebookToConversation, nameOf, pinNotebook } from "../pages";
+import { setTransferringBook, unseenItem } from "./BookDialogs";
 import { NotebookCover } from "./Cover";
 import { count, day } from "./dates";
+import { HiddenMark } from "./HiddenMark";
 import { MiniCover } from "./MiniCover";
 
 /** Where an arrow key goes from place `at` in a grid of `total`, `columns` wide. */
@@ -47,19 +49,54 @@ export function Shelf(props: {
     return all.filter((li) => li.offsetTop === all[0]?.offsetTop).length || 1;
   };
 
-  const menu = (book: Notebook): MenuItem[] => [
-    { label: "Open", icon: "notebook", onSelect: () => props.onOpen(book) },
-    { label: "Edit title and cover", icon: "edit", hint: "F2", onSelect: () => props.onEdit(book) },
-    { label: "Export pages…", onSelect: () => props.onExport(book) },
-    "separator",
-    {
-      label: "Delete notebook",
-      icon: "trash",
-      danger: true,
-      hint: "Delete",
-      onSelect: () => props.onDelete(book, props.books.indexOf(book)),
-    },
-  ];
+  const menu = (book: Notebook): MenuItem[] => {
+    const pinned = book.pinned ?? book.favorite;
+    return [
+      { label: "Open", icon: "notebook", onSelect: () => props.onOpen(book) },
+      {
+        label: "Add to conversation",
+        icon: "agent",
+        onSelect: () => void attachNotebookToConversation(book),
+      },
+      "separator",
+      {
+        label: pinned ? "Unpin" : "Pin to front",
+        icon: "star",
+        onSelect: () => void pinNotebook(book, !pinned),
+      },
+      {
+        label: "Edit title and cover",
+        icon: "edit",
+        hint: "F2",
+        onSelect: () => props.onEdit(book),
+      },
+      unseenItem(book),
+      {
+        label: "Move to another project…",
+        icon: "folder",
+        onSelect: () => setTransferringBook({ book, mode: "move" }),
+      },
+      {
+        label: "Copy to another project…",
+        icon: "copy",
+        onSelect: () => setTransferringBook({ book, mode: "copy" }),
+      },
+      { label: "Export pages…", onSelect: () => props.onExport(book) },
+      "separator",
+      {
+        label: book.archived ? "Restore from archive" : "Archive",
+        icon: "archive",
+        onSelect: () => void archiveNotebook(book, !book.archived),
+      },
+      {
+        label: "Delete notebook",
+        icon: "trash",
+        danger: true,
+        hint: "Delete",
+        onSelect: () => props.onDelete(book, props.books.indexOf(book)),
+      },
+    ];
+  };
   const openFor = (at: HTMLElement | MouseEvent, book: Notebook) =>
     openMenu(at, `Notebook: ${nameOf(book)}`, menu(book), "end");
 
@@ -119,7 +156,10 @@ export function Shelf(props: {
                     onClick={() => props.onOpen(book)}
                   >
                     <MiniCover notebook={book} width={28} />
-                    <strong>{nameOf(book)}</strong>
+                    <strong>
+                      {nameOf(book)}
+                      <HiddenMark book={book} />
+                    </strong>
                     <span>{count(book.pages)}</span>
                     <span class="lib-day">{day(book.updatedAt)}</span>
                   </button>
@@ -140,6 +180,7 @@ export function Shelf(props: {
               </button>
               <div class="lib-under">
                 <span aria-hidden="true">{count(book.pages)}</span>
+                <HiddenMark book={book} />
                 <More book={book} />
               </div>
             </Show>

@@ -176,7 +176,7 @@ See [[folder/Page]] in `[[My Page]]`.\n\
 ```\n[[My Page]]\n```\n",
     );
     let store = project();
-    let got = import(&store, "w", root.to_str().unwrap()).unwrap();
+    let got = import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
     assert!(got.pages >= 6, "{got:?}");
     let from = body_of(&store, "From");
     let folder_page = body_of(&store, "Page");
@@ -270,7 +270,7 @@ fn a_task_before_a_link_stays_a_task() {
         "- [ ] read [Tides](Tides.md)\n- [x] [a] [b [c]](<Tides.md>) [Tides](Tides.md \n",
     );
     let fresh = project();
-    import(&fresh, "w", dir.path().to_str().unwrap()).unwrap();
+    import(&fresh, "w", dir.path().to_str().unwrap(), false, false).unwrap();
     let to = body_of(&fresh, "Tides").id;
     assert_eq!(
         body_of(&fresh, "List").body.trim_end(),
@@ -293,7 +293,7 @@ fn a_page_keeps_the_name_of_its_file_and_its_own_words() {
         );
     }
     let store = project();
-    import(&store, "w", dir.path().to_str().unwrap()).unwrap();
+    import(&store, "w", dir.path().to_str().unwrap(), false, false).unwrap();
     assert_eq!(body_of(&store, "Meeting").body.trim(), "# Agenda\n\nTea.");
     assert_eq!(body_of(&store, "What?").body.trim(), "Why.");
     let fields = &notebook_list_all(&store, "w").unwrap()[0].fields;
@@ -313,7 +313,7 @@ fn frontmatter_keeps_colons_lists_empty_dates_and_odd_scalars() {
     write(root, "Open.md", "---\nstatus: Reading\nNo closing fence\n");
     write(root, "Bare.md", "---\nflag: no\ncode: 008\n---");
     let store = project();
-    import(&store, "w", root.to_str().unwrap()).unwrap();
+    import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
 
     let win = body_of(&store, "Win");
     assert_eq!(win.body.trim(), "Body\n\n#sea #full-moon");
@@ -377,7 +377,7 @@ fn a_notion_export_reads_ids_dates_lists_and_property_lines() {
         "# First task\n\nDone: Yes\nDue: January 3, 2027\nTags: sea, harbour\nPeople: Ada, Lin\n\nCall.",
     );
     let store = project();
-    let got = import(&store, "w", root.to_str().unwrap()).unwrap();
+    let got = import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
     assert_eq!((got.pages, got.links), (2, 1));
     let task = body_of(&store, "First task");
     assert!(task.body.contains("Call."), "{}", task.body);
@@ -425,7 +425,7 @@ fn import_skips_unreadable_files_and_leaves_the_rest() {
             .unwrap()
     };
     let store = project();
-    let got = import(&store, "w", root.to_str().unwrap()).unwrap();
+    let got = import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
     assert!(got.pages >= 1);
     assert_eq!(body_of(&store, "Keep").body, "Kept.");
     assert!(got.left_out.iter().any(|n| n.contains("Bad.md")));
@@ -453,7 +453,7 @@ fn a_read_only_folder_still_imports() {
     perms.set_readonly(true);
     fs::set_permissions(root, perms).unwrap();
     let store = project();
-    let got = import(&store, "w", root.to_str().unwrap());
+    let got = import(&store, "w", root.to_str().unwrap(), false, false);
     fs::set_permissions(root, before).unwrap();
     let got = got.unwrap();
     assert_eq!(got.pages, 1);
@@ -479,14 +479,14 @@ fn a_folder_that_links_in_a_circle_does_not_hang() {
         if made.ok().is_some_and(|s| s.success()) {
             let store = project();
             let start = Instant::now();
-            let got = import(&store, "w", root.to_str().unwrap()).unwrap();
+            let got = import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
             assert!(start.elapsed().as_secs() < 10, "import walked a circle");
             assert_eq!(got.pages, 1);
             return;
         }
     }
     let store = project();
-    let got = import(&store, "w", root.to_str().unwrap()).unwrap();
+    let got = import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
     assert_eq!(got.pages, 1);
 }
 
@@ -506,7 +506,7 @@ fn an_import_that_fails_halfway_leaves_nothing_behind() {
              BEGIN SELECT RAISE(ABORT, 'stop'); END;",
         )
         .unwrap();
-    let err = import(&store, "w", root.to_str().unwrap());
+    let err = import(&store, "w", root.to_str().unwrap(), false, false);
     assert!(err.is_err(), "{err:?}");
     assert!(notebook_list_all(&store, "w").unwrap().is_empty());
     assert!(list(&store, "w", None).unwrap().is_empty());
@@ -558,7 +558,7 @@ fn export_then_import_gives_the_same_pages_back() {
     let to = dir.path().to_str().unwrap();
     export(&store, "w", None, to, ExportSources::None).unwrap();
     let fresh = project();
-    let got = import(&fresh, "w", to).unwrap();
+    let got = import(&fresh, "w", to, false, false).unwrap();
     assert_eq!((got.pages, got.links), (2, 2));
     let plan = body_of(&fresh, r#"Plan [one] "two""#);
     let second = body_of(&fresh, "Second");
@@ -786,7 +786,7 @@ fn own_links_with_odd_titles_quotes_and_brackets_round_trip() {
     let to = dir.path().to_str().unwrap();
     export(&store, "w", None, to, ExportSources::None).unwrap();
     let fresh = project();
-    let got = import(&fresh, "w", to).unwrap();
+    let got = import(&fresh, "w", to, false, false).unwrap();
     assert_eq!(got.pages, 2);
     let target = body_of(&fresh, r#"Plan [one] "two" \ $x"#);
     let from = body_of(&fresh, "From");

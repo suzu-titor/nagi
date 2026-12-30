@@ -177,7 +177,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     const probes = run.agent("probe").length;
     await ui.button("Check again", shown).click();
     await until(() => run.agent("probe").length > probes, "another look for assistants");
-    await option("Questions go to", /Opus/);
+    await option("Questions go to", /^Claude, Opus/);
     await ui.choose("AI and agents", "Effort", "High");
     await conversation();
     await ui.say("Hello.", "Ask");
@@ -367,7 +367,7 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
 
   await step("the choices are still there after a restart, and old talk settles", async () => {
     await ui.choose("AI and agents", "Settle quiet conversations", "After 3 days");
-    const loaded = () => option("Questions go to", /Opus/);
+    const loaded = () => option("Questions go to", /^Claude, Opus/);
     await loaded();
     const choices = await ui.choices();
     const settings = await load();

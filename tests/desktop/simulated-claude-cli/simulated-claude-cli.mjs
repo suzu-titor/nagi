@@ -30,11 +30,15 @@
 //   [simulate: flood]             (build) write far more than Nagi keeps
 //   [simulate: title]             give the conversation this title when asked: Simulated title
 //
+// Asked about itself, it says how much of a made-up plan is used. The file "usage.json" beside
+// the stop file replaces that.
+//
 // Nagi also asks for titles and commit messages, with every tool off. Those are recorded
 // as "title" and "commit". Without the word above a title is refused, so names stay put.
 //
 // A gate is opened by creating the file "gate-<name>" beside the stop file.
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   appendFileSync,
   existsSync,
@@ -65,6 +69,40 @@ const args = process.argv.slice(2);
 if (args[0] === "--version") {
   record({ event: "probe", pid: process.pid });
   console.log("0.0.0 (SIMULATED Claude Code for Nagi tests)");
+  process.exit(0);
+}
+
+if (args[0] === "auth" && args[1] === "status") {
+  record({ event: "auth-status", pid: process.pid });
+  console.log(
+    JSON.stringify({
+      loggedIn: true,
+      email: "simulated@example.invalid",
+      subscriptionType: "simulated",
+    }),
+  );
+  process.exit(0);
+}
+
+/** Nagi greets it to hear which versions its models have, and says nothing else. */
+if (args.includes("--input-format") && args[args.indexOf("--tools") + 1] === "") {
+  const [line] = await once(createInterface({ input: process.stdin }), "line");
+  const { request, request_id } = JSON.parse(line);
+  if (request?.subtype !== "initialize") throw new Error(`${SAYS} expected a greeting.`);
+  record({ event: "greeting", pid: process.pid });
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  const model = (value, displayName, resolvedModel) => ({
+    ...{ value, displayName, resolvedModel, supportedEffortLevels: levels },
+  });
+  const models = [
+    { ...model("default", "Default", "claude-opus-5-6"), description: "Opus 5.6 · For work" },
+    model("opus", "Opus 5.6", "claude-opus-5-6"),
+    model("sonnet", "Sonnet 5.6", "claude-sonnet-5-6"),
+    model("haiku", "Haiku 5.5", "claude-haiku-5-5"),
+    model("claude-opus-5-5", "Opus 5.5", "claude-opus-5-5"),
+  ];
+  const response = { subtype: "success", request_id, response: { models } };
+  process.stdout.write(`${JSON.stringify({ type: "control_response", response })}\n`);
   process.exit(0);
 }
 
@@ -134,6 +172,40 @@ const COMMON = {
   "--no-session-persistence": true,
 };
 
+/** A skill of the person, a command of the program, and one that Nagi has no use for. */
+const OWN = [
+  { name: "tide-check", description: "Compares tide tables", source: "user" },
+  { name: "code-review", description: "Reviews the changes", argumentHint: "", builtin: true },
+  { name: "color", description: "Colours the terminal", builtin: true },
+];
+
+/** Questions about the program itself. No conversation starts, so no model would be called. */
+if (args.includes("--input-format") && !args.includes("--permission-prompt-tool")) {
+  await aboutItself();
+  process.exit(0);
+}
+async function aboutItself() {
+  const inHours = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const file = join(dirname(stopFile), "usage.json");
+  const limits = existsSync(file)
+    ? JSON.parse(readFileSync(file, "utf8"))
+    : [
+        { group: "session", percent: 12, resets_at: inHours(3), scope: null },
+        { group: "weekly", percent: 34, resets_at: inHours(80), scope: null },
+      ];
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { type, request_id, request } = JSON.parse(line);
+    if (type !== "control_request") fail("a message was sent where only questions belong.");
+    record({ event: "about", subject: request.subtype, args });
+    const response =
+      request.subtype === "initialize"
+        ? { commands: OWN }
+        : { subscription_type: "simulated", rate_limits: { limits } };
+    const said = { subtype: "success", request_id, response };
+    process.stdout.write(`${JSON.stringify({ type: "control_response", response: said })}\n`);
+  }
+}
+
 // Any one of these marks a question, so a half-right call cannot pass as a build.
 const asking =
   args.includes("--system-prompt") ||
@@ -196,6 +268,14 @@ if (asking) {
 } else {
   for await (const line of input) {
     const frame = JSON.parse(line);
+    if (frame.request?.subtype === "mcp_set_servers") {
+      // What they are told stays in this disposable folder, and holds no real key.
+      record({ event: "tools", servers: frame.request.servers });
+      const response = { added: Object.keys(frame.request.servers), removed: [], errors: {} };
+      const said = { subtype: "success", request_id: frame.request_id, response };
+      process.stdout.write(`${JSON.stringify({ type: "control_response", response: said })}\n`);
+      continue;
+    }
     if (frame.type !== "user") fail("Expected a user frame");
     replay(frame);
     prompt = frame.message.content;
@@ -210,11 +290,11 @@ if (asking) {
 }
 
 /** A few words for Nagi itself, not for a conversation. */
-function short(kind) {
+function short(kind, brief) {
   record({ event: kind, args, prompt });
   const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
-  const text = kind === "commit" ? "Say when the ferry leaves" : "Simulated title";
-  const given = kind === "commit" || prompt.includes("[simulate: title]");
+  const text = brief ?? (kind === "commit" ? "Say when the ferry leaves" : "Simulated title");
+  const given = !!brief || kind === "commit" || prompt.includes("[simulate: title]");
   out({ type: "system", subtype: "init", tools: [], mcp_servers: [] });
   const event = { type: "content_block_delta", delta: { type: "text_delta", text } };
   if (given) out({ type: "stream_event", event });
@@ -223,6 +303,16 @@ function short(kind) {
 
 async function turn() {
   const rules = seen.get("--system-prompt") ?? "";
+  if (rules.startsWith("You write a brief")) {
+    const { kind, words } = JSON.parse(prompt);
+    const brief =
+      words === "start a small research on frogs"
+        ? { kind, title: "Frogs", prompt: "I want a short study of frogs." }
+        : words === "hey start a build where its like a test html file"
+          ? { kind, title: "Test page", prompt: "I want a test HTML file." }
+          : null;
+    return short("brief", brief && JSON.stringify(brief));
+  }
   if (rules.startsWith("You name conversations")) return short("title");
   if (rules.startsWith("You write commit messages")) return short("commit");
   const files = asking ? readdirSync(".") : null;
@@ -319,6 +409,12 @@ async function turn() {
     }
     if (await commonPaths()) return;
     if (request.includes("only plan the searches")) {
+      if (/herb/i.test(request)) {
+        say("**Keeping kitchen herbs alive**\n\nCover: green, leaf");
+        say("- Search: how often to water basil\n- Search: light for herbs on a windowsill");
+        record({ event: "answered", cited: [] });
+        return finish("done");
+      }
       say("**Crossing the sill in a storm**\n\nCover: teal, wave");
       say("I look for what moves the water besides the moon.");
       say("- Search: harbour sill low water\n- Search: storm surge harbour");

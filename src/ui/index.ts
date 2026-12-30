@@ -4,10 +4,12 @@ export { type Command, CommandPalette } from "./CommandPalette";
 export { Dialog } from "./Dialog";
 export { Icon, type IconName } from "./Icon";
 export { closeMenu, MenuHost, type MenuItem, openMenu } from "./Menu";
+export type { GlideStart } from "./motion";
 export {
   after,
   appear,
   crossfade,
+  glide,
   leave,
   panelMotion,
   play,
@@ -24,4 +26,4 @@ export { holdOverlay, modalOpen } from "./overlay";
 export { Popover } from "./Popover";
 export { type Segment, Segmented } from "./Segmented";
 export { Splitter } from "./Splitter";
-export { dismissToast, showToast, ToastHost } from "./Toast";
+export { dismissKey, dismissToast, showToast, ToastHost } from "./Toast";

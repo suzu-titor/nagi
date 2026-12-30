@@ -11,6 +11,7 @@ import {
 } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Handlers } from "../../dev/mock-tools";
+import { looking, setLooking } from "../handoff/looking";
 import { core, fillWindow, harbour, layOut, SILL, TIDES } from "../shell/fake-core";
 
 const store = vi.hoisted(() => ({ handlers: {} as Record<string, (args: never) => unknown> }));
@@ -47,6 +48,7 @@ const { closeWorkspace, openWorkspace, saveSession, session, setSession } = awai
   "../../lib/app-state"
 );
 const { draft } = await import("../conversation/state");
+const { clearAll } = await import("./state");
 const { dismissToast } = await import("../../ui");
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -93,7 +95,10 @@ async function open(sample: boolean) {
 }
 const openSample = async () => {
   await open(true);
-  await press("Open");
+  const bag = within(await screen.findByRole("region", { name: "Notebooks in this bag" }));
+  fireEvent.click(await bag.findByRole("button", { name: /^Learning tides/ }));
+  const side = document.querySelector(".rs-side") as HTMLElement;
+  fireEvent.click(await within(side).findByRole("button", { name: "Why tides differ" }));
   await screen.findByRole("heading", { name: "Why tides differ", level: 1 });
   await row("How tide predictions work");
 };
@@ -108,6 +113,8 @@ afterEach(async () => {
   dismissToast();
   cleanup();
   await closeWorkspace();
+  // The next test starts the app anew, and must not find this one's list in it.
+  clearAll();
 });
 
 describe("starting", () => {
@@ -139,19 +146,15 @@ describe("starting", () => {
     expect(screen.queryByRole("button", { name: "Write down the question" })).toBeNull();
   });
 
-  it("shows what is under way, what is done and what was collected", async () => {
+  it("shows notebooks in the bag and opens a notebook's research and sources", async () => {
     await open(true);
-    await screen.findByRole("heading", { name: "Why tides differ" });
-    expect(screen.getByText("2 of 4 sources read, 2 highlights")).toBeTruthy();
-    within(screen.getByRole("region", { name: "Also ongoing" })).getByRole("button", {
-      name: /^How people read lights at night/,
-    });
-    within(screen.getByRole("region", { name: "Done" })).getByRole("button", {
-      name: /^Chart typography/,
-    });
-    const kept = within(screen.getByRole("region", { name: "Saved sources" }));
-    expect(kept.getAllByRole("listitem").length).toBe(5);
-    fireEvent.click(kept.getByRole("button", { name: /^Colour at night/ }));
+    const bag = within(await screen.findByRole("region", { name: "Notebooks in this bag" }));
+    await bag.findByRole("button", { name: /^Learning tides/ });
+    await bag.findByRole("button", { name: /^Harbour lights/ });
+    await bag.findByRole("button", { name: /^Chart typography/ });
+    fireEvent.click(await bag.findByRole("button", { name: /^Harbour lights/ }));
+    const side = document.querySelector(".rs-side") as HTMLElement;
+    fireEvent.click(await within(side).findByRole("button", { name: "Colour at night" }));
     await within(await text()).findByText(/Red keeps night vision/);
   });
 
@@ -161,14 +164,8 @@ describe("starting", () => {
     await pick("Mark as done");
     await screen.findByText(/^\s*Done\./);
     await press("More for this research");
-    await pick("Archive");
-    fireEvent.click(await button("Archive"));
-    await button(/^Why tides differ/);
-    await press("More for Why tides differ");
     await pick("Delete");
-    await waitFor(() =>
-      expect(screen.queryByText("Why tides differ", { ignore: "small" })).toBeNull(),
-    );
+    await waitFor(() => expect(ask<unknown[]>("research_list", inHarbour)).toHaveLength(2));
     fireEvent.click(await button("Undo"));
     await waitFor(() => expect(ask<unknown[]>("research_list", inHarbour)).toHaveLength(3));
   });
@@ -395,8 +392,11 @@ describe("working with chosen sources", () => {
         text: { capturedAt: 1, blocks: long, omitted: { truncated: false, frames: 0, fields: 0 } },
       },
     });
-    await press("All research");
-    await press("Open");
+    await press("Bag");
+    const bag = within(await screen.findByRole("region", { name: "Notebooks in this bag" }));
+    fireEvent.click(await bag.findByRole("button", { name: /^Learning tides/ }));
+    const side = document.querySelector(".rs-side") as HTMLElement;
+    fireEvent.click(await within(side).findByRole("button", { name: "Why tides differ" }));
     await tick("Every wave there is");
     await tick("rounding.md");
     fireEvent.click(
@@ -436,17 +436,17 @@ describe("working with chosen sources", () => {
     expect(session.openNoteId).toBe(page?.id);
   });
 
-  it("becomes a brief in Build that is not sent", async () => {
+  it("becomes a brief to build from that is not sent", async () => {
     await openSample();
     await press(/^Turn into a Build task/);
-    await waitFor(() => expect(session.layout).toBe("build"));
-    await waitFor(() => expect(draft().attachments).toHaveLength(1));
-    const [brief] = draft().attachments as { content: string; sources: unknown[] }[];
+    await waitFor(() => expect(looking()?.items).toHaveLength(1));
+    const [brief] = (looking()?.items ?? []) as unknown as { content: string }[];
     expect(brief?.content).toContain("# Why tides differ");
     expect(brief?.content).toContain("> The sea at any harbour rises");
     expect(brief?.content).toContain("The whole idea in one line.");
     expect(brief?.content).toContain("docs/rounding.md in this project");
     expect(core.named("agent_start")).toHaveLength(0);
+    setLooking(null);
   });
 });
 

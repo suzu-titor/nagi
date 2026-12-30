@@ -190,7 +190,18 @@ describe("the books", () => {
     const names = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.querySelector(".ui-menu-label")?.textContent);
-    expect(names).toEqual(["Open", "Edit title and cover", "Export pages…", "Delete notebook"]);
+    expect(names).toEqual([
+      "Open",
+      "Add to conversation",
+      "Pin to front",
+      "Edit title and cover",
+      "Hide from AI",
+      "Move to another project…",
+      "Copy to another project…",
+      "Export pages…",
+      "Archive",
+      "Delete notebook",
+    ]);
     closeMenu();
     fireEvent.contextMenu(shelf("Harbour tides, 14 pages"));
     expect(await screen.findByRole("menu", { name: "Notebook: Harbour tides" })).toBeTruthy();

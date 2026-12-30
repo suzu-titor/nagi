@@ -36,10 +36,17 @@ pub enum Provider {
     Codex,
     Grok,
     Gemini,
+    Kimi,
 }
 
 impl Provider {
-    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Grok, Self::Gemini];
+    pub const ALL: [Self; 5] = [
+        Self::Claude,
+        Self::Codex,
+        Self::Grok,
+        Self::Gemini,
+        Self::Kimi,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -47,6 +54,7 @@ impl Provider {
             Self::Codex => "codex",
             Self::Grok => "grok",
             Self::Gemini => "gemini",
+            Self::Kimi => "kimi",
         }
     }
 
@@ -64,6 +72,7 @@ impl Provider {
             Self::Codex => "Codex",
             Self::Grok => "Grok",
             Self::Gemini => "Gemini",
+            Self::Kimi => "Kimi Code",
         }
     }
 
@@ -79,8 +88,8 @@ impl Provider {
             // When Grok answers a question it speaks the way Claude Code does.
             Self::Claude | Self::Grok => claude(&v, self.name()),
             Self::Codex => codex(&v),
-            // It is only spoken to through `acp`.
-            Self::Gemini => vec![],
+            // They are only spoken to through `acp`.
+            Self::Gemini | Self::Kimi => vec![],
         }
     }
 }

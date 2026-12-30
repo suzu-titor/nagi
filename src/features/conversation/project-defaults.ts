@@ -9,4 +9,4 @@ const [all, setAll] = createSignal<All>({});
 export { setAll as setProjectDefaults };
 
 /** What builds in the open project start with, where it differs from the general settings. */
-export const projectDefaults = () => all()[workspace()?.id ?? ""];
+export const projectDefaults = (id = workspace()?.id ?? "") => all()[id];

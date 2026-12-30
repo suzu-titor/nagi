@@ -51,7 +51,11 @@ export function harbour(name: string) {
 `,
   ],
   ["docs/harbours.md", "# Harbour list\n\n- St Mary's (Scilly)\n- Newlyn\n- Falmouth\n"],
+  ["docs/tide-chart.png", "__MOCK_IMAGE__"],
 ]);
+
+const SAMPLE_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAH0lEQVR42mNgYGBg+M+ABzAxYAVMDAwMDDiUwBTgAwAnwAP9fQ8l2QAAAABJRU5ErkJggg==";
 
 let mockScripts: ProjectScript[] = [
   {
@@ -60,13 +64,15 @@ let mockScripts: ProjectScript[] = [
     command: "pnpm dev",
     onWorktree: false,
     url: "http://localhost:5173/",
+    shared: false,
   },
   {
-    id: "script-test",
+    id: "shared:0",
     name: "Run tests",
     command: "pnpm test",
     onWorktree: false,
     url: null,
+    shared: true,
   },
 ];
 
@@ -114,6 +120,10 @@ export const buildP4Handlers: Handlers = {
     const text = mockFiles.get(path);
     if (text === undefined) throw { code: "not_found", message: "That file no longer exists." };
     return { path, text, hash: `mock-${text.length}` };
+  },
+  file_read_image: ({ path }) => {
+    if (!mockFiles.has(path)) throw { code: "not_found", message: "That file no longer exists." };
+    return { path, dataUrl: SAMPLE_PNG, bytes: 98 };
   },
   file_write: ({ path, text }) => {
     mockFiles.set(path, text);

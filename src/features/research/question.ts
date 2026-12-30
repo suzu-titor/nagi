@@ -12,7 +12,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { type ChoicePatch, emptyDraft, nextTurn, samePage, withChoice } from "../conversation";
 import { NAME_IT } from "../conversation/cover-line";
-import { planPrompt } from "../handoff/plan";
+import { labeled, pageMeant, planPrompt, wordsAbout } from "../handoff/plan";
 import { siteName, siteUrl } from "../shell/sites";
 import { tabTitle } from "../shell/tab-title";
 import { asksForResearch } from "./aim";
@@ -183,7 +183,9 @@ export const message = createRoot(() =>
       ...{ source: c.source, tabId: "", blocks: c.blocks, omitted: c.omitted },
     }));
     const typed = question.text.trim();
-    const text = !typed ? typed : looksUp() ? planPrompt(typed, false) : typed + NAME_IT;
+    const page = labeled(attachments, pageMeant(typed, attachments));
+    const naming = page ? `${NAME_IT}\n${wordsAbout(page)}` : NAME_IT;
+    const text = !typed ? typed : looksUp() ? planPrompt(typed, false, page) : typed + naming;
     return { ...nextTurn([], { ...asDraft(), text, attachments }), said };
   }),
 );
@@ -295,8 +297,12 @@ export const chooseFile = (path: string) =>
     const source = await fromFile(workspaceId, path);
     return { from: "file", title: source.title, sources: [source] };
   });
+/** Refused when its notebook is hidden from AI: what is chosen here is read by an assistant. */
+const allowed = (id: string, title: string) =>
+  call("ai_check", { context: [{ kind: "note", id, title, content: "", sources: [] }] });
 export const chooseNote = (note: Note) =>
   take(note.title.trim() || "Untitled", async () => {
+    await allowed(note.id, note.title.trim() || "Untitled");
     const source = fromNote(note);
     return { from: "note", title: source.title, sources: [source] };
   });
@@ -304,6 +310,7 @@ export const chooseNote = (note: Note) =>
 export const chooseNotebook = (book: Notebook) => {
   const title = book.title.trim() || "Untitled";
   return take(title, async (workspaceId) => {
+    await allowed(`notebook:${book.id}`, title);
     const notes = await call("note_list", { workspaceId, notebookId: book.id });
     const sources = notes.filter((n) => n.body.trim()).map(fromNote);
     if (!sources.length) throw new AppError("invalid", "Nothing is written in it yet.");
@@ -314,6 +321,7 @@ export const chooseNotebook = (book: Notebook) => {
 export const chooseSaved = (source: ResearchSource) =>
   take(source.title, async (workspaceId) => {
     const { id, kind, url, path, noteId, title, capturedAt, omitted } = unwrap(source);
+    await allowed(id, title);
     const blocks = await call("research_source_text", { workspaceId, id, opened: false });
     if (!blocks.length) throw new AppError("invalid", "Only its address was kept, without text.");
     const text = { capturedAt, blocks, omitted: { ...omitted } };

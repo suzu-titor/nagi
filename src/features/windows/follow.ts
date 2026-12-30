@@ -39,11 +39,13 @@ import { forgetSaved, loadedNotebook, loadNotebooks, loadPages } from "../notebo
 import { refreshBookmarks } from "../shell/data";
 import { layoutOf } from "../shell/layouts";
 import { goToLayout } from "../shell/navigate";
+import { refreshPlaces } from "../shell/places";
 import { refreshRail } from "../shell/rail";
 import { tabTitle } from "../shell/tab-title";
 import { rereadBuildFrames } from "../shell/tools";
 import type { ShellActions } from "../shell/types";
 import { frameState } from "../shell/window-frame";
+import { loadSpaces } from "../spaces/state";
 import { refreshStickies } from "../sticky";
 import { reportBars } from "./bars";
 import { over, placed, setOver } from "./carry";
@@ -66,8 +68,8 @@ const CHANGES: [RegExp, Area][] = [
     /^research_(?!list|open|draft|save_draft|folder_list|highlight_list|source_(list|search|text))/,
     "research",
   ],
-  [/^workspace_(create_sample|forget|open_folder|set_trusted)$/, "projects"],
-  [/^(tab_group_(?!list)|tab_reorder$)/, "groups"],
+  [/^(workspace_(create_sample|forget|open_folder|set_trusted)$|space_(?!list))/, "projects"],
+  [/^(tab_group_(?!list)|tab_(reorder|move)$)/, "groups"],
 ];
 export const areaOf = (command: string): Area | undefined =>
   CHANGES.find(([names]) => names.test(command))?.[1];
@@ -77,10 +79,13 @@ const TOGETHER = 120;
 
 async function refresh(area: Area): Promise<void> {
   const id = workspace()?.id;
-  if (area === "projects") return void setWorkspaces(await call("workspace_list"));
+  if (area === "projects") {
+    const [all] = await Promise.all([call("workspace_list"), loadSpaces()]);
+    return void setWorkspaces(all);
+  }
   if (!id) return;
   if (area === "bookmarks") return refreshBookmarks();
-  if (area === "groups") return syncTabs();
+  if (area === "groups") return void (await Promise.all([syncTabs(), refreshPlaces()]));
   if (area === "threads") return void (await Promise.all([refreshList(), refreshRail()]));
   if (area === "research" && !isAway("research")) {
     const { loadAll } = await import("../research/state");

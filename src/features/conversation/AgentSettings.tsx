@@ -1,12 +1,11 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
-import type { AgentProvider, RunMode } from "../../lib/contracts";
-import { AppError } from "../../lib/ipc";
+import type { RunMode } from "../../lib/contracts";
 import { AI, type Ai, HELPER_LIMITS, MOST_BUILDS } from "../../lib/prefs/ai";
-import { Button } from "../../ui";
-import { Choice, Group, Row, Toggle } from "../settings/parts";
+import { ProvidersList } from "../providers";
+import { calledIn, defaultOf } from "../providers/names";
+import { Choice, Group, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
-import { ProviderMark } from "./ProviderMark";
 import { PLACES, placeWords } from "./place";
 import { effortsOf, fullName, loadProviders, providers, whyNot } from "./state";
 import { EFFORT } from "./words";
@@ -38,8 +37,8 @@ function Who(props: {
     const list = (providers() ?? [])
       .filter((p) => whyNot(p, props.mode) === null)
       .flatMap((p) => [
-        { value: key(p.id, null), label: p.name },
-        ...p.models.map((m) => ({ value: key(p.id, m.id), label: fullName(p, m.id) })),
+        { value: key(p.id, null), label: defaultOf(p, props.mode) },
+        ...p.models.map((m) => ({ value: key(p.id, m.id), label: fullName(p, m.id, props.mode) })),
       ]);
     const now = key(props.provider, props.model);
     // A choice that can't be used right now stays visible, so it is clear what is wrong.
@@ -49,7 +48,10 @@ function Who(props: {
         : [{ value: now, label: `${nameOf(props.provider)}, not available now` }];
     return [{ value: "", label: "The first that is ready" }, ...list, ...kept];
   };
-  const nameOf = (id: string | null) => providers()?.find((p) => p.id === id)?.name ?? id ?? "";
+  const nameOf = (id: string | null) => {
+    const p = providers()?.find((one) => one.id === id);
+    return p ? calledIn(p, props.mode) : (id ?? "");
+  };
   return (
     <Choice
       label={props.label}
@@ -65,42 +67,12 @@ function Who(props: {
   );
 }
 
-function ProviderRow(props: { provider: AgentProvider }) {
-  const p = () => props.provider;
-  const said = () => {
-    if (!p().available) return p().reason ?? "Not ready.";
-    const limits = [p().readingReason, whyNot(p(), "build"), p().helpersReason].filter(Boolean);
-    return limits.length > 0 ? limits.join(" ") : "Can answer, build and lead helpers.";
-  };
-  return (
-    <Row label={p().name} note={said()} also="installed version ready">
-      <span class="ag-ready">
-        <ProviderMark id={p().id} />
-        {p().available ? (p().version ?? "Ready") : "Not available"}
-      </span>
-    </Row>
-  );
-}
-
 /** Who answers and builds, how much may happen at once, and what waits for the person. */
 export function AgentSettings() {
   const ai = (): Ai => settings()?.ai ?? AI;
   const save = (patch: Partial<Ai>) => void saveSection("ai", patch);
-  const [checking, setChecking] = createSignal(false);
-  const [problem, setProblem] = createSignal<string | null>(null);
-  const check = async () => {
-    setChecking(true);
-    setProblem(null);
-    try {
-      await loadProviders();
-    } catch (e) {
-      setProblem(e instanceof AppError ? e.message : "Couldn't look for assistants. Try again.");
-    } finally {
-      setChecking(false);
-    }
-  };
   onMount(() => {
-    if (!providers()) void check();
+    if (!providers()) void loadProviders().catch(() => {});
   });
   /** Every level any of them knows. One that a model lacks is left out when it answers. */
   const efforts = () => {
@@ -115,15 +87,7 @@ export function AgentSettings() {
   return (
     <>
       <Group title="Assistants on this computer">
-        <For each={providers() ?? []}>{(p) => <ProviderRow provider={p} />}</For>
-        <Row
-          label="Installed or signed in just now?"
-          note={problem() ?? "Nagi uses the sign-in you already have in each of them."}
-        >
-          <Button disabled={checking()} onClick={() => void check()}>
-            {checking() ? "Checking…" : "Check again"}
-          </Button>
-        </Row>
+        <ProvidersList noteFor={(p) => whyNot(p, "build")} />
       </Group>
       <Group title="New messages start with">
         <Who
@@ -200,6 +164,18 @@ export function AgentSettings() {
             { value: "ctrl", label: "Ctrl+Enter" },
           ]}
           set={(sendWith) => save({ sendWith })}
+        />
+        <Choice
+          label="Steps shown during a build"
+          note="Hide routine tool calls or keep only the final reply."
+          also="activity log verbosity zen tool calls steps"
+          value={ai().activityLog}
+          options={[
+            { value: "all", label: "All steps" },
+            { value: "errors", label: "Hide successful steps" },
+            { value: "none", label: "Hide all steps" },
+          ]}
+          set={(activityLog) => save({ activityLog })}
         />
         <Choice
           label="Builds at once"

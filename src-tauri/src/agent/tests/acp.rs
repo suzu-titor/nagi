@@ -270,3 +270,21 @@ fn a_limit_and_a_dead_agent_are_told_plainly() {
     let id = s.send(&t, Provider::Gemini, "[die]");
     assert_eq!(s.w.ended(&id).0, "failed");
 }
+
+#[test]
+fn both_get_the_tool_servers_they_can_use() {
+    let s = server();
+    tooling::add(&s.w, "tide", "git");
+    // The made-up agent does not say that it can use an address.
+    tooling::add(&s.w, "maps", "https://maps.example.com/mcp");
+    for who in BOTH {
+        let t = s.w.thread();
+        s.done(&s.send(&t, who, "hello"));
+    }
+    for new in s.requests("session/new") {
+        let given = new["params"]["mcpServers"].as_array().unwrap();
+        assert_eq!(given.len(), 1);
+        assert_eq!(given[0]["name"], "tide");
+        assert_eq!(given[0]["env"], json!([{"name":"KEY","value":"hidden"}]));
+    }
+}

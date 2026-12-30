@@ -8,22 +8,34 @@ pub mod approval;
 pub mod ask;
 mod codex;
 pub mod delegate;
+pub mod found;
 pub mod grok;
+pub mod groups;
+mod handshake;
 pub mod history;
+pub mod known;
+pub mod limits;
 pub mod place;
 pub(crate) mod process;
+pub mod prompts;
 pub mod protocol;
 pub mod queue;
 pub mod quick;
 pub mod rail;
+mod reading;
 mod recover;
 pub(crate) mod review;
 mod runs;
 pub mod schedule;
 mod sending;
 pub mod session;
+pub mod setup;
+pub mod signin;
 pub mod threads;
+pub mod timed;
 mod timeline;
+pub mod tools;
+pub mod usage;
 
 use crate::{
     error::{AppError, Result},
@@ -41,6 +53,7 @@ use serde_json::json;
 #[cfg(test)]
 use std::sync::Arc;
 use std::{
+    cell::RefCell,
     ffi::OsString,
     io::Read,
     path::{Path, PathBuf},
@@ -60,7 +73,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_PROBE_OUTPUT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-enum ProbeError {
+pub(crate) enum ProbeError {
     TimedOut,
     Failed,
 }
@@ -100,8 +113,29 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn locate(provider: Provider) -> Option<PathBuf> {
-    find_program(provider.program(), std::env::var_os("PATH"))
+/// Where its own installer puts it. A program that runs already does not hear that the PATH has
+/// a new folder, and Nagi may have installed it a moment ago.
+fn own_folder(provider: Provider) -> Option<PathBuf> {
+    // The tests bring a PATH of their own, and what is on this PC is not in it.
+    if std::env::var_os("NAGI_ONLY_PATH").is_some() {
+        return None;
+    }
+    let home = found::home()?;
+    Some(match provider {
+        Provider::Claude => home.join(".local").join("bin"),
+        Provider::Codex => PathBuf::from(std::env::var_os("APPDATA")?).join("npm"),
+        Provider::Grok => home.join(".grok").join("bin"),
+        Provider::Gemini => {
+            let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+            local.join("agy").join("bin")
+        }
+        Provider::Kimi => home.join(".kimi-code").join("bin"),
+    })
+}
+
+pub(crate) fn locate(provider: Provider) -> Option<PathBuf> {
+    let (name, path) = (provider.program(), std::env::var_os("PATH"));
+    find_program(name, path).or_else(|| find_program(name, Some(own_folder(provider)?.into())))
 }
 
 /// A quiet child process that does not believe it is nested in another agent
@@ -201,6 +235,10 @@ fn codex_args(message: &Message, pictures: &[&crate::uploads::Kept]) -> Vec<OsSt
     ]
     .map(Into::into)
     .into();
+    if message.fast == Some(true) {
+        let tier = format!("service_tier=\"{}\"", ask::CODEX_FAST);
+        args.extend(["-c".into(), tier.into()]);
+    }
     for (flag, value) in [("--model", &message.model), ("--effort", &message.effort)] {
         if let Some(value) = value {
             args.extend([flag.into(), value.into()]);
@@ -301,24 +339,147 @@ fn probe(
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Runs a short probe command and captures both stdout and stderr, returning `(success, combined)`.
+pub(crate) fn probe_both(
+    program: &Path,
+    about: &[&str],
+    timeout: Duration,
+) -> std::result::Result<(bool, String), ProbeError> {
+    let mut child = quiet(program)
+        .args(about)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| ProbeError::Failed)?;
+    crate::job::tie(&child);
+    let pid = child.id();
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let mut stdout = stdout;
+            let _ = stdout
+                .by_ref()
+                .take(MAX_PROBE_OUTPUT)
+                .read_to_end(&mut said);
+            let _ = out_tx.send(said);
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let mut stderr = stderr;
+            let _ = stderr
+                .by_ref()
+                .take(MAX_PROBE_OUTPUT)
+                .read_to_end(&mut said);
+            let _ = err_tx.send(said);
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+    }
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break None;
+                }
+                std::thread::sleep(left.min(Duration::from_millis(25)));
+            }
+            Err(_) => {
+                kill_tree(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ProbeError::Failed);
+            }
+        }
+    };
+    let Some(status) = status else {
+        kill_tree(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(ProbeError::TimedOut);
+    };
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(500));
+    let mut combined =
+        String::from_utf8_lossy(&out_rx.recv_timeout(wait).unwrap_or_default()).into_owned();
+    let err = String::from_utf8_lossy(
+        &err_rx
+            .recv_timeout(Duration::from_millis(200))
+            .unwrap_or_default(),
+    )
+    .into_owned();
+    if !err.is_empty() {
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
+        }
+        combined.push_str(&err);
+    }
+    Ok((status.success(), combined))
+}
+
 #[tauri::command(async)]
-pub fn agent_providers() -> Vec<ProviderInfo> {
+pub fn agent_providers(app: AppHandle, anew: Option<bool>) -> Vec<ProviderInfo> {
+    if anew == Some(true) {
+        known::forget(&app);
+    }
     let check = |p: Provider| {
-        let info = |version: Option<String>, reason: Option<String>| {
-            let models = match (locate(p), &version) {
-                (Some(program), Some(version)) => models_of(p, &program, version),
-                _ if p == Provider::Claude => ask::claude_models(),
+        // What it said about its models, when that was asked for the sign-in already.
+        let said = RefCell::new(None::<String>);
+        let info = |installed: bool,
+                    state: &'static str,
+                    account: Option<String>,
+                    version: Option<String>,
+                    reason: Option<String>| {
+            let mut own_model = None;
+            let mut models = match (locate(p), &version, state) {
+                (Some(program), Some(version), "connected") => match (p, &*said.borrow()) {
+                    (Provider::Claude, _) => {
+                        let said = known::claude(&app, &program, version).unwrap_or_default();
+                        let (own, models) = ask::claude_models(&said);
+                        own_model = own;
+                        if models.is_empty() {
+                            ask::claude_names()
+                        } else {
+                            models
+                        }
+                    }
+                    (Provider::Grok, Some(said)) => {
+                        own_model = ask::grok_default(said);
+                        ask::grok_models(said)
+                    }
+                    (Provider::Gemini, Some(said)) => ask::gemini_models(said),
+                    (Provider::Kimi, Some(said)) => ask::kimi_models(said),
+                    _ => models_of(p, &program, version),
+                },
+                _ if p == Provider::Claude => ask::claude_names(),
                 _ => Vec::new(),
             };
+            // The person can change these in Codex at any time, so they are not kept with the list.
+            if p == Provider::Codex {
+                let set = codex_settings();
+                if ask::codex_is_fast(&set) {
+                    for fast in models.iter_mut().filter_map(|m| m.fast.as_mut()) {
+                        fast.usual = true;
+                    }
+                }
+                own_model = ask::codex_default(&set, &models);
+            }
             let reading_reason = match p {
-                Provider::Claude | Provider::Grok => reason.clone(),
-                Provider::Codex => Some(ask::CODEX_READING_REASON.into()),
                 Provider::Gemini => Some(ask::GEMINI_READING_REASON.into()),
+                _ => reason.clone(),
             };
             ProviderInfo {
                 id: p.id(),
                 name: p.name(),
-                available: reason.is_none(),
+                available: state == "connected" && reason.is_none(),
                 version,
                 reason,
                 reading_reason,
@@ -326,31 +487,86 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 asks_edits: true,
                 efforts: ask::efforts(p, None),
                 models,
+                own_model,
+                state,
+                account,
+                installed,
+                install_command: setup::install_command(p),
+                login_command: setup::login_command(p),
+                billing_note: Some(setup::billing_note(p)),
             }
         };
         let Some(program) = locate(p) else {
             let reason = format!("{} is not installed on this computer.", p.name());
-            return info(None, Some(reason));
+            return info(false, "setup_required", None, None, Some(reason));
         };
-        match probe_version(&program, PROBE_TIMEOUT) {
-            Ok(text) => info(Some(text), None),
+        let version = match probe_version(&program, PROBE_TIMEOUT) {
+            Ok(text) => text,
             Err(ProbeError::TimedOut) => {
-                info(None, Some(format!("{} did not respond in time.", p.name())))
+                return info(
+                    true,
+                    "unavailable",
+                    None,
+                    None,
+                    Some(format!("{} did not respond in time.", p.name())),
+                );
             }
-            Err(ProbeError::Failed) => info(None, Some(format!("{} could not start.", p.name()))),
+            Err(ProbeError::Failed) => {
+                return info(
+                    true,
+                    "unavailable",
+                    None,
+                    None,
+                    Some(format!("{} could not start.", p.name())),
+                );
+            }
+        };
+        let auth = match p {
+            Provider::Grok | Provider::Gemini | Provider::Kimi => {
+                let Some((auth, words)) = known::ask(&app, p, &program, &version) else {
+                    let reason = format!("{} has not answered yet.", p.name());
+                    return info(true, "checking", None, Some(version), Some(reason));
+                };
+                said.replace(Some(words));
+                auth
+            }
+            _ => setup::look(p, &program, PROBE_TIMEOUT).0,
+        };
+        match auth {
+            setup::AuthCheck::Connected(account) => {
+                info(true, "connected", account, Some(version), None)
+            }
+            setup::AuthCheck::Unknown => info(true, "connected", None, Some(version), None),
+            setup::AuthCheck::SignedOut => info(
+                true,
+                "connect",
+                None,
+                Some(version),
+                Some(format!("{} is installed, but not signed in yet.", p.name())),
+            ),
+            setup::AuthCheck::TimedOut => info(
+                true,
+                "unavailable",
+                None,
+                Some(version),
+                Some(format!("{} did not respond in time.", p.name())),
+            ),
         }
     };
-    let mut found: Vec<ProviderInfo> = std::thread::scope(|s| {
+    std::thread::scope(|s| {
         Provider::ALL
             .map(|p| s.spawn(move || check(p)))
             .into_iter()
             .filter_map(|t| t.join().ok())
             .collect()
-    });
-    found.push(kimi(
-        find_program("kimi", std::env::var_os("PATH")).is_some(),
-    ));
-    found
+    })
+}
+
+fn codex_settings() -> String {
+    let folder = std::env::var_os("CODEX_HOME").map(PathBuf::from);
+    let folder = folder.or_else(|| found::home().map(|h| h.join(".codex")));
+    let said = folder.and_then(|f| std::fs::read_to_string(f.join("config.toml")).ok());
+    said.unwrap_or_default()
 }
 
 /// The models a provider's own program lists. That can take it seconds, so a list is read once
@@ -370,9 +586,11 @@ fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo
         read(&said)
     };
     let found = match provider {
-        Provider::Claude => return ask::claude_models(),
+        Provider::Claude => return ask::claude_names(),
         Provider::Grok => ask(&["models"], ask::grok_models),
         Provider::Gemini => ask(&["models"], ask::gemini_models),
+        // They come with the look for the sign-in.
+        Provider::Kimi => return Vec::new(),
         Provider::Codex => std::thread::scope(|s| {
             // The list for this account, or else the one that came with the program.
             let own = s.spawn(|| ask(&["debug", "models"], ask::codex_models));
@@ -389,27 +607,6 @@ fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo
         KNOWN.lock().unwrap().push((key, found.clone()));
     }
     found
-}
-
-/// Listed so that nobody wonders where it is. Nagi never starts it.
-fn kimi(installed: bool) -> ProviderInfo {
-    let reason = if installed {
-        "Nagi can't turn off Kimi's tools or pass on its questions yet, so it doesn't start it."
-    } else {
-        "Kimi Code is not installed on this computer."
-    };
-    ProviderInfo {
-        id: "kimi",
-        name: "Kimi Code",
-        available: false,
-        version: None,
-        reason: Some(reason.into()),
-        reading_reason: Some(reason.into()),
-        helpers_reason: None,
-        asks_edits: false,
-        efforts: &[],
-        models: Vec::new(),
-    }
 }
 
 /// The same texts that the agents are given before a message.
@@ -613,6 +810,7 @@ pub fn ask_start(
                 waiting: None,
                 model,
                 effort,
+                fast: None,
                 text,
                 prompt,
                 context,
@@ -636,6 +834,7 @@ pub fn agent_start(
     provider: String,
     model: Option<String>,
     effort: Option<String>,
+    fast: Option<bool>,
     text: String,
     prompt: String,
     context: Vec<ContextAttachment>,
@@ -665,6 +864,7 @@ pub fn agent_start(
                 waiting: None,
                 model,
                 effort,
+                fast,
                 text,
                 prompt,
                 context,

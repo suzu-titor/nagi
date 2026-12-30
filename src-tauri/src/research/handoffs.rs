@@ -18,7 +18,8 @@ pub struct Handoff {
     pub kind: String,
     pub from_thread_id: Option<String>,
     pub workspace_id: String,
-    pub thread_id: String,
+    /// None for a build of the Build service, which has its conversations itself.
+    pub thread_id: Option<String>,
     pub research_id: Option<String>,
     pub text: String,
     pub state: String,
@@ -53,7 +54,11 @@ pub(super) fn keep_handoff(store: &Store, item: &Handoff) -> Result<()> {
         let sql = format!("SELECT 1 FROM {table} WHERE id = ?1 AND workspace_id = ?2");
         require(&conn, &sql, id, &item.workspace_id, what)
     };
-    within("threads", &item.thread_id, "conversation")?;
+    match &item.thread_id {
+        Some(thread) => within("threads", thread, "conversation")?,
+        None if item.kind == "build" => {}
+        None => return Err(AppError::Invalid("A research needs a conversation.".into())),
+    }
     if let Some(research) = &item.research_id {
         within("research", research, "research")?;
     }
@@ -81,7 +86,7 @@ pub(super) fn keep_handoff(store: &Store, item: &Handoff) -> Result<()> {
 }
 
 /// The newest ones, oldest first.
-pub(super) fn handed_on(store: &Store) -> Result<Vec<Handoff>> {
+pub(crate) fn handed_on(store: &Store) -> Result<Vec<Handoff>> {
     let conn = store.conn();
     let mut ask = conn.prepare(
         "SELECT h.* FROM handoffs h LEFT JOIN research r ON r.id = h.research_id

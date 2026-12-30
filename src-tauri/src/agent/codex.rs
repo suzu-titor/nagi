@@ -2,6 +2,7 @@
 //! in worktrees. Codex signs in by itself. It never gets a token from Nagi, and Nagi reads none.
 use super::{
     approval::{instead, Answer, Question},
+    ask::CODEX_FAST,
     delegate,
     protocol::{self, Item},
     quiet,
@@ -9,6 +10,7 @@ use super::{
     sending,
     session::{self, Format, Pipe, Session, Steering, Unconfirmed},
     timeline::{self, text, Timeline},
+    tools::{self, Tools},
     Permission,
 };
 use crate::{
@@ -47,7 +49,7 @@ fn sandbox(permission: Permission) -> &'static str {
     }
 }
 
-fn fail(message: &str) -> AppError {
+pub(super) fn fail(message: &str) -> AppError {
     let message = message.trim();
     AppError::Unavailable(if message.is_empty() {
         "Codex stopped before the turn finished.".into()
@@ -62,7 +64,7 @@ fn next(pipe: &Pipe) -> Result<Value> {
     Ok(serde_json::from_str(&line).unwrap_or_default())
 }
 
-fn initialize(pipe: &Pipe) -> Result<()> {
+pub(super) fn initialize(pipe: &Pipe) -> Result<()> {
     let client = json!({"name":"nagi","title":"Nagi","version":env!("CARGO_PKG_VERSION")});
     let able = json!({"experimentalApi":true,"requestAttestation":false});
     let params = json!({"clientInfo":client,"capabilities":able});
@@ -72,7 +74,7 @@ fn initialize(pipe: &Pipe) -> Result<()> {
 }
 
 /// The answer to one of Nagi's own requests, before any turn.
-fn reply(pipe: &Pipe, id: u64) -> Result<Value> {
+pub(super) fn reply(pipe: &Pipe, id: u64) -> Result<Value> {
     loop {
         let frame = next(pipe)?;
         if frame["method"].is_string() {
@@ -143,7 +145,11 @@ fn question(method: &str, p: &Value, proposed: Option<&Value>) -> Option<Questio
             if p["mode"] == "url" || asks.is_some_and(|a| !a.is_empty()) {
                 return None;
             }
-            ("Tool server", keep(&["serverName", "message"]))
+            let mut input = keep(&["serverName", "message"]);
+            if let Some(name) = tools::own_name(text(&p["serverName"])) {
+                input["serverName"] = json!(name);
+            }
+            ("Tool server", input)
         }
         _ => return None,
     };
@@ -221,6 +227,10 @@ struct Turn<'a> {
     children: HashMap<String, String>,
     speaking: String,
     limits: Value,
+    /// Tool servers of the person that did not start.
+    lost: HashSet<String>,
+    /// Read anew, written, and from its memory. It tells them for one step at a time.
+    spent: [u64; 3],
 }
 
 impl Turn<'_> {
@@ -348,7 +358,18 @@ impl Turn<'_> {
             "thread/tokenUsage/updated" if lead => {
                 let usage = &p["tokenUsage"];
                 let u = &usage["last"];
-                let used = json!({"input":u["inputTokens"],"output":u["outputTokens"],"cached":u["cachedInputTokens"],
+                let of = |name: &str| u[name].as_u64().unwrap_or(0);
+                let cached = of("cachedInputTokens");
+                let fresh = of("inputTokens").saturating_sub(cached);
+                for (sum, more) in self
+                    .spent
+                    .iter_mut()
+                    .zip([fresh, of("outputTokens"), cached])
+                {
+                    *sum = sum.saturating_add(more);
+                }
+                let [input, output, cached] = self.spent;
+                let used = json!({"input":input,"output":output,"cached":cached,
                     "context":u["totalTokens"],"contextLimit":usage["modelContextWindow"]});
                 timeline::tokens(core, id, used);
             }
@@ -432,13 +453,17 @@ fn open(
     req: &BuildRequest,
     folder: &Path,
     permission: Permission,
+    tools: &Tools,
     resume: Option<&str>,
 ) -> Result<(String, bool)> {
-    let params = json!({
+    let mut params = json!({
         "cwd":plain(folder),"model":req.message.model,"sandbox":sandbox(permission),
         "approvalPolicy":"untrusted","approvalsReviewer":"user",
         "developerInstructions":delegate::direct_rules(req.provider,false,permission)
     });
+    if !tools.ready.is_empty() {
+        params["config"] = json!({"mcp_servers":tools.for_codex()});
+    }
     let id_of = |started: Value| match text(&started["thread"]["id"]) {
         "" => Err(fail("Codex could not open this conversation.")),
         id => Ok(id.to_string()),
@@ -466,13 +491,15 @@ pub(super) fn run(
 ) -> Result<Option<String>> {
     let resume = core.store.with(|s| session::previous(s, req, id, folder))?;
     let message = &req.message;
+    let tools = core.store.with(|s| Tools::of(s, req))?;
     let key = json!([
         "codex",
         req.program,
         folder,
         permission,
         message.model,
-        message.effort
+        message.effort,
+        tools.mark()
     ]);
     let key = key.to_string();
     let thread = &req.place.thread_id;
@@ -489,9 +516,10 @@ pub(super) fn run(
             if !core.agents.attach(id, pipe.tree.clone()) {
                 return Err(fail(""));
             }
+            tools.tell_left_out(core, id);
             // From here on it has started, so what goes wrong is how the run ended.
-            let opened =
-                initialize(&pipe).and_then(|()| open(&pipe, req, folder, permission, known));
+            let opened = initialize(&pipe)
+                .and_then(|()| open(&pipe, req, folder, permission, &tools, known));
             let (native, resumed) = match opened {
                 Ok(opened) => opened,
                 Err(e) => return Ok(Some(e.to_string())),
@@ -506,8 +534,8 @@ pub(super) fn run(
     session::remember(core, id, folder, &session.native)?;
     let (words, kept) = session::turn_prompt(core, id, req, resumed)?;
     let input = input(&words, &sending::pictures(&kept));
-    let effort = message.effort.as_deref();
-    let outcome = turn(core, id, &mut session, folder, input, effort);
+    let how = (message.effort.as_deref(), message.fast);
+    let outcome = turn(core, id, &mut session, folder, input, how);
     core.agents.listen(id, None);
     if outcome.is_ok() && req.place.parent_thread_id.is_none() && !core.agents.stopping(id) {
         pool.park(thread.clone(), session);
@@ -521,10 +549,13 @@ fn turn(
     session: &mut Session,
     folder: &Path,
     input: Value,
-    effort: Option<&str>,
+    (effort, fast): (Option<&str>, Option<bool>),
 ) -> Result<()> {
     let pipe = &session.pipe;
-    let params = json!({"threadId":session.native,"input":input,"effort":effort});
+    let mut params = json!({"threadId":session.native,"input":input,"effort":effort});
+    if let Some(fast) = fast {
+        params["serviceTier"] = json!(if fast { CODEX_FAST } else { "default" });
+    }
     pipe.send(json!({"method":"turn/start","id":TURN,"params":params}))?;
     let waiting = Unconfirmed::default();
     let mut turn = Turn {
@@ -539,6 +570,8 @@ fn turn(
         children: HashMap::new(),
         speaking: String::new(),
         limits: Value::Null,
+        spent: [0; 3],
+        lost: HashSet::new(),
     };
     let ended = follow(&mut turn, pipe, &waiting);
     // Whoever still waits for a yes learns that it is too late.
@@ -587,6 +620,15 @@ fn follow(turn: &mut Turn, pipe: &Pipe, waiting: &Unconfirmed) -> Result<()> {
             core.agents.listen(id, Some(steering));
         }
         if method.is_empty() {
+            continue;
+        }
+        if method == "mcpServer/startupStatus/updated" && p["status"] == "failed" {
+            // Only once each, because Codex tries again by itself.
+            if let Some(name) = tools::own_name(text(&p["name"])) {
+                if turn.lost.insert(name.into()) {
+                    tools::tell_trouble(core, id, name, text(&p["error"]));
+                }
+            }
             continue;
         }
         if method == "account/rateLimits/updated" {

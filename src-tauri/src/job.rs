@@ -59,6 +59,66 @@ pub fn limit_memory(child: &Child, bytes: usize) {
     }
 }
 
+/// A child and all it starts, ended together when this is dropped or Nagi ends.
+pub struct Tied(#[cfg(windows)] Option<isize>);
+
+#[cfg(windows)]
+impl Tied {
+    pub fn new(child: &Child) -> Self {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
+        // First Nagi's own job, then one inside it. Its last handle is the one held here.
+        tie(child);
+        Self(unsafe {
+            CreateJobObjectW(None, None).ok().map(|job| {
+                let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let _ = SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    size_of_val(&limits) as u32,
+                );
+                let _ = AssignProcessToJobObject(job, HANDLE(child.as_raw_handle()));
+                job.0 as isize
+            })
+        })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Tied {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        if let Some(job) = self.0.take() {
+            let _ = unsafe { CloseHandle(HANDLE(job as *mut _)) };
+        }
+    }
+}
+
+/// Ends a process Nagi has started, by its number, while whoever holds it waits for it.
+#[cfg(windows)]
+pub fn end_process(id: u32) {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE},
+    };
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, id) {
+            let _ = TerminateProcess(process, 1);
+            let _ = CloseHandle(process);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl Tied {
+    pub fn new(child: &Child) -> Self {
+        tie(child);
+        Self()
+    }
+}
+
 #[cfg(not(windows))]
 pub fn tie(_: &Child) {}
 #[cfg(not(windows))]

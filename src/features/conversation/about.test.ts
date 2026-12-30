@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboutPage, namesPage } from "./about";
+import { aboutPage, namesPage, speaksOf, vocabulary } from "./about";
 
 const what = (text: string, building = false) => aboutPage(text, building)?.what ?? null;
 
@@ -242,5 +242,31 @@ describe("questions in the page's own words", () => {
     ["anything", ""],
   ])("not: %s beside %s", (question, title) => {
     expect(namesPage(question, title)).toBe(false);
+  });
+});
+
+describe("questions in the words of the page itself", () => {
+  const herbs = vocabulary(
+    `Basil wants water as soon as the soil is dry, about every two days in summer. Water basil
+     at the root. Thyme and rosemary need six hours of sun, and thyme dries out last. The author
+     cooked dinner in Oslo once. Basil, basil: keep it on the sill.`,
+  );
+  it.each([
+    "How often does basil want water?",
+    "should I be watering the basil at night",
+    "basil?",
+  ])("about it: %s", (question) => {
+    expect(speaksOf(question, herbs)).toBe(true);
+  });
+  it.each([
+    "How many people live in Oslo?",
+    "what should I cook for dinner tonight?",
+    "is rosemary a nice name for a cat?",
+    "write a poem about basil and water",
+    "water?",
+    "thanks!",
+    "",
+  ])("not about it: %s", (question) => {
+    expect(speaksOf(question, herbs)).toBe(false);
   });
 });

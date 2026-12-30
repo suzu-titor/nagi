@@ -109,10 +109,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bc-row .cv-mark {
-  flex: none;
-  color: var(--ink-3);
-}
 .bc-row > .ui-icon-button {
   width: 28px;
   height: 28px;
@@ -163,6 +159,18 @@
   grid-column: 1 / -1;
   padding: 7px 12px;
   border-top: 1px solid var(--line);
+}
+.bc-fast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px 10px 16px;
+}
+.bc-fast small {
+  margin-left: 8px;
+  color: var(--ink-3);
+  font-size: var(--text-s);
 }
 .cv-permissions[data-brief] {
   display: flex;

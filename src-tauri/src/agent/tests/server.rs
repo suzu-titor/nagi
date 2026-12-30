@@ -276,3 +276,46 @@ fn a_flood_is_cut_and_two_conversations_do_not_mix() {
     assert_eq!(s.step(&b, "cmd"), Value::Null);
     s.w.agents.pool().clear(None);
 }
+
+#[test]
+fn codex_gets_the_tool_servers_and_must_ask_before_it_uses_one() {
+    let s = server();
+    tooling::add(&s.w, "tide", "git");
+    let t = s.w.thread();
+    let id = s.send(&t, "[lost tide_nagi]", Permission::Edits, &[]);
+    s.done(&id);
+    let given = &s.requests("thread/start")[0]["params"]["config"]["mcp_servers"]["tide_nagi"];
+    assert_eq!(given["env"]["KEY"], "hidden");
+    assert_eq!(given["default_tools_approval_mode"], "prompt");
+    let shown = json!(s.w.shown(&t).runs[0].transcript).to_string();
+    // Told once, under the name the person gave it.
+    assert_eq!(shown.matches("It did not start").count(), 1);
+    assert!(shown.contains(r#""detail":"tide""#), "{shown}");
+}
+
+#[test]
+fn codex_is_told_the_speed_only_when_it_was_chosen() {
+    let s = server();
+    let t = s.w.thread();
+    let mut before = Vec::new();
+    for fast in [None, Some(true), Some(false)] {
+        let mut req = s.w.build(&t, Provider::Codex, s.cli.clone());
+        s.w.sql("UPDATE threads SET place='{\"kind\":\"project\"}'");
+        req.message.fast = fast;
+        req.message.earlier = before.clone();
+        let id = start_build(&s.w.core, req).unwrap();
+        s.done(&id);
+        before.push(id);
+    }
+    let told: Vec<_> = s
+        .requests("turn/start")
+        .iter()
+        .map(|r| r["params"]["serviceTier"].clone())
+        .collect();
+    assert_eq!(told, [Value::Null, json!("priority"), json!("default")]);
+
+    let mut message = s.w.message("hello");
+    message.fast = Some(true);
+    let args = codex_args(&message, &[]);
+    assert!(args.contains(&OsString::from("service_tier=\"priority\"")));
+}

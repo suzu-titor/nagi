@@ -191,7 +191,17 @@ fn a_temporary_conversation_goes_with_a_restart_unless_it_was_moved() {
     let (_, moved) = move_to(&w.project).unwrap();
     assert!(!moved.temporary);
 
+    // One that asked for a build is what that build came from.
+    let asked = new();
+    w.sql(&format!(
+        "INSERT INTO handoffs(id, kind, from_thread_id, workspace_id, text, state, detail,
+           created_at, updated_at)
+         VALUES ('one', 'build', '{}', '{}', 'a page', 'done', '{{}}', 1, 1)",
+        asked.id, w.project
+    ));
+
     recover(&w.store).unwrap();
+    assert!(threads::get_thread(&w.store, &asked.id).is_ok());
     assert!(threads::get_thread(&w.store, &stays.id).is_err());
     assert_eq!(w.shown(&moves.id).runs[0].workspace_id, w.project);
 }

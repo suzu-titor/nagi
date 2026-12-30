@@ -223,7 +223,7 @@ fn a_vault_comes_in_with_its_folders_links_and_values() {
     write(root, "boats/broken.md", "ok");
     fs::write(root.join("boats/broken.md"), [0xff, 0xfe, 0x00]).unwrap();
     let store = project();
-    let got = import(&store, "w", root.to_str().unwrap()).unwrap();
+    let got = import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
     assert_eq!(
         (got.pages, got.notebooks, got.links, got.files),
         (4, 2, 4, 1)
@@ -290,7 +290,7 @@ fn a_notion_export_loses_its_ids_and_keeps_its_values() {
         "# First task\n\nDone: Yes\nDue: January 3, 2027\n\nCall the harbour.",
     );
     let store = project();
-    let got = import(&store, "w", root.to_str().unwrap()).unwrap();
+    let got = import(&store, "w", root.to_str().unwrap(), false, false).unwrap();
     assert_eq!((got.pages, got.links), (2, 1));
     let task = body_of(&store, "First task");
     assert_eq!(task.body, "Call the harbour.");
@@ -331,7 +331,7 @@ fn what_is_exported_can_be_brought_in_again() {
         "{written}"
     );
     let fresh = project();
-    let got = import(&fresh, "w", to).unwrap();
+    let got = import(&fresh, "w", to, false, false).unwrap();
     assert_eq!((got.pages, got.notebooks, got.links), (2, 1, 2));
     let plan = body_of(&fresh, "Plan (one)");
     let second = body_of(&fresh, "Second");
@@ -349,7 +349,90 @@ fn what_is_exported_can_be_brought_in_again() {
 fn a_folder_without_pages_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let store = project();
-    assert!(import(&store, "w", dir.path().to_str().unwrap()).is_err());
-    assert!(import(&store, "w", "relative").is_err());
+    assert!(import(&store, "w", dir.path().to_str().unwrap(), false, false).is_err());
+    assert!(import(&store, "w", "relative", false, false).is_err());
     assert!(notebook_list_all(&store, "w").unwrap().is_empty());
+}
+
+#[test]
+fn a_notion_zip_comes_in_without_its_ids_and_not_twice_unasked() {
+    let store = project();
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join("Export.zip");
+    let (trip, day, table, row) = (
+        "0123456789abcdef0123456789abcdef",
+        "fedcba9876543210fedcba9876543210",
+        "11111111111111111111111111111111",
+        "22222222222222222222222222222222",
+    );
+    let top = format!(
+        "# Trip\n\nSee [Day one](Trip%20{trip}/Day%20one%20{day}.md), [Costs](Costs%20{table}.csv) and ![map](Trip%20{trip}/map.png)."
+    );
+    std::fs::write(
+        &zip,
+        super::unpack::tests::zipped(&[
+            (&format!("Export-a1/Trip {trip}.md"), top.as_bytes()),
+            (
+                &format!("Export-a1/Trip {trip}/Day one {day}.md"),
+                b"# Day one\n\nWalk.",
+            ),
+            (&format!("Export-a1/Trip {trip}/map.png"), b"png"),
+            (&format!("Export-a1/Costs {table}.csv"), b"a,b"),
+            (&format!("Export-a1/Costs {table}_all.csv"), b"a,b"),
+            (&format!("Export-a1/Food {row}.csv"), b"a,b"),
+            (
+                &format!("Export-a1/Food {row}/Bread {row}.md"),
+                b"# Bread\n\nRye.",
+            ),
+        ]),
+    )
+    .unwrap();
+    let from = zip.to_str().unwrap();
+
+    let got = import(&store, "w", from, true, false).unwrap();
+    assert_eq!((got.pages, got.notebooks, got.had), (3, 3, 0));
+    // The table without pages of its own. The other one's rows came as pages.
+    assert_eq!(got.tables, 1);
+    let books = notebook_list_all(&store, "w").unwrap();
+    let mut titles: Vec<&str> = books.iter().map(|b| b.title.as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["Food", "Notion", "Trip"]);
+    assert!(books.iter().all(|b| b.hidden_from_ai));
+    let body: String = store
+        .conn()
+        .query_row("SELECT body FROM notes WHERE title = 'Trip'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(!body.contains(trip) && !body.contains(table), "{body}");
+    assert!(body.contains("Costs and map."), "{body}");
+    assert_eq!(got.links, 1);
+
+    let twice = import(&store, "w", from, false, false).unwrap();
+    assert_eq!((twice.pages, twice.had), (0, 3));
+    assert!(twice.notebook_id.is_some());
+    assert_eq!(notebook_list_all(&store, "w").unwrap().len(), 3);
+    let again = import(&store, "w", from, false, true).unwrap();
+    assert_eq!((again.pages, again.had), (3, 3));
+    assert_eq!(notebook_list_all(&store, "w").unwrap().len(), 6);
+}
+
+#[test]
+fn a_vault_that_was_brought_is_known_and_stays_as_it_is() {
+    let store = project();
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("Vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::write(vault.join("One.md"), "one").unwrap();
+    assert!(!brought_from_folder(&store, &vault).unwrap());
+    let from = vault.to_str().unwrap();
+    import(&store, "w", from, false, false).unwrap();
+    assert!(brought_from_folder(&store, &vault).unwrap());
+    assert!(!brought_from_folder(&store, dir.path().join("Vaul").as_path()).unwrap());
+    let twice = import(&store, "w", from, false, false).unwrap();
+    assert_eq!((twice.pages, twice.had), (0, 1));
+    assert_eq!(
+        std::fs::read_to_string(vault.join("One.md")).unwrap(),
+        "one"
+    );
 }

@@ -14,7 +14,13 @@ import { call } from "../../lib/ipc";
 import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
 import { Microphone } from "../dictation/Microphone";
 import { stop as stopDictation } from "../dictation/session";
-import { hasAttachmentDrag, readDroppedAttachment } from "./attachments";
+import {
+  hasAttachmentDrag,
+  notebookToAttachment,
+  readDroppedAttachment,
+  readDroppedNotebook,
+  readDroppedSource,
+} from "./attachments";
 import { BuildComposer } from "./BuildComposer";
 import { ContextList } from "./ContextList";
 import { HandLine } from "./HandLine";
@@ -29,6 +35,7 @@ import { SlashMenu } from "./SlashMenu";
 import { sourceItems } from "./sources-to-add";
 import {
   activeRun,
+  addCapture,
   addContext,
   chosenProvider,
   composerFocus,
@@ -61,6 +68,8 @@ export interface ComposerProps {
 export interface BuildProps extends ComposerProps {
   /** Stands on the box, above the text, for questions of the agent. */
   drawer?: JSX.Element;
+  /** True while a question drawer is waiting above the box. */
+  hasQuestion?: boolean;
   /** Asked first, for words that answer the question in the drawer. */
   takesWords?: (text: string) => boolean | Promise<boolean>;
 }
@@ -143,7 +152,7 @@ function PlainComposer(props: ComposerProps) {
     return `${workspace()?.id} ${currentPlace()}`;
   };
   const building = () => draft().mode === "build";
-  const { blocked, stranger, ready, starting, go } = createMessage({
+  const { blocked, stranger, ready, starting, look, go } = createMessage({
     page,
     onTrust: () => props.onTrust(),
   });
@@ -186,7 +195,66 @@ function PlainComposer(props: ComposerProps) {
         e.preventDefault();
         setOver(false);
         const dropped: ContextAttachment | null = readDroppedAttachment(e);
-        if (dropped) addContext(dropped);
+        if (dropped) {
+          addContext(dropped);
+          return;
+        }
+        const bookRef = readDroppedNotebook(e);
+        if (bookRef) {
+          void call("note_list", {
+            workspaceId: bookRef.workspaceId,
+            notebookId: bookRef.notebookId,
+          })
+            .then((notes) => {
+              const { attachment, omitted } = notebookToAttachment(
+                { id: bookRef.notebookId, title: bookRef.title },
+                notes,
+              );
+              addContext(attachment);
+              if (omitted > 0) {
+                setNotice(
+                  `${omitted} ${omitted === 1 ? "page was" : "pages were"} left out of “${bookRef.title}” to fit.`,
+                );
+              }
+            })
+            .catch((cause) => setNotice(inWords(cause)));
+          return;
+        }
+        const sourceRef = readDroppedSource(e);
+        if (sourceRef) {
+          void Promise.all([
+            call("research_source_list", {
+              workspaceId: sourceRef.workspaceId,
+              researchId: null,
+            }),
+            call("research_source_text", {
+              workspaceId: sourceRef.workspaceId,
+              id: sourceRef.sourceId,
+              opened: false,
+            }),
+          ])
+            .then(([list, blocks]) => {
+              const found = list.find((s) => s.id === sourceRef.sourceId);
+              if (!blocks.length) {
+                setNotice(`“${sourceRef.title}” has no kept text yet.`);
+                return;
+              }
+              addCapture({
+                id: sourceRef.sourceId,
+                tabId: "",
+                scope: found?.kind === "selection" ? "selection" : "page",
+                source: {
+                  url: found?.url ?? `nagi:source/${sourceRef.sourceId}`,
+                  title: found?.title ?? sourceRef.title,
+                  capturedAt: found?.capturedAt ?? Date.now(),
+                },
+                blocks,
+                characters: blocks.reduce((n, b) => n + b.text.length, 0),
+                omitted: found?.omitted ?? { truncated: false, frames: 0, fields: 0 },
+              });
+            })
+            .catch((cause) => setNotice(inWords(cause)));
+        }
       }}
     >
       <MessageNotices blocked={blocked()} stranger={stranger()} onPaste={() => setPasting(true)} />
@@ -198,7 +266,7 @@ function PlainComposer(props: ComposerProps) {
           }}
         />
       </Show>
-      <HandLine onDone={() => box.focus()} />
+      <HandLine onDone={() => box.focus()} onLook={() => void look()} />
       <PageLine
         page={page}
         open={open() !== null && open() === lineKey(page)}
@@ -224,7 +292,7 @@ function PlainComposer(props: ComposerProps) {
           ref={box}
           rows={props.compact ? 2 : 3}
           aria-label={building() ? "What should change?" : "Ask a question"}
-          placeholder={building() ? "Describe the change" : "Ask a question"}
+          placeholder={building() ? "Describe what to build or change" : "Ask a question"}
           readOnly={page.sending() || starting()}
           onInput={(e) => patchDraft({ text: e.currentTarget.value })}
           onBlur={() => setSendNext(false)}

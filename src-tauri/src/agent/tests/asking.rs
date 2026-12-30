@@ -25,9 +25,9 @@ fn a_question_runs_in_an_empty_folder_without_bridge_or_tools() {
         DONE,
     ]);
     let mut request = w.ask(&t, cli.clone());
-    request.provider = Provider::Codex;
+    request.provider = Provider::Gemini;
     let refused = start_ask(&w.core, request).unwrap_err();
-    assert_eq!(refused.to_string(), ask::CODEX_READING_REASON);
+    assert_eq!(refused.to_string(), ask::GEMINI_READING_REASON);
 
     let mut request = w.ask(&t, cli);
     request.message = w.message("\n  What does it say?\nMore");

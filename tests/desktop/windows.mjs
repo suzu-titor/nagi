@@ -1,6 +1,7 @@
 // Nagi's own windows in the real app: a tab that is pulled out becomes a window and can be put
 // back, and Browse, Research or Build comes off the switch and becomes one.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { until } from "./app.mjs";
 import { part } from "./part.mjs";
 import { noProblems } from "./ui.mjs";
@@ -36,8 +37,53 @@ part("windows", async ({ run, docs, ui, step }) => {
     await run.shot("main without the tab");
   });
 
+  await step("a page that is still loading says so in its window, and loads once", async () => {
+    let asked = 0;
+    let answer;
+    const slow = createServer((question, reply) => {
+      if (question.url !== "/slow") return void reply.writeHead(204).end();
+      asked += 1;
+      answer = () => reply.setHeader("content-type", "text/html").end("<title>Slow</title>There");
+    });
+    await new Promise((done) => slow.listen(0, "127.0.0.1", done));
+    slow.unref();
+    const url = `http://127.0.0.1:${slow.address().port}/slow`;
+    try {
+      const from = inside(await other());
+      const page = from.page();
+      await ui.address().focus();
+      await main().keyboard.press("Control+t");
+      await ui.address().fill(url);
+      await ui.address().press("Enter");
+      await until(() => asked === 1, "the page to be asked for");
+      await pull(main(), main().locator("[data-tab]").last(), { x: 700, y: 300 });
+      // Not after its page: that has not even begun to come.
+      const opened = await until(
+        () =>
+          app()
+            .others()
+            .find((w) => w !== page),
+        "its window",
+      );
+      await opened.getByText("Opening page…").waitFor();
+      assert.deepEqual(await titles(main()), [first]);
+      answer();
+      const web = await app().page((p) => p.url() === url, "the page");
+      await until(() => web.evaluate(() => document.body.textContent === "There"), "its words");
+      await opened.getByText("Opening page…").waitFor({ state: "detached" });
+      assert.equal(asked, 1);
+      await app().closeWindow(named("Slow"));
+      await windows(second);
+    } finally {
+      slow.closeAllConnections();
+      slow.close();
+    }
+  });
+
   await step("the tab goes back when it is dropped on the other tabs", async () => {
     const page = await other();
+    // To the front as well: another program lying over the tabs would be given the tab.
+    await app().place(0, 0);
     await app().place(640, 200, named(second));
     const near = () => page.evaluate(() => Math.abs(screenX * devicePixelRatio - 640) < 12);
     await until(near, "the window to know that it has moved");

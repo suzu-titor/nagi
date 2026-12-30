@@ -8,6 +8,7 @@ import { elsewhere } from "../../../lib/windows";
 import { Button } from "../../../ui";
 import { conversation, focusComposer, openThread } from "../../conversation";
 import { MiniCover } from "../../notebook/library";
+import { goTo } from "../../shell/at-work";
 import { attempt, bookmarks } from "../../shell/data";
 import { goToBuild } from "../../shell/navigate";
 import { ProjectTile } from "../../shell/ProjectTile";
@@ -22,6 +23,7 @@ import {
   threadState,
 } from "../../shell/threads";
 import { showNotebook } from "../../shell/view";
+import { buildWork, isInBuild } from "../../t3";
 import { usePage } from "../context";
 
 function List<T>(props: {
@@ -163,7 +165,7 @@ export function Agents() {
   const agents = (): Agent[] | undefined => {
     if (!rail.ready) return undefined;
     const projects = new Map(railProjects().map((p) => [p.id, p]));
-    const found = rail.threads.flatMap((thread): Agent[] => {
+    const found = [...rail.threads, ...buildWork()].flatMap((thread): Agent[] => {
       const project = projects.get(thread.workspaceId);
       const state = threadState(thread, conversation.open);
       return project && (needsYou(state) || isWorking(state)) ? [{ thread, project, state }] : [];
@@ -173,6 +175,7 @@ export function Agents() {
   };
 
   const open = async (agent: Agent) => {
+    if (isInBuild(agent.thread.id)) return goTo(agent.thread, page.shell.actions);
     await attempt("Couldn't open that conversation", async () => {
       const { id: threadId, workspaceId } = agent.thread;
       if (elsewhere("build", { kind: "conversation", mode: "build", threadId, workspaceId }))
@@ -185,7 +188,7 @@ export function Agents() {
   };
 
   return (
-    <List title="Coding agents" items={agents()} empty={<p>Nothing is working or waiting.</p>}>
+    <List title="Builds" items={agents()} empty={<p>Nothing is working or waiting.</p>}>
       {(agent) => (
         <Row
           name={agent.thread.title}

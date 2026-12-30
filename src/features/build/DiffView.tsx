@@ -1,7 +1,8 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "../../ui";
 import {
   type DiffFile,
+  type DiffFindHit,
   type DiffLine,
   fileTree,
   type LineComment,
@@ -51,18 +52,29 @@ function Lines(props: {
   comments: LineComment[];
   onPick?: (path: string, line: DiffLine, shift: boolean) => void;
   picked?: { path: string; from: number; to: number; side: "old" | "new" } | null;
+  findQuery?: string;
+  activeHit?: DiffFindHit | null;
 }) {
   const [most, setMost] = createSignal(STEP);
   const total = () => props.file.hunks.reduce((n, h) => n + h.lines.length, 0);
   const shown = createMemo(() => {
     let room = most();
-    return props.file.hunks.flatMap((h) => {
+    return props.file.hunks.flatMap((h, hunkIndex) => {
       if (room <= 0) return [];
       const lines = h.lines.slice(0, room);
       room -= lines.length;
-      return [{ heading: h.heading, lines }];
+      return [{ heading: h.heading, lines, hunkIndex }];
     });
   });
+  const needle = () => props.findQuery?.trim().toLowerCase() ?? "";
+  const isFindHit = (line: DiffLine) => {
+    const q = needle();
+    return q.length > 0 && line.text.toLowerCase().includes(q);
+  };
+  const isActiveHit = (hunkIndex: number, lineIndex: number) =>
+    props.activeHit?.path === props.file.path &&
+    props.activeHit.hunkIndex === hunkIndex &&
+    props.activeHit.lineIndex === lineIndex;
   const paired = (lines: DiffLine[]) => {
     const out: { left?: DiffLine; right?: DiffLine }[] = [];
     for (let i = 0; i < lines.length; i++) {
@@ -114,6 +126,8 @@ function Lines(props: {
                             <tr
                               data-kind={line.kind}
                               data-pick={inPick(line) ? "" : undefined}
+                              data-find-hit={isFindHit(line) ? "" : undefined}
+                              data-find-current={isActiveHit(hunk.hunkIndex, i()) ? "" : undefined}
                               tabindex={props.onPick ? 0 : undefined}
                               onClick={(e) => props.onPick?.(props.file.path, line, e.shiftKey)}
                               onKeyDown={(e) => {
@@ -233,10 +247,22 @@ export function DiffView(props: {
   comments?: LineComment[];
   onComment?: (path: string, line: DiffLine, shift: boolean) => void;
   picked?: { path: string; from: number; to: number; side: "old" | "new" } | null;
+  findQuery?: string;
+  activeHit?: DiffFindHit | null;
 }) {
+  let rootEl!: HTMLDivElement;
   const files = createMemo<DiffFile[]>(() => parseDiff(props.diff));
   const fold = () => !!props.closed;
   const [current, setCurrent] = createSignal<string | null>(null);
+  createEffect(() => {
+    const hit = props.activeHit;
+    if (!hit || !rootEl) return;
+    requestAnimationFrame(() => {
+      rootEl
+        .querySelector<HTMLElement>("tr[data-find-current]")
+        ?.scrollIntoView({ block: "center" });
+    });
+  });
   const jump = (path: string) => {
     setCurrent(path);
     document.getElementById(`diff-${path}`)?.scrollIntoView({ block: "start" });
@@ -269,6 +295,7 @@ export function DiffView(props: {
   });
   return (
     <div
+      ref={rootEl}
       class="diff"
       data-choose={props.chosen ? "" : undefined}
       data-tree={props.tree ? "" : undefined}
@@ -281,6 +308,8 @@ export function DiffView(props: {
         <For each={files()}>
           {(file) => {
             const [open, setOpen] = createSignal(!fold());
+            const hasHit = () => props.activeHit?.path === file.path;
+            const isOpen = () => hasHit() || (!props.closed && open());
             return (
               <div class="diff-file" id={`diff-${file.path}`}>
                 <Show when={props.chosen}>
@@ -291,10 +320,7 @@ export function DiffView(props: {
                     onChange={(e) => props.onChoose?.(file.path, e.currentTarget.checked)}
                   />
                 </Show>
-                <details
-                  open={props.closed ? false : open()}
-                  onToggle={(e) => setOpen(e.currentTarget.open)}
-                >
+                <details open={isOpen()} onToggle={(e) => setOpen(e.currentTarget.open)}>
                   <summary>
                     <Icon name="right" size={12} />
                     <span class="diff-path" title={file.path}>
@@ -306,7 +332,7 @@ export function DiffView(props: {
                     </span>
                     <Show when={props.note?.(file.path)}>{(text) => <em>{text()}</em>}</Show>
                   </summary>
-                  <Show when={open()}>
+                  <Show when={isOpen()}>
                     <Show
                       when={!file.binary}
                       fallback={<p class="diff-hunk">Binary file, not shown.</p>}
@@ -317,6 +343,8 @@ export function DiffView(props: {
                         comments={props.comments ?? []}
                         onPick={props.onComment}
                         picked={props.picked}
+                        findQuery={props.findQuery}
+                        activeHit={props.activeHit}
                       />
                     </Show>
                   </Show>

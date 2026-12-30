@@ -62,6 +62,7 @@ export function waitingCount(open: ThreadContent | null): number {
  */
 export function threadState(summary: ThreadSummary, open: ThreadContent | null): ThreadState {
   const here = open?.thread.id === summary.id ? allRuns(open) : null;
+  if (here?.some((r) => r.build?.choices)) return "question";
   const some = (state: string) =>
     here ? here.some((r) => r.state === state) : summary.state === state;
   if (some("waiting") || (!here && summary.needsAnswer)) return "approval";
@@ -186,7 +187,7 @@ export const FILTERS: { heading: string; options: { value: TalkFilter; label: st
   {
     heading: "From",
     options: [
-      { value: "mode", label: "This mode" },
+      { value: "mode", label: "This place" },
       { value: "all", label: "All" },
       { value: "browse", label: "Browse" },
       { value: "research", label: "Research" },

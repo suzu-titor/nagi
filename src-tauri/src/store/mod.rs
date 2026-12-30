@@ -34,6 +34,14 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0024_work.sql"),
     include_str!("../../migrations/0025_sessions.sql"),
     include_str!("../../migrations/0026_scripts.sql"),
+    include_str!("../../migrations/0027_tasks_and_tools.sql"),
+    include_str!("../../migrations/0029_build_small.sql"),
+    include_str!("../../migrations/0030_spaces.sql"),
+    include_str!("../../migrations/0031_modes.sql"),
+    include_str!("../../migrations/0032_bag.sql"),
+    include_str!("../../migrations/0036_handoffs_elsewhere.sql"),
+    include_str!("../../migrations/0037_hide_from_ai.sql"),
+    include_str!("../../migrations/0038_brought_from.sql"),
 ];
 
 pub struct Store(
@@ -131,15 +139,19 @@ impl Store {
              PRAGMA busy_timeout = 3000;",
         )?;
         let version = user_version(&conn)?;
-        if version > MIGRATIONS.len() {
-            return Err(AppError::Unavailable(
-                "This data was saved by a newer version of Nagi.".into(),
-            ));
-        }
-        for (index, sql) in MIGRATIONS.iter().enumerate().skip(version) {
-            let tx = conn.transaction()?;
-            tx.execute_batch(sql)?;
-            tx.pragma_update(None, "user_version", (index + 1) as i64)?;
+        // A retry must back up the original database, never a half-finished upgrade.
+        if version != MIGRATIONS.len() {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let start = user_version(&tx)?;
+            if start > MIGRATIONS.len() {
+                return Err(AppError::Unavailable(
+                    "This data was saved by a newer version of Nagi.".into(),
+                ));
+            }
+            for sql in &MIGRATIONS[start..] {
+                tx.execute_batch(sql)?;
+            }
+            tx.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
             tx.commit()?;
         }
         Ok(Self(Mutex::new(conn), Default::default(), None))
@@ -190,6 +202,35 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v as usize, MIGRATIONS.len());
+    }
+
+    #[test]
+    fn a_failed_upgrade_keeps_the_original_version_and_backup_on_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let old = Connection::open(&path).unwrap();
+        let start = MIGRATIONS
+            .iter()
+            .position(|sql| *sql == include_str!("../../migrations/0031_modes.sql"))
+            .unwrap();
+        for sql in &MIGRATIONS[..start] {
+            old.execute_batch(sql).unwrap();
+        }
+        old.pragma_update(None, "user_version", start as i64)
+            .unwrap();
+        // Fail late, after the mode and notebook changes have run.
+        old.execute_batch("CREATE TABLE handoffs_new (id TEXT)")
+            .unwrap();
+        drop(old);
+        assert!(Store::open(&path).is_err());
+        let old = Connection::open(&path).unwrap();
+        assert_eq!(user_version(&old).unwrap(), start);
+        old.execute_batch("DROP TABLE handoffs_new").unwrap();
+        drop(old);
+        let upgraded = Store::open(&path).unwrap();
+        assert_eq!(user_version(&upgraded.conn()).unwrap(), MIGRATIONS.len());
+        let backup = Connection::open(path.with_added_extension("backup")).unwrap();
+        assert_eq!(user_version(&backup).unwrap(), start);
     }
 
     #[test]

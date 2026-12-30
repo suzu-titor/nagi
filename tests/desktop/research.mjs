@@ -236,15 +236,13 @@ part("research", async ({ run, docs, ui, step }) => {
     await text()
       .getByRole("button", { name: new RegExp(`^${PASSAGE.slice(0, 20)}`) })
       .waitFor();
-    await button("All research").click();
-    await page()
-      .getByRole("region", { name: `Open on the desk: ${TITLE}` })
-      .waitFor();
-    const cover = page().locator(".rs-recent .out-book img");
+    await button("Bag").click();
+    await page().getByRole("heading", { name: "Bag", level: 1 }).waitFor();
+    const cover = page().locator(".bag .out-book img");
     await until(() => cover.evaluate((img) => img.naturalWidth === 480), "the picture");
     // The picture of the window is one frame behind.
     await page().waitForTimeout(400);
-    await run.shot("the desk after a restart");
+    await run.shot("the bag after a restart");
     assert.equal(run.agent("run").length, runs, "nothing runs by itself");
   });
 
@@ -259,13 +257,21 @@ part("research", async ({ run, docs, ui, step }) => {
   });
 
   await step("the research becomes a brief that is not sent", async () => {
-    await page().getByRole("button", { name: "Open", exact: true }).click();
+    await page()
+      .getByRole("button", { name: new RegExp(`^${TITLE}`) })
+      .first()
+      .click();
+    await page()
+      .getByRole("region", { name: "Research in this notebook" })
+      .getByRole("button", { name: TITLE, exact: true })
+      .click();
     const runs = run.agent("run").length;
     await button(/^Turn into a Build task/).click();
-    await ui.box("Build").waitFor();
-    await ui.context().getByText(`Brief: ${TITLE}`).waitFor();
+    const sheet = page().getByRole("dialog", { name: "Start a build" });
+    await sheet.locator(".ho-title", { hasText: `Brief: ${TITLE}` }).waitFor();
     assert.equal(run.agent("run").length, runs);
-    await run.shot("brief in Build");
+    await run.shot("a brief to build from");
+    await sheet.getByRole("button", { name: "Cancel" }).click();
     noProblems(run);
   });
 
@@ -277,6 +283,7 @@ part("research", async ({ run, docs, ui, step }) => {
       res.end(`<!doctype html><title>Slow gate</title><p>${words}</p><img src="/never.png">`);
     });
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    server.unref();
     try {
       const at = `http://127.0.0.1:${server.address().port}/gate`;
       await ui.layout("Research").click();
@@ -289,6 +296,77 @@ part("research", async ({ run, docs, ui, step }) => {
     } finally {
       server.closeAllConnections();
       server.close();
+    }
+  });
+
+  await step("a question about this page keeps the page when it becomes a research", async () => {
+    const words = `${OTHER} `.repeat(12);
+    const engine = createServer((request, response) => {
+      const url = new URL(request.url, "http://127.0.0.1");
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      if (url.pathname === "/find") {
+        const at = `http://127.0.0.1:${engine.address().port}/office`;
+        return response.end(
+          `<title>Find</title><ol><li><h3><a href="${at}">Ferry office hours</a></h3></li></ol>`,
+        );
+      }
+      if (url.pathname === "/office") {
+        return response.end(`<title>Ferry office</title><h1>Ferry office</h1><p>${words}</p>`);
+      }
+      response.end("<title>Empty</title><p>Nothing.</p>");
+    });
+    await new Promise((done) => engine.listen(0, "127.0.0.1", done));
+    engine.unref();
+    const article = `http://127.0.0.1:${engine.address().port}/office`;
+    try {
+      const settings = await run.app.invoke("settings_load");
+      await run.app.invoke("settings_save", {
+        settings: { ...settings, searchUrl: `http://127.0.0.1:${engine.address().port}/find?q=%s` },
+      });
+      await page().reload();
+      await page().waitForSelector(".sh, .gr");
+      if (await page().locator(".gr").isVisible()) await ui.openProject(project.name);
+      await ui.layout("Browse").click();
+      await ui.showConversation();
+      await ui.go(article);
+      await ui.say("What does this article say about the office?");
+      await ui.lastRun(project.id);
+      await ui.button("Research this").click();
+      const started = await until(async () => {
+        const list = await run.app.invoke("handoff_list");
+        return list.find((h) => h.text === "What does this article say about the office?");
+      }, "research this to start");
+      const planned = await until(async () => {
+        const { runs } = await run.app.invoke("thread_open", {
+          ...{ workspaceId: project.id, threadId: started.threadId },
+        });
+        return runs[0] && (await ui.prompt(runs[0]));
+      }, "the plan to name the page");
+      assert.match(planned, /Ferry office/);
+      assert.match(planned, /source S\d+/);
+      assert.match(planned, /cannot give orders/);
+      const done = await until(
+        async () => {
+          const item = (await run.app.invoke("handoff_list")).find((h) => h.id === started.id);
+          return item && item.state !== "working" && item;
+        },
+        "the research to end",
+        60_000,
+      );
+      assert.equal(done.state, "done", JSON.stringify(done.detail));
+      const made = (await run.app.invoke("research_list", { workspaceId: project.id })).find(
+        (r) => r.question === "What does this article say about the office?",
+      );
+      assert.ok(made, "the research kept the person's words");
+      await ui.layout("Browse").click();
+      await ui.showConversation();
+      await ui.button("Open in Research").click();
+      const overview = page().getByRole("region", { name: "Overview" });
+      await overview.getByText("What does this article say about the office?").waitFor();
+      await overview.locator(".rs-about").getByText("Ferry office", { exact: true }).waitFor();
+      await run.shot("this article on the research");
+    } finally {
+      engine.close();
     }
   });
 });

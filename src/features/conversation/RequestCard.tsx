@@ -1,8 +1,20 @@
-import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  type JSX,
+  Match,
+  on,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js";
 import type { WorkPlace } from "../../lib/commands/build";
-import type { AgentQuestion } from "../../lib/contracts";
+import type { T3Question } from "../../lib/commands/t3";
+import type { AgentQuestion, OpenQuestion } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { Button, Icon, IconButton, openMenu } from "../../ui";
+import { Choices } from "./Choices";
 import { setAnswer } from "./state";
 import { approvalTitle, wants } from "./words";
 import "./request.css";
@@ -13,7 +25,7 @@ const SETTLE = 500;
 const LONG = 9;
 const MAX_SAID = 4_000;
 
-type Asked = Pick<AgentQuestion, "requestId">;
+type Asked = Pick<AgentQuestion, "requestId"> & Pick<OpenQuestion, "service">;
 
 /** Answers for what waits in one place, each sent once. */
 export function useAnswers(waiting: Accessor<readonly Asked[]>) {
@@ -33,11 +45,16 @@ export function useAnswers(waiting: Accessor<readonly Asked[]>) {
   );
   const [problem, setProblem] = createSignal<{ id: string; text: string } | null>(null);
   const [answering, setAnswering] = createSignal<ReadonlySet<string>>(new Set());
-  const locked = (id: string) => !settled() || answering().has(id);
+  const sending = (id: string) => answering().has(id);
+  const locked = (id: string) => !settled() || sending(id);
 
   /** True once the answer has arrived. */
-  const send = async (id: string, work: () => Promise<unknown>): Promise<boolean> => {
-    if (locked(id)) return false;
+  const send = async (
+    id: string,
+    work: () => Promise<unknown>,
+    held = locked(id),
+  ): Promise<boolean> => {
+    if (held) return false;
     setAnswering((now) => new Set(now).add(id));
     setProblem(null);
     try {
@@ -51,15 +68,31 @@ export function useAnswers(waiting: Accessor<readonly Asked[]>) {
       setAnswering((now) => new Set([...now].filter((x) => x !== id)));
     }
   };
+  const inService = (id: string) => waiting().some((q) => q.requestId === id && q.service);
   return {
     locked,
+    sending,
     problem: (id: string) => (problem()?.id === id ? problem()?.text : undefined),
     /** Words go with a no: they are what to do instead. */
     answer: (runId: string, id: string, allow: boolean, said?: string) =>
-      send(id, async () => {
-        await call("agent_respond", { runId, requestId: id, allow, ...(said ? { said } : {}) });
-        setAnswer(runId, id, allow ? "allowed" : "refused", said ?? null);
-      }),
+      send(
+        id,
+        async () => {
+          if (inService(id)) {
+            const about = { threadId: runId, requestId: id, answers: null };
+            return call("t3_answer", { ...about, allow, said: said ?? null });
+          }
+          await call("agent_respond", { runId, requestId: id, allow, ...(said ? { said } : {}) });
+          setAnswer(runId, id, allow ? "allowed" : "refused", said ?? null);
+        },
+        // Whoever wrote it meant this request, also when another one arrives just now.
+        said ? sending(id) : locked(id),
+      ),
+    /** What was chosen, by question. */
+    choose: (threadId: string, requestId: string, answers: Record<string, string | string[]>) =>
+      send(requestId, () =>
+        call("t3_answer", { threadId, requestId, answers, allow: null, said: null }),
+      ),
     /** Allows this and whatever the build asks from here on. */
     letGo: (runId: string, id: string) =>
       send(id, () => call("agent_permission", { runId, permission: "auto" })),
@@ -79,7 +112,9 @@ export function whereabouts(place: WorkPlace | null | undefined, project: string
 
 /** One request: what is asked, in full, and every way to answer it. */
 export function RequestCard(props: {
-  question: AgentQuestion & { runId: string };
+  question: AgentQuestion & { runId: string } & Pick<OpenQuestion, "service">;
+  /** Leads to its conversation, for what can only be answered there. */
+  onOpen?: (() => void) | undefined;
   /** Who asks. */
   asker: string;
   project: string | undefined;
@@ -99,6 +134,7 @@ export function RequestCard(props: {
   const [writing, setWriting] = createSignal(false);
   const [said, setSaid] = createSignal("");
   const locked = () => props.answers.locked(id());
+  const asks = (): T3Question[] | null => props.question.service?.questions ?? null;
   const lines = () => props.question.detail.split("\n").length;
   const done = (work: Promise<boolean>) =>
     void work.then((arrived) => arrived && props.onAnswered?.());
@@ -139,73 +175,101 @@ export function RequestCard(props: {
         // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a legend in the box
         <div class="cv-ask" role="group" tabIndex={-1} aria-label={`${props.asker} asks`}>
           <p>
-            {props.name ?? <strong>{props.asker}</strong>} {wants(props.question.name)}
+            {props.name ?? <strong>{props.asker}</strong>}{" "}
+            {asks() ? "asks you" : wants(props.question.name)}
             <Show when={props.project}>{(name) => <>{whereabouts(props.place, name())}</>}</Show>
           </p>
-          <pre>{props.question.detail}</pre>
+          <Show when={props.question.detail}>{(detail) => <pre>{detail()}</pre>}</Show>
           <Show when={lines() > LONG}>
             <p class="cv-hint">{lines()} lines. Scroll to read all of them.</p>
           </Show>
           <Show when={props.answers.problem(id())}>{(text) => <p role="alert">{text()}</p>}</Show>
-          <Show
-            when={writing()}
-            fallback={
+          <Switch>
+            <Match when={props.question.service?.there}>
+              <p class="cv-hint">Only Build can show all of this.</p>
               <div class="cv-actions">
-                <Button kind="primary" disabled={locked()} onClick={() => answer(true)}>
-                  Allow once
-                </Button>
-                <Button disabled={locked()} onClick={() => answer(false)}>
-                  Don't allow
-                </Button>
-                <Button
-                  kind="quiet"
-                  onClick={() => {
-                    setWriting(true);
-                    box.focus();
-                  }}
-                >
-                  Say something else
+                <Button kind="primary" onClick={() => props.onOpen?.()}>
+                  Open in Build
                 </Button>
               </div>
-            }
-          >
-            <textarea
-              ref={box}
-              rows={2}
-              maxLength={MAX_SAID}
-              aria-label="What it should do instead"
-              placeholder="What should it do instead?"
-              value={said()}
-              onInput={(e) => setSaid(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-                  e.preventDefault();
-                  tell();
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setWriting(false);
+            </Match>
+            <Match when={asks()}>
+              {(all) => (
+                <Choices
+                  questions={all()}
+                  locked={locked()}
+                  onAnswer={(answers) => done(props.answers.choose(runId(), id(), answers))}
+                />
+              )}
+            </Match>
+            <Match when={true}>
+              <Show
+                when={writing()}
+                fallback={
+                  <div class="cv-actions">
+                    <Button kind="primary" disabled={locked()} onClick={() => answer(true)}>
+                      Allow once
+                    </Button>
+                    <Button disabled={locked()} onClick={() => answer(false)}>
+                      Don't allow
+                    </Button>
+                    <Button
+                      kind="quiet"
+                      onClick={() => {
+                        setWriting(true);
+                        box.focus();
+                      }}
+                    >
+                      Say something else
+                    </Button>
+                  </div>
                 }
-              }}
-            />
-            <div class="cv-actions">
-              <Button kind="primary" disabled={locked() || !said().trim()} onClick={tell}>
-                Send
-              </Button>
-              <Button kind="quiet" onClick={() => setWriting(false)}>
-                Back
-              </Button>
-            </div>
+              >
+                <textarea
+                  ref={box}
+                  rows={2}
+                  maxLength={MAX_SAID}
+                  aria-label="What it should do instead"
+                  placeholder="What should it do instead?"
+                  value={said()}
+                  onInput={(e) => setSaid(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+                      e.preventDefault();
+                      tell();
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setWriting(false);
+                    }
+                  }}
+                />
+                <div class="cv-actions">
+                  <Button
+                    kind="primary"
+                    disabled={props.answers.sending(id()) || !said().trim()}
+                    onClick={tell}
+                  >
+                    Send
+                  </Button>
+                  <Button kind="quiet" onClick={() => setWriting(false)}>
+                    Back
+                  </Button>
+                </div>
+              </Show>
+            </Match>
+          </Switch>
+          <Show when={!props.question.service}>
+            <button
+              type="button"
+              class="cv-link cv-let"
+              disabled={locked()}
+              title="Full autopilot: nothing in this build waits for you any more"
+              onClick={() => done(props.answers.letGo(runId(), id()))}
+            >
+              Allow everything in this build
+            </button>
           </Show>
-          <button
-            type="button"
-            class="cv-link cv-let"
-            disabled={locked()}
-            title="Full autopilot: nothing in this build waits for you any more"
-            onClick={() => done(props.answers.letGo(runId(), id()))}
-          >
-            Allow everything in this build
-          </button>
         </div>
       }
     >
@@ -267,7 +331,11 @@ export function RequestCard(props: {
             <Button kind="quiet" onClick={() => setWriting(false)}>
               Back
             </Button>
-            <Button kind="primary" disabled={locked() || !said().trim()} onClick={tell}>
+            <Button
+              kind="primary"
+              disabled={props.answers.sending(id()) || !said().trim()}
+              onClick={tell}
+            >
               Decline and redirect
             </Button>
           </div>

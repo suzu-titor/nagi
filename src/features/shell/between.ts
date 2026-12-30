@@ -15,9 +15,9 @@ import {
   focusComposer,
   newThread,
   openThread,
-  prepareBuild,
   replyText,
 } from "../conversation";
+import { newBuild } from "../t3";
 import { attempt } from "./data";
 import { layoutOf } from "./layouts";
 import { askProjectForBuild, askProjectForCopy } from "./move";
@@ -60,6 +60,12 @@ export const openTalk = (talk: Talk, actions: Opens) =>
 
 /** The same conversation in another mode. A new one has nothing to bring, so it stays there. */
 export async function continueIn(talk: Talk | null, mode: Origin, actions: Opens): Promise<void> {
+  if (mode === "build" && newBuild()) {
+    if (!talk) return void goToLayout("build");
+    return void attempt("Couldn't read the conversation", async () => {
+      await (await import("../handoff/start")).buildFromTalk(talk);
+    });
+  }
   if (mode === "build" && isBrowsing(talk ? projectOf(talk) : workspace())) {
     return void askProjectForBuild([], talk?.id);
   }
@@ -131,13 +137,14 @@ export const makeTask = (talk: Talk, actions: Opens) =>
     const brief = await briefFor(talk);
     const answer = runs.findLast((r) => r.mode === "ask" && r.state === "done" && replyText(r));
     const items = [...(brief ? [brief] : []), ...(answer ? [briefFrom(answer)] : [])];
+    if (items.length) {
+      const { buildFrom } = await import("../handoff/start");
+      return buildFrom(items, talk.id);
+    }
     if (isBrowsing(workspace())) return askProjectForBuild(items, talk.id);
     const workspaceId = workspace()?.id;
     if (elsewhere("build", { kind: "build", items, fresh: true, workspaceId })) return;
-    if (items.length) prepareBuild(items, { fresh: true });
-    else {
-      goToLayout("build");
-      await newThread();
-    }
+    goToLayout("build");
+    await newThread();
     goToBuild(focusComposer);
   });

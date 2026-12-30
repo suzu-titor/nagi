@@ -25,7 +25,7 @@ export interface Typed {
 
 /** The command the caret is in, if any. A "/" inside a word, as in a path, is not one. */
 export function typedCommand(text: string, caret: number): Typed | null {
-  const found = /(^|\s)\/([a-z]*)(?: ([^\s/]*))?$/i.exec(text.slice(0, caret));
+  const found = /(^|\s)\/([a-z][\w:.-]*|)(?: ([^\s/]*))?$/i.exec(text.slice(0, caret));
   if (!found) return null;
   const [, before = "", name = "", rest] = found;
   return {

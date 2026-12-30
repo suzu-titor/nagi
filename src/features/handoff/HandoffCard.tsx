@@ -5,9 +5,13 @@ import { AppError } from "../../lib/ipc";
 import { Button, showToast } from "../../ui";
 import { Glyph } from "../conversation/Helpers";
 import { shell } from "../conversation/page";
+import { Reply } from "../conversation/Reply";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
-import { many, saying } from "./words";
+import { listThreads, openPageOf } from "../t3";
+import { stopWriting } from "./prompts";
+import { many, saying, startingBuild } from "./words";
+import { writtenIn } from "./written";
 import "./handoff.css";
 
 const glyph = (h: Handoff) => {
@@ -24,6 +28,13 @@ const stop = (h: Handoff) =>
     ? import("./build").then((b) => b.stopBuild(h.id))
     : import("./inquiry").then((i) => i.stopInquiry(h.id));
 const again = (h: Handoff) => import("./inquiry").then((i) => i.resumeInquiry(h.id));
+/** The sheet, with what was written and its sources to build from. */
+const build = async (h: Handoff) => {
+  const [{ reportOf }, { buildFrom }] = await Promise.all([import("./inquiry"), import("./start")]);
+  const report = await reportOf(h);
+  if (!report) throw new AppError("not_found", "What was written is not there any more.");
+  buildFrom([report], h.fromThreadId);
+};
 const further = (h: Handoff) => import("./inquiry").then((i) => i.lookFurther(h));
 
 /** A page it found: a mark while it waits to be read, its title once it is kept. */
@@ -95,8 +106,25 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
     setBusy(true);
     void work.catch(tell).finally(() => setBusy(false));
   };
+  /** What a build made to look at, once there is something. */
+  const made = () => {
+    if (h().state !== "done") return null;
+    const thread = listThreads().find((t) => t.id === h().detail.serviceId);
+    return thread?.page ? { id: thread.id, page: thread.page } : null;
+  };
   return (
     <div class="ho-do">
+      <Show when={made()}>
+        {(at) => (
+          <Button
+            icon="preview"
+            disabled={busy()}
+            onClick={() => run(openPageOf(at().id, at().page))}
+          >
+            Open page
+          </Button>
+        )}
+      </Show>
       <Show when={!props.inPlace}>
         <Button icon={h().kind} onClick={() => shell().openHandoff(h())}>
           {h().kind === "build" ? "Open in Build" : "Open in Research"}
@@ -109,6 +137,11 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
           </Button>
         </Match>
         <Match when={h().kind === "research" && h().state === "done"}>
+          <Show when={!h().detail.next?.startedId}>
+            <Button icon="build" disabled={busy()} onClick={() => run(build(h()))}>
+              Build from this
+            </Button>
+          </Show>
           <Button
             kind={props.inPlace ? "plain" : "quiet"}
             disabled={busy()}
@@ -131,14 +164,25 @@ export function Actions(props: { item: Handoff; inPlace?: boolean }) {
 }
 
 /** In the conversation it was asked for in: what was asked, and how far it is. */
-export function HandoffCard(props: { item: Handoff }) {
+export function HandoffCard(props: { item: Handoff; onOpenUrl: (url: string) => void }) {
   const h = () => props.item;
-  const project = () =>
-    h().kind === "build" && workspaces().find((w) => w.id === h().workspaceId)?.name;
+  const nameOf = (id: string) => workspaces().find((w) => w.id === id)?.name;
+  const project = () => {
+    if (h().kind !== "build") return false;
+    const name = nameOf(h().workspaceId);
+    // Don't repeat the title as ", in <name>" when the card is already named after the project.
+    if (!name || name.trim().toLowerCase() === h().detail.title.trim().toLowerCase()) return false;
+    return name;
+  };
+  /** What it goes on to by itself. */
+  const next = () => {
+    const after = h().detail.next;
+    return after && h().state === "working" ? (nameOf(after.workspaceId) ?? "its project") : null;
+  };
   return (
     <article class="cv-run ho-run">
       <div class="cv-mine">
-        <p>{h().text}</p>
+        <p>{h().detail.original ?? h().text}</p>
       </div>
       <section
         class="ho-card"
@@ -150,15 +194,43 @@ export function HandoffCard(props: { item: Handoff }) {
           <div>
             <h3 dir="auto">{h().detail.title}</h3>
             <p role="status">
-              {saying(h())}
+              {h().detail.writing ? "Writing the prompt" : saying(h())}
               <Show when={project()}>{(name) => `, in ${name()}`}</Show>
+              <Show when={next()}>{(name) => `, then it is built in ${name()}`}</Show>
             </p>
           </div>
         </header>
         <Show when={h().kind === "research" && h().state === "working"}>
           <Trail item={h()} />
         </Show>
-        <Actions item={h()} />
+        <Show when={writtenIn(h())?.answer}>
+          {(answer) => (
+            <div class="ho-answer">
+              <Reply run={answer()} onOpenUrl={props.onOpenUrl} />
+              <Show when={writtenIn(h())?.more}>
+                <button type="button" class="ho-more" onClick={() => shell().openHandoff(h())}>
+                  Read all of it
+                </button>
+              </Show>
+            </div>
+          )}
+        </Show>
+        <Show
+          when={h().detail.writing}
+          fallback={
+            <details class="ho-exact">
+              <summary>What it was asked</summary>
+              <pre>{h().text}</pre>
+            </details>
+          }
+        >
+          <Button kind="quiet" onClick={() => stopWriting(h().id)}>
+            Stop
+          </Button>
+        </Show>
+        <Show when={!h().detail.writing && !startingBuild(h())}>
+          <Actions item={h()} />
+        </Show>
       </section>
     </article>
   );

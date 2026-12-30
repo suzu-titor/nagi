@@ -13,8 +13,8 @@ export interface Size {
 }
 
 export type Anchor =
-  /** Under the button that opened it, or over it when there is no room below. */
-  | { kind: "under"; box: Box; align: "start" | "end" }
+  /** Under the button that opened it, or over it when there is no room below (or `prefer: "above"`). */
+  | { kind: "under"; box: Box; align: "start" | "end"; prefer?: "above" | "below" }
   /** Where the pointer or the caret is. */
   | { kind: "point"; x: number; y: number }
   /** A submenu: beside the panel it came from, level with its row. */
@@ -53,8 +53,13 @@ export function place(anchor: Anchor, size: Size, view: Size): Spot {
     const from = anchor.align === "end" ? box.right : box.left;
     const below = view.height - EDGE - (box.bottom + GAP);
     const above = box.top - GAP - EDGE;
-    if (height <= below) return spot(x, box.bottom + GAP, [from, box.bottom]);
-    if (height <= above) return spot(x, box.top - GAP - height, [from, box.top]);
+    if (anchor.prefer === "above") {
+      if (height <= above) return spot(x, box.top - GAP - height, [from, box.top]);
+      if (height <= below) return spot(x, box.bottom + GAP, [from, box.bottom]);
+    } else {
+      if (height <= below) return spot(x, box.bottom + GAP, [from, box.bottom]);
+      if (height <= above) return spot(x, box.top - GAP - height, [from, box.top]);
+    }
     const room = Math.max(below, above);
     if (room < Math.min(height, LEAST)) {
       return spot(x, within(box.bottom + GAP, height, view.height), [from, box.bottom], whole);

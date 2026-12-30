@@ -93,6 +93,7 @@ pub(super) fn note(kept: &[Kept]) -> String {
 /// Settles what is sent to a provider that starts afresh, and to one that still knows the
 /// conversation. Comes before saving, because what is saved is what is sent.
 pub(super) fn settle_build(store: &Store, message: &mut Message) -> Result<()> {
+    crate::notes::unseen::check_context(store, &message.context)?;
     let new = added(store, &message.context)?;
     let mut all = added_before(store, &message.earlier);
     all.retain(|k| new.iter().all(|n| n.id != k.id));
@@ -110,6 +111,7 @@ pub(super) fn settle_build(store: &Store, message: &mut Message) -> Result<()> {
 
 /// Reading has no tools and gets text alone.
 pub(super) fn check_ask(store: &Store, message: &Message) -> Result<()> {
+    crate::notes::unseen::check_context(store, &message.context)?;
     let known = added_before(store, &message.earlier);
     let new = message.context.iter().filter_map(ContextAttachment::upload);
     if new.into_iter().any(|id| known.iter().all(|k| k.id != id)) {

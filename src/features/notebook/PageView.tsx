@@ -3,14 +3,10 @@ import { session } from "../../lib/app-state";
 import type { ContextAttachment, Note, Notebook, PageCard, PageSource } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, Icon, IconButton, type MenuItem, openMenu, showToast } from "../../ui";
-import {
-  hasAttachmentDrag,
-  noteToAttachment,
-  prepareBuild,
-  reveal,
-  stopReveal,
-} from "../conversation";
+import { hasAttachmentDrag, noteToAttachment, reveal, stopReveal } from "../conversation";
 import { isSafeOpenUrl, MarkdownText } from "../markdown";
+import { openNotebookSwitcher } from "../research/NotebookSwitcher";
+import { openBag } from "../research/place";
 import { AllPages } from "./all/AllPages";
 import { adoptRuns, meetProviders, openAsks, recipient, startAsk } from "./asks";
 import { Contents, dragPage, newPageMenu } from "./Contents";
@@ -18,7 +14,7 @@ import { showTag } from "./cards";
 import { lookup, numbered } from "./cite";
 import { tickTask } from "./editor-link";
 import { Links } from "./Links";
-import { MiniCover } from "./library";
+import { HiddenMark, MiniCover } from "./library";
 import { MAX_TITLE_CHARS } from "./limits";
 import {
   ALL_PAGES,
@@ -51,13 +47,16 @@ export interface PageViewProps {
   onFull: (full: boolean) => void;
   onClose?: () => void;
   onOpenUrl: (url: string) => void;
-  onBuild: () => void;
 }
 
 export function PageView(props: PageViewProps) {
   const note = () => pages.find((p) => p.id === props.noteId) ?? null;
+  const inResearch = () => session.layout === "research";
   const open = (id: string) => openPage(props.book.id, id);
-  const back = () => openPage(null, null);
+  const back = () => {
+    if (inResearch() && props.full) openBag();
+    else openPage(null, null);
+  };
   const add = (from: PageCard | null = null) => void addPage(props.book.id, from);
   /** The page list as a menu, where there is no room for the column. */
   const list = (event: MouseEvent & { currentTarget: HTMLElement }) => {
@@ -83,7 +82,11 @@ export function PageView(props: PageViewProps) {
   const Head = (p: { note?: Note; children?: JSX.Element }) => (
     <header class="nb-head">
       <div class="nb-where">
-        <IconButton icon="back" label="All notebooks" onClick={back} />
+        <IconButton
+          icon="back"
+          label={inResearch() && props.full ? "Bag" : "All notebooks"}
+          onClick={back}
+        />
         <MiniCover notebook={props.book} />
         <button
           type="button"
@@ -95,8 +98,18 @@ export function PageView(props: PageViewProps) {
           onClick={list}
         >
           <span>{nameOf(props.book)}</span>
+          <HiddenMark book={props.book} />
           <Icon name="down" size={12} />
         </button>
+        <Show when={inResearch()}>
+          <IconButton
+            icon="notebook"
+            size={14}
+            label="Switch notebook"
+            keys="Ctrl+Shift+B"
+            onClick={openNotebookSwitcher}
+          />
+        </Show>
       </div>
       {p.children}
       <Button kind="quiet" class="nb-full" onClick={() => props.onFull(!props.full)}>
@@ -136,7 +149,15 @@ export function PageView(props: PageViewProps) {
 
   return (
     <div class="nb-open">
-      <Contents book={props.book} current={props.noteId} onOpen={open} onNew={add} onBack={back} />
+      <Contents
+        book={props.book}
+        current={props.noteId}
+        backLabel={inResearch() && props.full ? "Bag" : "Notebooks"}
+        hideBack={inResearch() && props.full}
+        onOpen={open}
+        onNew={add}
+        onBack={back}
+      />
       <Show
         when={note()}
         fallback={
@@ -268,8 +289,7 @@ function Sheet(
     }
   };
   const build = (item: ContextAttachment) => {
-    prepareBuild([item]);
-    props.onBuild();
+    void import("../handoff/start").then((s) => s.buildFrom([item], null));
   };
   const text = () => scroller.querySelector<HTMLElement>(".cm-content");
   const write = () => {

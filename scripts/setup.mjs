@@ -2,7 +2,7 @@
 // `pnpm build` leaves in the target folder. Run it after that.
 //   pnpm build:setup [name of the program, when it is not nagi]
 import { spawnSync } from "node:child_process";
-import { copyFileSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +12,14 @@ const name = process.argv[2] ?? "nagi";
 const { version } = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
 const bundle = join(target, "release/bundle/nsis");
 const plain = join(bundle, `${name}_${version}_x64-setup.exe`);
-const size = statSync(join(target, "release", `${name}.exe`)).size;
+const sizeOf = (path) =>
+  statSync(path).isDirectory()
+    ? readdirSync(path).reduce((sum, one) => sum + sizeOf(join(path, one)), 0)
+    : statSync(path).size;
+// Build's service, which a Nagi can be made without.
+const service = join(target, "release/t3code");
+const size =
+  sizeOf(join(target, "release", `${name}.exe`)) + (existsSync(service) ? sizeOf(service) : 0);
 
 // Nothing of Visual C++ has to be there before it.
 const alone = "-Ctarget-feature=+crt-static";

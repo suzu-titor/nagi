@@ -5,12 +5,13 @@
  */
 import { unwrap } from "solid-js/store";
 import { settings, workspace } from "../../lib/app-state";
-import type { FoundPage, Handoff } from "../../lib/commands/handoffs";
+import type { FoundPage, Handoff, NextBuild } from "../../lib/commands/handoffs";
 import type { NewSource, Research, ResearchSource } from "../../lib/commands/research";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { allEngines, SEARCH, searchWith } from "../../lib/prefs/search";
 import { askMain, isMain } from "../../lib/windows";
+import { showToast } from "../../ui";
 import { noteToAttachment } from "../conversation/attachments";
 import { toNote } from "../conversation/citations";
 import { emptyDraft } from "../conversation/state";
@@ -29,10 +30,14 @@ import {
   addressesIn,
   choosePages,
   isReport,
+  labeled,
+  type PageAbout,
+  pageMeant,
   planPrompt,
   REPORT_TEXT,
   readPlan,
   reportPrompt,
+  unclearThis,
   waiting,
 } from "./plan";
 import { ended } from "./run";
@@ -55,6 +60,8 @@ export interface Request {
   from: string | null;
   workspaceId: string;
   text: string;
+  title?: string;
+  original?: string;
   /** What the words say it is about, or an empty string. */
   topic: string;
   /** Pages and notes that go along. */
@@ -66,6 +73,8 @@ export interface Request {
   into?: Research;
   /** The person chose the cover, so it stays. */
   covered?: boolean;
+  /** What is built from it once it is written. */
+  next?: Omit<NextBuild, "items">;
 }
 
 const itemOf = (id: string): Handoff => {
@@ -81,10 +90,10 @@ const check = (id: string): Handoff => {
 
 async function makeResearch(r: Request): Promise<Research> {
   const { workspaceId } = r;
-  const title = titleFrom(r.topic || r.text);
+  const title = r.title ?? titleFrom(r.topic || r.text);
   const { color, symbol, texture } = freshCover(notebooks);
   return call("research_create", {
-    ...{ workspaceId, title, question: r.topic.slice(0, 2_000) },
+    ...{ workspaceId, title, question: r.text.slice(0, 2_000) },
     ...{ color, symbol, texture },
   });
 }
@@ -111,9 +120,19 @@ export async function startInquiry(r: Request): Promise<string> {
       ...{ id, kind: "research", fromThreadId: r.from, workspaceId, threadId },
       ...{ researchId: research.id, text: r.text, state: "working", createdAt: Date.now() },
       detail: {
-        ...{ title: research.title, step: "plan", runId: null, who: r.who },
+        ...{
+          title: research.title,
+          original: r.original,
+          briefTitle: r.into ? undefined : r.title,
+          step: "plan",
+          runId: null,
+          who: r.who,
+        },
         ...{ searches: [], engine: null, needs: null, noteId: null, problem: null },
+        // Pages come back as its sources. What was said and noted would be lost on the way.
+        next: r.next ? { ...r.next, items: keptFor(r.items) } : null,
         pages: addressesIn(r.text).map(waiting),
+        about: pageMeant(r.text, r.items),
       },
     });
     given.set(id, r.items);
@@ -145,6 +164,63 @@ const covered = new Set<string>();
 const problemOf = (cause: unknown) =>
   cause instanceof AppError ? cause.message : "Something went wrong. Try again.";
 
+/** As much of it as can be saved with how far the research is. */
+const MOST_KEPT = 60_000;
+function keptFor(items: ContextAttachment[]): ContextAttachment[] {
+  let room = MOST_KEPT;
+  return items.filter((item) => {
+    if (item.kind !== "note") return false;
+    const size = JSON.stringify(item).length;
+    if (size > room) return false;
+    room -= size;
+    return true;
+  });
+}
+
+/** Goes on to the build that was asked for together with the research, once. */
+async function buildNext(id: string): Promise<void> {
+  const item = itemOf(id);
+  const next = item.detail.next && structuredClone(unwrap(item.detail.next));
+  if (!next || next.startedId) return;
+  try {
+    const report = await reportOf(item);
+    if (!report) throw new AppError("not_found", "What was written is not there any more.");
+    const { startBuild } = await import("./build");
+    const { text, workspaceId, who, helpers, items } = next;
+    const startedId = await startBuild({
+      ...{
+        from: item.fromThreadId,
+        workspaceId,
+        text,
+        original: next.original,
+        title: next.title,
+        topic: "",
+        who,
+        helpers,
+      },
+      items: [report, ...items],
+    });
+    update(id, (detail) => {
+      if (detail.next) detail.next.startedId = startedId;
+    });
+  } catch (cause) {
+    update(id, (detail) => {
+      detail.problem = `The build did not start. ${problemOf(cause)}`;
+    });
+    const { wayTo } = await import("./service");
+    const action = wayTo(cause, next.who.provider);
+    if (action) showToast(problemOf(cause), { error: true, action });
+  }
+}
+
+/** The page it wrote, with its sources, to go along with something else. */
+export async function reportOf(item: Handoff): Promise<ContextAttachment | null> {
+  const { workspaceId, detail } = item;
+  const notes = await call("note_list", { workspaceId, notebookId: null });
+  const report = notes.find((n) => n.id === detail.noteId);
+  return report ? noteToAttachment(report) : null;
+}
+
 const going = new Set<string>();
 async function carryOn(id: string): Promise<void> {
   if (going.has(id)) return;
@@ -159,6 +235,7 @@ async function carryOn(id: string): Promise<void> {
     });
     given.delete(id);
     covered.delete(id);
+    await buildNext(id);
   } catch (cause) {
     if (cause instanceof Stopped || handoffOf(id)?.state !== "working") return;
     if (!(cause instanceof AppError)) console.error(cause);
@@ -215,8 +292,13 @@ export async function lookFurther(before: Handoff): Promise<void> {
 
 /* The four steps ------------------------------------------------------- */
 
-const runsOf = async ({ workspaceId, threadId }: Handoff): Promise<AgentRun[]> =>
-  (await call("thread_open", { workspaceId, threadId })).runs;
+/** Only a build may work without a conversation here. */
+const talkOf = ({ threadId }: Handoff): string => {
+  if (!threadId) throw new Stopped();
+  return threadId;
+};
+const runsOf = async (item: Handoff): Promise<AgentRun[]> =>
+  (await call("thread_open", { workspaceId: item.workspaceId, threadId: talkOf(item) })).runs;
 
 /** Asks in the conversation of the research and waits for the whole reply. */
 async function ask(
@@ -226,7 +308,8 @@ async function ask(
   attachments: ContextAttachment[],
 ): Promise<AgentRun> {
   const item = check(id);
-  const { threadId, workspaceId } = item;
+  const { workspaceId } = item;
+  const threadId = talkOf(item);
   const next = nextTurn([], { ...emptyDraft(), text: prompt, attachments });
   if (next.problem) throw new AppError("invalid", next.problem);
   const runId = await call("ask_start", {
@@ -274,11 +357,16 @@ async function plan(id: string): Promise<void> {
   // After a restart, what came along is in the message that was sent then.
   const items = given.get(id) ?? runs.find((r) => r.id === item.detail.runId)?.context ?? [];
   const before = await bookFor(item);
+  const attached = relabel(structuredClone(items), runs);
   const run = await ask(
     id,
     item.text,
-    planPrompt(item.text, runs.length > 0),
-    relabel(structuredClone(items), runs),
+    planPrompt(
+      item.text,
+      runs.length > 0,
+      labeled(attached, item.detail.about ?? pageMeant(item.text, items)),
+    ),
+    attached,
   );
   const made = readPlan(replyText(run));
   const pages = item.detail.pages.length > 0;
@@ -295,8 +383,12 @@ async function plan(id: string): Promise<void> {
   const title = await nameResearch(
     // A conversation that was there before keeps the name it is known by.
     { workspaceId, researchId, threadId: runs.length ? null : threadId },
-    { title: made.title, question: made.said.slice(0, 2_000), ...made.look },
-    { text: item.text },
+    {
+      title: item.detail.briefTitle ?? made.title,
+      question: made.said.slice(0, 2_000),
+      ...made.look,
+    },
+    { text: item.text, title: item.detail.briefTitle },
     covered.has(id) ? undefined : before,
   );
   if (title === null) throw new Stopped();
@@ -472,7 +564,16 @@ async function write(id: string): Promise<void> {
   );
   const runs = await runsOf(item);
   const { title } = item.detail;
-  const run = await ask(id, REPORT_TEXT, reportPrompt(item.text, title), relabel(attached, runs));
+  const goingAlong = relabel(attached, runs);
+  const found = new Set(item.detail.pages.flatMap((p) => p.sourceId ?? []));
+  // One begun before pages were kept with it still has its first source.
+  const original = all.find((s) => /^https?:/i.test(s.url ?? "") && !found.has(s.id));
+  const begun = unclearThis(item.text) && original?.url;
+  const about: PageAbout | null = labeled(
+    goingAlong,
+    item.detail.about ?? (begun ? { title: original.title, url: begun } : null),
+  );
+  const run = await ask(id, REPORT_TEXT, reportPrompt(item.text, about), goingAlong);
   const notebook = await call("research_notebook", { workspaceId, id: researchId });
   const { body, sources } = toNote(replyText(run), run.context);
   const before = runs.some((r) => isReport(r.text) && r.state === "done");

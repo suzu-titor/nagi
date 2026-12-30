@@ -1,6 +1,9 @@
 import { Show } from "solid-js";
+import { session, settings } from "../../lib/app-state";
 import type { AgentProvider } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
+import { calledIn, itsDefault } from "../providers/names";
+import { newBuild } from "../t3";
 import {
   type Choice,
   type ChoicePatch,
@@ -20,6 +23,7 @@ import {
   patchDraft,
   permission,
   providers,
+  providersError,
   runs,
   undecidedRun,
   whyNot,
@@ -33,9 +37,12 @@ interface Elsewhere {
   choose: (patch: ChoicePatch) => void;
 }
 
+/** More models than these get a menu of their own, so that every provider stays in sight. */
+const MOST_MODELS = 4;
+
 /** Every provider with its models, or with why it can't be used for this message. */
 export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuItem[] =>
-  (providers() ?? []).flatMap((p) => {
+  (providers() ?? []).flatMap((p): MenuItem[] => {
     const why = whyNot(p, at.from.mode);
     const current = chosenProvider(at.from)?.id === p.id;
     const item = (label: string, model: string | null) => ({
@@ -43,20 +50,31 @@ export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuIt
       checked: current && chosenModel(at.from) === model,
       onSelect: () => at.choose({ provider: p.id, model }),
     });
+    const called = calledIn(p, at.from.mode);
+    if (why) return [{ heading: called }, { label: why, disabled: true, onSelect: () => {} }];
+    const models = p.models.map((m) => item(m.name, m.id));
+    const picked = models.find((m) => m.checked)?.label;
     return [
-      { heading: p.name },
-      ...(why
-        ? [{ label: why, disabled: true, onSelect: () => {} }]
-        : [item("Its own default model", null), ...p.models.map((m) => item(m.name, m.id))]),
+      { heading: called },
+      item(itsDefault(p), null),
+      ...(models.length > MOST_MODELS
+        ? [{ label: "Another model", checked: !!picked, hint: picked, items: models }]
+        : models),
     ];
   });
+
+/** A build from Browse or Research starts a conversation of its own in the new Build. */
+const buildsThere = (mode: Choice["mode"]) =>
+  mode === "build" && newBuild() && session.layout !== "build";
 
 /** Who answers, and with which model. Without `at`, for the open conversation. */
 export function ProviderPicker(props: { at?: Elsewhere }) {
   const at = (): Elsewhere => props.at ?? { from: draft(), choose };
   const using = () => chosenProvider(at().from);
   const effort = () => chosenEffort(at().from);
-  const efforts = () => effortsOf(using(), chosenModel(at().from));
+  /** The new Build decides that in its own conversation. */
+  const efforts = () =>
+    buildsThere(at().from.mode) ? [] : effortsOf(using(), chosenModel(at().from));
   return (
     <>
       <button
@@ -69,10 +87,12 @@ export function ProviderPicker(props: { at?: Elsewhere }) {
       >
         <span>
           {using()
-            ? fullName(using() as AgentProvider, chosenModel(at().from))
+            ? fullName(using() as AgentProvider, chosenModel(at().from), at().from.mode)
             : providers()
               ? "Provider"
-              : "Checking…"}
+              : providersError()
+                ? "Unavailable"
+                : "Finding assistants…"}
         </span>
         <Icon name="down" size={12} />
       </button>
@@ -108,6 +128,7 @@ const upTo = (n: number) =>
 /** What a build may do and where it starts from. */
 export function BuildOptions() {
   const using = chosenProvider;
+  // From Browse it starts a conversation of its own in Build, which has all other choices.
   /** Offered only by an agent that can do it. */
   const canHand = () => !!using() && !using()?.helpersReason;
   const chooseCount = (e: MouseEvent & { currentTarget: HTMLElement }) =>
@@ -130,7 +151,16 @@ export function BuildOptions() {
     return permission() === "auto" && id !== "codex" ? ALONE : HOW[id];
   };
   return (
-    <>
+    <Show
+      when={!buildsThere("build")}
+      fallback={
+        <span>
+          {settings()?.ai?.approvals === "all"
+            ? "Asks before it changes a file or runs a command."
+            : "Changes files in its project by itself, and asks before it runs commands."}
+        </span>
+      }
+    >
       <Show when={canHand()}>
         <span class="cv-hands">
           <label>
@@ -168,7 +198,7 @@ export function BuildOptions() {
           </button>
         </span>
       </Show>
-    </>
+    </Show>
   );
 }
 

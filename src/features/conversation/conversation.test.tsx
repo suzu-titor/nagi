@@ -226,7 +226,7 @@ describe("the message box", () => {
     render(() => <Composer {...surface} />);
     const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
     expect(send().disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Share with codex" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share with ChatGPT" }));
     expect(send().disabled).toBe(false);
     const other = { thread: { ...thread, id: "b" }, helpers: [] };
     core.threads.set("b", {

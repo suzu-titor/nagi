@@ -373,26 +373,34 @@ export function panelMotion(panel: {
   });
 }
 
+/** Where the selected look was, and its colour, when the old choice has changed since. */
+export interface GlideStart {
+  box: DOMRect;
+  background: string;
+}
+
 /**
  * The selected look travels from the old choice to the new one. The copy lives
  * only while it moves, so it takes its colours from whatever the theme says now.
  */
-export function glide(from: HTMLElement, to: HTMLElement): void {
+export function glide(from: HTMLElement, to: HTMLElement, at?: GlideStart): void {
   const parent = to.parentElement;
   if (!parent || typeof to.animate !== "function" || reducedMotion()) return;
   // A glide cut short carries on from where it had got to.
   const running = parent.querySelector<HTMLElement>(":scope > * > .ui-glide");
-  const start = (running ?? from).getBoundingClientRect();
+  const start = at?.box ?? (running ?? from).getBoundingClientRect();
   running?.parentElement?.removeAttribute("data-glide-to");
   running?.remove();
 
   parent.setAttribute("data-glide", "");
   const look = getComputedStyle(to);
+  // Read now: the new choice gives its own colour away to the copy.
+  const background = look.backgroundColor;
   const pill = document.createElement("span");
   pill.className = "ui-glide";
   pill.setAttribute("aria-hidden", "true");
   place(pill, {
-    background: look.backgroundColor,
+    background,
     "box-shadow": look.boxShadow,
     "border-radius": look.borderRadius,
     "corner-shape": look.getPropertyValue("corner-shape"),
@@ -406,8 +414,9 @@ export function glide(from: HTMLElement, to: HTMLElement): void {
         [
           {
             transform: `translate(${start.left - end.left}px, ${start.top - end.top}px) scale(${start.width / end.width}, ${start.height / end.height})`,
+            ...(at && { backgroundColor: at.background }),
           },
-          { transform: "none" },
+          { transform: "none", ...(at && { backgroundColor: background }) },
         ],
         "--t-tab",
       )
@@ -416,6 +425,9 @@ export function glide(from: HTMLElement, to: HTMLElement): void {
     pill.remove();
     if (parent.querySelector(":scope > * > .ui-glide")) return;
     to.removeAttribute("data-glide-to");
+    // The new choice has its colour back at once. Asked for while the colour may not move yet,
+    // or it would fade in from nothing where the copy has just gone.
+    void look.backgroundColor;
     parent.removeAttribute("data-glide");
   };
   if (animation) after(animation, clear);

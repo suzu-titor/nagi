@@ -20,6 +20,7 @@ import {
   siteLetter,
   siteName,
   siteUrl,
+  tileTabs,
   when,
 } from "./sites";
 
@@ -237,6 +238,66 @@ describe("tab groups", () => {
       expect(show(drag("p:pin q:pin a b", "a", -5).result)).toBeNull();
       expect(show(drag("p:pin q:pin a b", "p", 5).result)).toBe("q p a b");
     });
+
+    it("keeps hidden pinned tabs first when stepping and dragging", () => {
+      const dragWithHidden = (
+        order: string,
+        what: string,
+        by: number,
+        hidden: Set<string>,
+        folded = none,
+      ) => {
+        const tabs = make(order);
+        const lines = linesOf(tabs, folded, hidden);
+        const at = lines.findIndex((l) => ("group" in l ? `#${l.group}` : l.tab) === what);
+        const extents = lines.map((_, i) => ({ start: i * 32, size: 32 }));
+        return dropAt(tabs, lines, extents, folded, at, by * 32);
+      };
+
+      const hidden = new Set(["p"]);
+      const tabs = make("p:pin a b c");
+      expect(linesOf(tabs, none, hidden)).toEqual([{ tab: "a" }, { tab: "b" }, { tab: "c" }]);
+      expect(stepTab(tabs, "a", -1, none, hidden)).toBeNull();
+      expect(show(stepTab(tabs, "a", 1, none, hidden))).toBe("p b a c");
+      expect(show(stepTab(tabs, "b", -1, none, hidden))).toBe("p b a c");
+
+      // Dragging unpinned tabs never places them ahead of the hidden pinned tab.
+      expect(show(dragWithHidden("p:pin a b c", "b", -1, hidden).result)).toBe("p b a c");
+      expect(show(dragWithHidden("p:pin a b c", "a", 1, hidden).result)).toBe("p b a c");
+      expect(dragWithHidden("p:pin a b c", "a", -5, hidden).result).toBeNull();
+
+      // Dragging into, out of and past groups with a hidden pinned tab.
+      const folded = new Set(["g"]);
+      expect(show(dragWithHidden("p:pin a b:g c:g d", "a", 1, hidden, folded).result)).toBe(
+        "p b:g c:g a d",
+      );
+      expect(show(dragWithHidden("p:pin a b:g c:g d", "d", -1, hidden, folded).result)).toBe(
+        "p a d b:g c:g",
+      );
+      expect(show(dragWithHidden("p:pin a b:g c:g d", "d", -0.3, hidden).result)).toBe(
+        "p a b:g c:g d:g",
+      );
+      expect(show(dragWithHidden("p:pin a b:g c:g d", "#g", -1, hidden).result)).toBe(
+        "p b:g c:g a d",
+      );
+
+      // Visible pinned tabs step and drag over hidden pinned tabs without drifting on a nudge.
+      const hiddenTwo = new Set(["p1", "p3"]);
+      const mixed = make("p1:pin p2:pin p3:pin p4:pin a");
+      expect(stepTab(mixed, "p2", -1, none, hiddenTwo)).toBeNull();
+      expect(show(stepTab(mixed, "p2", 1, none, hiddenTwo))).toBe("p1 p3 p4 p2 a");
+      expect(show(stepTab(mixed, "p4", -1, none, hiddenTwo))).toBe("p1 p4 p2 p3 a");
+      expect(stepTab(mixed, "p4", 1, none, hiddenTwo)).toBeNull();
+      expect(
+        dragWithHidden("p1:pin p2:pin p3:pin p4:pin a", "p2", 0.1, hiddenTwo).result,
+      ).toBeNull();
+      expect(show(dragWithHidden("p1:pin p2:pin p3:pin p4:pin a", "p2", 1, hiddenTwo).result)).toBe(
+        "p1 p3 p4 p2 a",
+      );
+      expect(
+        show(dragWithHidden("p1:pin p2:pin p3:pin p4:pin a", "p4", -1, hiddenTwo).result),
+      ).toBe("p1 p4 p2 p3 a");
+    });
   });
 });
 
@@ -269,6 +330,39 @@ describe("sites", () => {
     expect(searchUrlProblem("https://example.com/?q=%s")).toBeNull();
     expect(searchUrlProblem("https://example.com/")).toContain("%s");
     expect(searchUrlProblem("http://example.com/?q=%s")).toContain("https://");
+  });
+
+  it("matches at most one pinned tab per tile by current site", () => {
+    const sites = [
+      { id: "s1", url: "https://example.com/" },
+      { id: "s2", url: "https://docs.example.org/" },
+    ];
+    const list = [
+      { id: "p1", pinned: true, url: "https://www.example.com/a" },
+      { id: "p2", pinned: true, url: "https://example.com/b" },
+      { id: "u1", pinned: false, url: "https://docs.example.org/intro" },
+      { id: "n1", pinned: true, url: "nagi:newtab" },
+    ];
+    // First pinned tab on example.com stands behind s1; second pinned tab and unpinned tab stay in list.
+    expect([...tileTabs(list, sites)]).toEqual([["s1", "p1"]]);
+    // When p1 navigates to another site, p2 takes s1 and p1 returns to the list.
+    const moved = { p1: "https://elsewhere.test/" };
+    expect([...tileTabs(list, sites, (t) => moved[t.id as keyof typeof moved] ?? t.url)]).toEqual([
+      ["s1", "p2"],
+    ]);
+    // Removing or editing the tile releases its tab.
+    expect([...tileTabs(list, [])]).toEqual([]);
+    expect([...tileTabs(list, [{ id: "s1", url: "https://other.test/" }])]).toEqual([]);
+    // Two tiles for the same site never claim the same tab twice.
+    expect([
+      ...tileTabs(
+        [{ id: "p1", pinned: true, url: "https://example.com/" }],
+        [
+          { id: "s1", url: "https://example.com/" },
+          { id: "s2", url: "https://example.com/sub" },
+        ],
+      ),
+    ]).toEqual([["s1", "p1"]]);
   });
 
   it("describes recent times in words", () => {

@@ -84,6 +84,43 @@ export function backend(books: Notebook[], notes: Note[]) {
       books.push(made);
       return made;
     },
+    notebook_set_pinned: (a) => {
+      const b = books.find((x) => x.id === a.id);
+      if (b) {
+        b.pinned = a.pinned;
+        b.favorite = a.pinned;
+      }
+      return b ?? null;
+    },
+    notebook_set_archived: (a) => {
+      const b = books.find((x) => x.id === a.id);
+      if (b) b.archived = a.archived;
+      return b ?? null;
+    },
+    notebook_set_hidden_from_ai: (a) => {
+      const b = books.find((x) => x.id === a.id);
+      if (b) b.hiddenFromAi = a.hidden;
+      return b ?? null;
+    },
+    notebook_reorder: (a) => {
+      (a.ids as string[]).forEach((id, i) => {
+        const b = books.find((x) => x.id === id);
+        if (b) b.position = i;
+      });
+      return null;
+    },
+    notebook_transfer: (a) => {
+      const b = books.find((x) => x.id === a.id);
+      if (!b) return null;
+      if (a.mode === "move") {
+        b.workspaceId = a.toWorkspaceId;
+        return b;
+      }
+      serial += 1;
+      const copy = { ...structuredClone(b), id: `copy-${serial}`, workspaceId: a.toWorkspaceId };
+      books.push(copy);
+      return copy;
+    },
     note_list: (a) =>
       a.notebookId
         ? inBook(a.notebookId)
