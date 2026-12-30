@@ -53,7 +53,7 @@ another. A project that is folded takes no memory for its pages.
   see what will be sent before it goes, and you can take parts off.
 - **A player in the sidebar, and site tiles.** What plays in a tab you are not looking at
   appears in a player in the sidebar: pause, skip, seek, change the volume, or let a video
-  float over everything. Right-click any tab and choose **Add site as a tile** to keep it at
+  float over everything. Right-click any tab and choose **Pin tab** to keep it as a tile at
   the top of the sidebar.
 - **Dictation stays on this PC.** A microphone button in the message box writes what you
   say. Speech is recognised here, nothing is saved as a recording, and nothing is sent
