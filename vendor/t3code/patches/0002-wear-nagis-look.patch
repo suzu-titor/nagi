@@ -76,10 +76,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..16c89e2ffe78308a6e32b620ab09d6fec380ccea
+index 0000000000000000000000000000000000000000..cb1a1641658e93bbc5360d16772ef8aec59ded1c
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,247 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -208,11 +208,17 @@ index 0000000000000000000000000000000000000000..16c89e2ffe78308a6e32b620ab09d6fe
 +  corner-shape: superellipse(1.4);
 +  box-shadow: var(--nagi-lift-small);
 +  overflow: clip;
++  /* Its own class makes it as high as the window, and the margin would lie below that. */
++  height: calc(100dvh - 8px);
 +  margin-bottom: 8px;
 +}
 +[data-sidebar-state="collapsed"] [data-slot="sidebar-inset"],
 +:root[data-nagi-hides] [data-slot="sidebar-inset"] {
 +  margin-left: 8px;
++}
++/* The list lies on the desk, without a line between it and the sheet. */
++[data-slot="sidebar-container"] {
++  border-color: transparent;
 +}
 +/* On the other side, as the person has it in Nagi. */
 +[data-slot="sidebar"][data-side="right"] {
