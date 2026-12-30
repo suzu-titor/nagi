@@ -97,6 +97,10 @@ export function powershell(args) {
   });
 }
 
+/** A picture of the whole screen, and its windows from the front to the back. */
+export const desk = (out) =>
+  powershell(["-File", join(import.meta.dirname, "desk.ps1"), "-Out", out]);
+
 /** Moves, photographs or closes the window of one process. */
 async function windowDo(pid, action, out, size, name, at) {
   const args = ["-File", windowScript, "-ProcessId", String(pid), "-Do", action];

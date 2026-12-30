@@ -3,7 +3,8 @@
 # For Windows PowerShell 5.1:
 #   powershell -File install.ps1 -Setup <nagi-setup.exe> [-Name nagi] [-Pictures <folder for pictures of the screen>]
 # The button is found the way a screen reader finds it, so this fails if one could not.
-param([Parameter(Mandatory)][string]$Setup, [string]$Name = 'nagi', [string]$Pictures)
+param([Parameter(Mandatory)][string]$Setup, [string]$Name = 'nagi', [string]$Pictures,
+  [string]$Button = 'Install Nagi')
 $ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies Accessibility @'
 using System; using System.Text; using System.Collections.Generic;
@@ -83,9 +84,9 @@ function Save-Screen {
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $program = "$env:LOCALAPPDATA\$Name\$Name.exe"
 $installer = Start-Process $Setup -PassThru
-Wait-Until 'the installer shows its button' 30 { [Screen]::Hear($installer.Id, $null) -match '\[Install Nagi\]' }
+Wait-Until 'the installer shows its button' 30 { [Screen]::Hear($installer.Id, $null) -match "\[$Button\]" }
 "$($clock.ElapsedMilliseconds) ms  the button is there"
-$null = [Screen]::Hear($installer.Id, 'Install Nagi')
+$null = [Screen]::Hear($installer.Id, $Button)
 $script:said = ''
 Wait-Until 'the installer is done' 120 {
   Save-Screen

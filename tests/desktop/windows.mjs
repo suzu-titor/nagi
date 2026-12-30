@@ -82,6 +82,8 @@ part("windows", async ({ run, docs, ui, step }) => {
 
   await step("the tab goes back when it is dropped on the other tabs", async () => {
     const page = await other();
+    // To the front as well: another program lying over the tabs would be given the tab.
+    await app().place(0, 0);
     await app().place(640, 200, named(second));
     const near = () => page.evaluate(() => Math.abs(screenX * devicePixelRatio - 640) < 12);
     await until(near, "the window to know that it has moved");
