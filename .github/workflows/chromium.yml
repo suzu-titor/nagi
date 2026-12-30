@@ -1,0 +1,102 @@
+# The Chromium edition with the CEF that is offered for download: without H.264 and AAC, and for
+# trying out only. What is released is made with Nagi's own CEF, see docs/CEF.md.
+name: Chromium edition
+on:
+  push:
+    branches: [chromium]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: chromium-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            src-cef
+            setup
+      - id: service
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: src-tauri/t3code
+          key: t3code-${{ hashFiles('vendor/t3code/**', 'src-tauri/icons/icon.ico') }}
+      - if: steps.service.outputs.cache-hit != 'true'
+        run: node vendor/t3code/build.mjs --work "$env:RUNNER_TEMP\t3code"
+      - name: Get the CEF that src-cef/versions.mjs names
+        run: |
+          $version = node -e "import('./src-cef/versions.mjs').then((m) => console.log(m.CEF))"
+          $name = "cef_binary_${version}_windows64_minimal"
+          $url = "https://cef-builds.spotifycdn.com/$([uri]::EscapeDataString("$name.tar.xz"))"
+          $file = "$env:RUNNER_TEMP\cef.tar.xz"
+          Invoke-WebRequest $url -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA1).Hash -ne '637C2CA5B4D0BA851A19DD906517AD4373F8EAE6') { throw "This is another CEF." }
+          7z x $file "-o$env:RUNNER_TEMP" -y | Out-Null
+          7z x "$env:RUNNER_TEMP\cef.tar" "-o$env:RUNNER_TEMP" -y | Out-Null
+          node src-cef/sdk.mjs "$env:RUNNER_TEMP\$name" "$env:RUNNER_TEMP\cef"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "CEF_PATH=$env:RUNNER_TEMP\cef" >> $env:GITHUB_ENV
+      - run: node src-cef/setup.mjs
+      - run: node src-cef/build.mjs
+      - run: node src-cef/package.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nagi-chromium-unsigned
+          path: src-cef/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
+  desktop:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nagi-chromium-unsigned
+          path: setup-files
+      - name: Install and test
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/install.ps1 -Setup setup-files/nagi-chromium-setup.exe -Name nagi-chromium -Pictures test-results/installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NAGI_EXE = "$env:LOCALAPPDATA\nagi-chromium\nagi-chromium.exe"
+          if (-not (Test-Path $env:NAGI_EXE)) { throw "The installer did not put the program in place." }
+          $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
+          $env:NODE_OPTIONS = "--test-shard=${{ matrix.shard }}/3"
+          pnpm test:desktop
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: chromium-test-output-${{ matrix.shard }}
+          path: |
+            tests/desktop/output
+            test-results/installer
+          retention-days: 7
+          if-no-files-found: ignore
