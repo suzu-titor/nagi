@@ -2,6 +2,7 @@
 // opened the same data once by itself.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { until } from "./app.mjs";
 import { part } from "./part.mjs";
 import { kept } from "./update-kept.mjs";
 
@@ -21,9 +22,9 @@ part("update-after", async ({ run, ui, step }) => {
     if (await news.count()) await news.getByRole("button", { name: "Done" }).click();
     const [project] = before.projects;
     await ui.openProject(project.name);
-    for (const { title } of project.tabs) {
-      await run.app.ui.getByText(title, { exact: true }).first().waitFor();
-    }
+    // The site they came from is gone by now, so they are told by how many there are.
+    const rows = run.app.ui.locator("[data-tab]");
+    await until(async () => (await rows.count()) === project.tabs.length, "its tabs");
     await run.shot("its tabs");
     await ui.showConversation();
     await ui.messages().getByRole("article").first().waitFor();
