@@ -76,10 +76,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..c5c57bce170e922a8b0033d86419a8f5dfc79c62
+index 0000000000000000000000000000000000000000..16c89e2ffe78308a6e32b620ab09d6fec380ccea
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,241 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -228,6 +228,14 @@ index 0000000000000000000000000000000000000000..c5c57bce170e922a8b0033d86419a8f5
 +  margin-right: 8px;
 +}
 +
++/* What stands there in Nagi has a margin of its own, and two would be one too many. */
++:root[data-nagi-flush~="left"] [data-slot="sidebar-inset"] {
++  margin-left: 0 !important;
++}
++:root[data-nagi-flush~="right"] [data-slot="sidebar-inset"] {
++  margin-right: 0 !important;
++}
++
 +/* One that hides itself takes no room: it comes out over the sheet. */
 +:root[data-nagi-hides] [data-slot="sidebar-gap"] {
 +  width: 0 !important;
@@ -315,10 +323,10 @@ index 0000000000000000000000000000000000000000..c5c57bce170e922a8b0033d86419a8f5
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..0a3c0586b307462b969c2355945bdfac511d2fb1
+index 0000000000000000000000000000000000000000..d2d41a790b3cf4c53d7d8cf17820c11eb32f14bf
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,230 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -356,6 +364,8 @@ index 0000000000000000000000000000000000000000..0a3c0586b307462b969c2355945bdfac
 +  /** Where the person has the sidebar in Nagi, and whether it hides itself. */
 +  readonly side?: "left" | "right";
 +  readonly hides?: boolean;
++  /** The sides, "left", "right" or both, where something of Nagi's stands with its own margin. */
++  readonly flush?: string;
 +  /** How large the text is in Nagi, where 1 is the usual size. */
 +  readonly scale?: number | null;
 +  /** The person wants nothing to move. */
@@ -437,6 +447,7 @@ index 0000000000000000000000000000000000000000..0a3c0586b307462b969c2355945bdfac
 +function wear(look: Look): void {
 +  const { dark, tokens, modes: offered, aside: others, usual, waits } = look;
 +  const { side = "left", hides = false, scale, still = false } = look;
++  document.documentElement.dataset.nagiFlush = look.flush ?? "";
 +  if (side !== sidebar.side || hides !== sidebar.hides) sidebar = { side, hides };
 +  modes = offered;
 +  if (others.length !== aside.size || others.some((id) => !aside.has(id))) aside = new Set(others);

@@ -3,7 +3,7 @@ import { overlays, runtime } from "../../lib/app-state";
 import type { Bounds } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, closeMenu } from "../../ui";
-import { after, play, settling } from "../../ui/motion";
+import { after, play, reducedMotion, settling } from "../../ui/motion";
 import { pageStill, stepAside } from "../../ui/overlay";
 import "./browser.css";
 import { roundPage, sheetAround } from "./corners";
@@ -203,7 +203,7 @@ export function BrowserPane(props: {
     setSnapshot(kept);
     /** While the picture fades in the page stays under it, or it would cut the fade short. */
     let faded: Promise<void> | undefined;
-    if (kept && own.fades)
+    if (kept && own.fades && !reducedMotion())
       queueMicrotask(() => {
         const picture = pane.querySelector("img");
         const fade = picture && play(picture, [{ opacity: 0 }, { opacity: 1 }], "--t-tab");

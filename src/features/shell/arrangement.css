@@ -166,12 +166,19 @@
 }
 /* The one in use keeps its name, so the eye has something to hold on to. */
 .sh[data-compact-tabs] .sh-strip[data-full] .sb-row[data-current] {
+  flex-shrink: 0;
   width: clamp(150px, 18vw, 220px);
 }
 .sh[data-compact-tabs] .sh-strip[data-full] .sb-row[data-current] .sb-row-main {
   justify-content: flex-start;
   gap: 9px;
   padding: 0 8px;
+}
+.sh[data-compact-tabs]
+  .sh-strip[data-full]
+  .sb-row[data-current]:is(:hover, :focus-within):has(> .ui-icon-button)
+  .sb-row-main {
+  padding-right: 32px;
 }
 
 /* Compact: a sliver at the edge, and the sidebar over the page when asked --------- */

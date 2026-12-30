@@ -6,7 +6,7 @@ import { giveBack } from "../shell/give-back";
 import { look, shownTheme } from "../themes/appearance";
 import { WindowPreview } from "../themes/WindowPreview";
 import { CATEGORIES, VIEWS } from "./categories";
-import { markMatches } from "./search";
+import { bestOf, markMatches } from "./search";
 import { type CategoryId, closeSettings, openSettings, type Place, settingsPlace } from "./state";
 import "./settings.css";
 
@@ -39,13 +39,18 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     on(query, () => {
       setAt(0);
       // After the categories a search asks for have been made.
-      queueMicrotask(match);
+      queueMicrotask(() => {
+        match();
+        setAt(bestOf(hits(), query()));
+      });
     }),
   );
-  createEffect(() => {
+  createEffect((before?: HTMLElement) => {
     const current = hits()[at()];
-    for (const row of hits()) row.toggleAttribute("data-active", row === current);
+    if (before !== current) before?.removeAttribute("data-active");
+    current?.setAttribute("data-active", "");
     current?.scrollIntoView?.({ block: "nearest" });
+    return current;
   });
 
   /** Leaves the search and shows a row where it lives. */

@@ -206,3 +206,20 @@
   order: 4;
   margin-top: 0;
 }
+
+/* Over Build it hangs from its button in the bar, as the same card. */
+.mp-button {
+  display: inline-flex;
+}
+.ui-pop:has(> .mp) {
+  width: 272px;
+  padding: 0;
+  border-radius: 16px;
+  background: none;
+  box-shadow: none;
+}
+.ui-pop > .mp {
+  margin: 0;
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
+}

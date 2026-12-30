@@ -15,6 +15,14 @@ const has = (text: string, word: string) => {
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/** Where to begin: "mode 1" also finds what is said of a model on 1 May, but means its own row. */
+export function bestOf(hits: readonly HTMLElement[], query: string): number {
+  const phrase = plain(query).trim().replace(/\s+/g, " ");
+  const named = (row: HTMLElement) =>
+    has(plain(row.querySelector(".st-name")?.textContent ?? row.textContent ?? ""), phrase);
+  return Math.max(0, hits.findIndex(named));
+}
+
 /** Marks every row that has all the words, with `data-hit`, and returns them in order. */
 export function markMatches(root: HTMLElement, query: string): HTMLElement[] {
   const words = plain(query).split(/\s+/).filter(Boolean);

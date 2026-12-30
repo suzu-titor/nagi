@@ -466,6 +466,7 @@ mod tests {
             waits: None,
             side: None,
             hides: false,
+            flush: None,
             scale: None,
             still: false,
             model: None,

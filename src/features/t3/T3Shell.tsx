@@ -1,10 +1,18 @@
-import { type Component, createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createRenderEffect,
+  createSignal,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { saveSession, session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
-import { type Side, sidebarSide } from "../../lib/prefs/frame";
+import { sidebarSide } from "../../lib/prefs/frame";
 import { isAway, isMain } from "../../lib/windows";
 import { Button, type MenuItem, openMenu, Splitter } from "../../ui";
-import { apps, panel, setShown } from "../apps";
+import { apps, setShown } from "../apps";
 import { BrowserPane, isUp, type Surface } from "../browser";
 import { handoffs } from "../handoff/state";
 import { startingBuild } from "../handoff/words";
@@ -21,8 +29,8 @@ import { OPEN_AFTER_RAIL, watchRim } from "../shell/rim";
 import { keysOf } from "../shell/shortcuts";
 import { NEW_TAB } from "../shell/sites";
 import { TabStrip } from "../shell/TabStrip";
-import { Toolbar } from "../shell/Toolbar";
-import { arrangement, fitsBeside, focusedTabId, pageBeside } from "../shell/view";
+import type { Bar } from "../shell/Toolbar";
+import { arrangement, fitsBeside, focusedTabId, pageBeside, standsAt } from "../shell/view";
 import { pageFullscreen } from "../shell/window-frame";
 import { isBrowsing } from "../shell/workspaces";
 import { painted } from "../themes";
@@ -182,9 +190,8 @@ export function T3Shell(props: {
   };
   const shownPage = () =>
     props.shell.url() === NEW_TAB ? undefined : (session.activeTabId ?? undefined);
-  /** The rail of apps, or an app, stands between the page and the edge of the window. */
-  const stands = (at: Side) =>
-    apps().shown && arrangement().apps === at && (!apps().autoHide || panel() !== null);
+  /** Its own list is out of sight: it hides itself, or there is no room for it next to a page. */
+  const bare = () => arrangement().compact || (beside() && size().width * share() < WITH_LIST - 12);
   /** Over the rail of apps the pointer is at the edge too, and only Nagi can tell. */
   const Rim = () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -208,28 +215,35 @@ export function T3Shell(props: {
     return here?.path && !here.trusted ? here : null;
   };
 
+  const bar: Bar = {
+    get narrow() {
+      return size().width < NARROW;
+    },
+    railOpen: false,
+    splitOn: false,
+    askOpen: false,
+    notebookOpen: false,
+    onSplit: props.shell.toggleBeside,
+    onNotebook: () => {},
+    onAsk: () => props.shell.page.ask("ask"),
+    onMore: more,
+    get build() {
+      return {
+        ready: viewReady() && !failed(),
+        beside: beside(),
+        fits: fitsBeside(),
+        page: beside() && shownPage() !== undefined,
+      };
+    },
+  };
+  createRenderEffect(() => {
+    if (props.shown) props.shell.setBar(bar);
+  });
+
   return (
     <div class="bw t3" ref={root}>
       <Show when={props.shown}>
         <h1 class="ui-hidden">Build</h1>
-        <Toolbar
-          shell={props.shell}
-          narrow={size().width < NARROW}
-          railOpen={false}
-          splitOn={false}
-          askOpen={false}
-          notebookOpen={false}
-          onSplit={props.shell.toggleBeside}
-          onNotebook={() => {}}
-          onAsk={() => props.shell.page.ask("ask")}
-          onMore={more}
-          build={{
-            ready: viewReady() && !failed(),
-            beside: beside(),
-            fits: fitsBeside(),
-            page: beside() && shownPage() !== undefined,
-          }}
-        />
         <Show when={arrangement().compact}>
           <Rim />
         </Show>
@@ -246,16 +260,20 @@ export function T3Shell(props: {
             class="t3-page"
             data-region="document"
             data-sidebar={side()}
-            data-left={stands("left") || (beside() && side() === "right") ? "" : undefined}
-            data-right={stands("right") || (beside() && side() === "left") ? "" : undefined}
+            data-build=""
+            data-left={standsAt("left") ? "" : undefined}
+            data-right={standsAt("right") ? "" : undefined}
             aria-label="Build"
             tabIndex={-1}
             style={beside() ? { flex: `${share()} 1 0` } : undefined}
           >
-            <Show when={status().state === "ready"} fallback={<Waiting onRetry={start} />}>
+            <Show
+              when={status().state === "ready"}
+              fallback={<Waiting onRetry={start} bare={bare()} />}
+            >
               <BrowserPane tabId={VIEW} surface={PAGE}>
                 <Show when={!viewReady() || !isUp(VIEW)}>
-                  <Waiting onRetry={start} />
+                  <Waiting onRetry={start} bare={bare()} />
                 </Show>
               </BrowserPane>
             </Show>
@@ -277,12 +295,15 @@ export function T3Shell(props: {
             />
             {/* A share below 1 leaves room empty when this is alone, as a page in fullscreen is. */}
             <div class="t3-beside" style={{ flex: `${pageFullscreen() ? 1 : 1 - share()} 1 0` }}>
-              <TabStrip
-                onSelect={props.shell.selectTab}
-                onNewTab={() => void props.shell.newTab()}
-                onTrust={props.shell.askTrust}
-                actions={props.shell.actions}
-              />
+              {/* Along the top they are over both. */}
+              <Show when={arrangement().tabs !== "top"}>
+                <TabStrip
+                  onSelect={props.shell.selectTab}
+                  onNewTab={() => void props.shell.newTab()}
+                  onTrust={props.shell.askTrust}
+                  actions={props.shell.actions}
+                />
+              </Show>
               <section
                 class="sh-half sheet"
                 data-region="document"
@@ -307,10 +328,10 @@ export function T3Shell(props: {
  * The frame of the page, before it is there and under its picture as that fades in: the switch of
  * modes is where it is going to be, so it glides on, and nothing between two modes is empty.
  */
-function Waiting(props: { onRetry: () => void }) {
+function Waiting(props: { onRetry: () => void; bare: boolean }) {
   return (
-    <div class="t3-frame" data-hides={arrangement().compact ? "" : undefined}>
-      <Show when={!arrangement().compact}>
+    <div class="t3-frame" data-hides={props.bare ? "" : undefined}>
+      <Show when={!props.bare}>
         <div class="t3-side">
           <ModeSwitch />
         </div>

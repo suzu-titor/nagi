@@ -8,8 +8,9 @@ sentence that stands for the rest.
 ### 🧭 One place, three modes
 
 - The browser comes along into Build. Type an address, open a tab or press a link there, and the page stands next to your agents instead of taking you away.
-- The bar at the top is the same in Browse, Research and Build, with the address, your downloads and your notes in the same place.
-- **Add to message** puts the page next to Build, or only what you selected on it, into the message you are writing. You read it before you send it.
+- The bar at the top is the same in Browse, Research and Build, with the address, your downloads and your notes in the same place. Tabs along the top stay there too.
+- What plays in a tab can be paused from the bar while you are in Build.
+- **Add** puts the page next to Build, or only what you selected on it, into the message you are writing. You read it before you send it.
 - In a window too narrow for both, the page opens in Browse as before.
 
 ### 🪟 The sidebar that hides itself
@@ -38,11 +39,14 @@ sentence that stands for the rest.
 - A dragged tab scrolls a long list and lands where you let go.
 - The keyboard goes along when you change tabs, and what you typed in the address stays behind its menu.
 - Fullscreen in an app's own window stays in that window.
+- A new tab takes what you type at once, and the words stay when you look at another window.
+- Words with a colon are searched for, and an address on your home network opens.
+- Ctrl+T and Ctrl+W work from Settings and History.
 
 ### 💾 Nothing lost
 
 - A window that is still saving is waited for, and asks you if it takes long.
-- Closing Nagi while an agent works or a download runs asks first.
+- Closing Nagi asks first while an agent works, an answer is being written or a download is not finished.
 - Pages with words you have not sent, and calls that are quiet, are not put to sleep.
 - A broken download can go on where it stopped.
 - Ask and notebooks have Try again after a reply that stopped or failed.

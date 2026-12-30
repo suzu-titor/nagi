@@ -123,6 +123,8 @@ export interface T3Look {
   /** Where the sidebar is, and whether it hides itself until the pointer is at its edge. */
   side: "left" | "right";
   hides: boolean;
+  /** The sides, "left", "right" or both, where something of Nagi's stands with its own margin. */
+  flush: string;
 }
 
 export interface T3Commands {

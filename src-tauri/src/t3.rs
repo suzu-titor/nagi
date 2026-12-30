@@ -130,6 +130,9 @@ pub struct Look {
     side: Option<String>,
     #[serde(default)]
     hides: bool,
+    /// The sides where something of Nagi's stands beside the page, with a margin of its own.
+    #[serde(default)]
+    flush: Option<String>,
     /// How large the person has the text, where 1 is the usual size.
     #[serde(default)]
     scale: Option<f64>,

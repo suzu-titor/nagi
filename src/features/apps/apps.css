@@ -324,14 +324,13 @@
 }
 
 /* Beside a rail on the left, the bar's buttons stand on the lines of what is below them. */
-.sh-frame:has(> .ap-rail[data-side="left"]) .sh-tools:first-child > [aria-controls="nagi-rail"] {
+.sh:has(> .sh-frame > .ap-rail[data-side="left"]) .sh-tools:first-child > [data-rail-toggle] {
   /* Back stands on the line of the sidebar's words. */
   margin-right: 16px;
 }
-.sh[data-sidebar="right"]
-  .sh-frame:has(> .ap-rail[data-side="right"])
+.sh[data-sidebar="right"]:has(> .sh-frame > .ap-rail[data-side="right"])
   .sh-tools[data-end]
-  > [aria-controls="nagi-rail"] {
+  > [data-rail-toggle] {
   margin-left: 16px;
 }
 /* A sidebar beside the rail keeps clear of it, in every workspace. */

@@ -2,6 +2,7 @@ import {
   createComputed,
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   For,
   type JSX,
@@ -62,9 +63,8 @@ import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
-import { TabStrip } from "./TabStrip";
 import { TalkHead } from "./TalkHead";
-import { Toolbar } from "./Toolbar";
+import type { Bar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
 import {
@@ -510,31 +510,33 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     { value: "agent", label: "Ask Nagi", icon: "agent" },
   ];
 
+  const bar: Bar = {
+    get narrow() {
+      return narrow();
+    },
+    get railOpen() {
+      return compact() ? peek() !== null : railOpen();
+    },
+    get splitOn() {
+      return splitOn();
+    },
+    get askOpen() {
+      return visible("agent");
+    },
+    get notebookOpen() {
+      return visible("notebook");
+    },
+    onSplit: () => void toggleSplit(),
+    onNotebook: () => togglePanel("notebook"),
+    onAsk: toggleAsk,
+    onMore: more,
+  };
+  createRenderEffect(() => {
+    if (props.shown) props.shell.setBar(bar);
+  });
+
   return (
     <>
-      <Show when={props.shown}>
-        <Toolbar
-          shell={props.shell}
-          narrow={narrow()}
-          railOpen={compact() ? peek() !== null : railOpen()}
-          splitOn={splitOn()}
-          askOpen={visible("agent")}
-          notebookOpen={visible("notebook")}
-          onSplit={() => void toggleSplit()}
-          onNotebook={() => togglePanel("notebook")}
-          onAsk={toggleAsk}
-          onMore={more}
-        />
-      </Show>
-      <Show when={props.shown && tabsAbove()}>
-        <TabStrip
-          onSelect={props.shell.selectTab}
-          onNewTab={() => void props.shell.newTab()}
-          onTrust={props.shell.askTrust}
-          actions={props.shell.actions}
-        />
-      </Show>
-
       {/* A research desk can take this body's place. */}
       <div class="sh-body" ref={body}>
         <Show when={props.shown && compact()}>

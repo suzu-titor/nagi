@@ -6,7 +6,6 @@
   display: flex;
   min-height: 0;
   margin: 0 0 calc(-1 * var(--desk)) calc(-1 * var(--desk));
-  outline: none;
 }
 /* A page of the browser next to it. Its tabs stand over it, as they do along the top in Browse. */
 .t3-row {
@@ -69,11 +68,11 @@
   min-width: 0;
   margin-bottom: 8px;
   /* As in `look.css`, whether the sidebar is on that side or not there at all. */
-  .t3-page[data-sidebar="right"] &,
-  [data-hides] & {
+  .t3-page[data-sidebar="right"]:not([data-left]) &,
+  .t3-page:not([data-left]) [data-hides] & {
     margin-left: 8px;
   }
-  .t3-page[data-sidebar="right"] [data-hides] & {
+  .t3-page[data-sidebar="right"]:not([data-right]) [data-hides] & {
     margin-right: 8px;
   }
   border-radius: var(--radius-sheet);

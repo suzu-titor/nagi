@@ -203,6 +203,8 @@ describe("opening and moving around", () => {
         expect(within(found).getByText(row).closest("[data-hit]"), words).toBeTruthy(),
       );
     }
+    // "Mode" also begins "model", but the row of that name is what Enter opens.
+    expect(document.querySelector("[data-active]")?.textContent).toContain("Mode 1 in the sidebar");
   });
 
   it("leads from Performance to the apps that may run in the background", () => {

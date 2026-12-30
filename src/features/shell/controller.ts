@@ -31,6 +31,7 @@ import { createPageActions } from "./page-actions";
 import type { PanelName } from "./panels";
 import { neighbour, sortTabs } from "./reorder";
 import { NEW_TAB, siteName, tileTabs } from "./sites";
+import type { Bar } from "./Toolbar";
 import { groupById, saveGroup, shownTabs } from "./tab-groups";
 import { linkTile, tileOf } from "./tile-tabs";
 import type { ShellActions } from "./types";
@@ -89,6 +90,9 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (select && at instanceof HTMLInputElement) at.select();
     requestAnimationFrame(focus);
   };
+
+  /** What the mode on screen puts in the bar. */
+  const [bar, setBar] = createSignal<Bar | null>(null);
 
   /** Puts a page on screen: next to Build, or in Browse when there is no room for both. */
   const revealBrowser = () => {
@@ -321,6 +325,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     project: () => workspace(),
     focusAddress,
     revealBrowser,
+    bar,
+    setBar,
     toggleBeside,
     selectTab,
     newTab,

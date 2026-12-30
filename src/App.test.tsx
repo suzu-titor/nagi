@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { setHandoffs } from "./features/handoff/state";
 import { editPage, openPage } from "./features/notebook/pages";
+import { refreshDownloads } from "./features/settings/downloads/store";
+import { setRail } from "./features/shell/rail";
 import { saveSession, session, setTabs, setWorkspace } from "./lib/app-state";
-import type { Note, Tab, Workspace } from "./lib/contracts";
+import type { Note, Tab, ThreadSummary, Workspace } from "./lib/contracts";
 import { onFlush } from "./lib/flush";
 import { call, on } from "./lib/ipc";
 
@@ -112,6 +114,27 @@ describe("closing the window", () => {
     fireEvent.click(screen.getByRole("button", { name: "Quit anyway" }));
     await waitFor(() => expect(quits()).toBe(1));
     setHandoffs([]);
+  });
+
+  it("asks before an answer that is being written or a paused download ends with it", async () => {
+    const running = { id: "t", workspaceId: "w1", state: "running", helpersActive: 0 };
+    setRail("threads", [running as unknown as ThreadSummary]);
+    commands = [];
+    const loadsAre = (list: unknown[]) => {
+      vi.mocked(call).mockResolvedValueOnce(list as never);
+      return refreshDownloads();
+    };
+    close();
+    await screen.findByText(/An answer is still being written\./);
+    expect(commands).toContain("app_stay");
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    setRail("threads", []);
+    await loadsAre([{ id: "d", state: "paused" }]);
+    close();
+    await screen.findByText(/A download is not finished\./);
+    expect(quits()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    await loadsAre([]);
   });
 
   it("asks first when a page could not be saved, and lets the person stay", async () => {

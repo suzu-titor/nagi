@@ -9,7 +9,7 @@ import { reducedMotion } from "../../ui";
 import { projectDefaults } from "../conversation/project-defaults";
 import { providers } from "../providers/state";
 import { waitingModes } from "../shell/rail";
-import { arrangement } from "../shell/view";
+import { arrangement, standsAt } from "../shell/view";
 import { INTERNET, lookOf, spaceHere, spaceOf } from "../spaces/state";
 import { painted } from "../themes";
 
@@ -104,16 +104,18 @@ const still = () => {
 
 const side = () => sidebarSide(arrangement());
 const hides = () => arrangement().compact;
+/** Where Build's sheet needs no margin of its own, since what stands there has one. */
+const flush = () => (["left", "right"] as const).filter(standsAt).join(" ");
 
 /** Has Build wear Nagi's theme and arrangement, from its first picture on and with every change. */
 export function followLook(): void {
   let sent = "";
   createEffect(
-    on([painted, modes, aside, usual, waits, side, hides, model, scale, still], (now) => {
-      const [, modes, aside, usual, waits, side, hides, model, scale, still] = now;
+    on([painted, modes, aside, usual, waits, side, hides, model, scale, still, flush], (now) => {
+      const [, modes, aside, usual, waits, side, hides, model, scale, still, flush] = now;
       const look = {
         ...{ ...lookNow(), modes, aside, usual, waits, side, hides },
-        ...{ model, scale, still },
+        ...{ model, scale, still, flush },
       };
       // The lists are made anew each time, also when nothing in them has changed.
       const saying = JSON.stringify(look);

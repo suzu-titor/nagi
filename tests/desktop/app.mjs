@@ -337,9 +337,13 @@ export async function launch({
           .contexts()[0]
           .pages()
           .filter((page) => page !== ui),
-      /** Closes the window as a person does, with WM_CLOSE. Returns the exit code. */
-      async close() {
+      /**
+       * Closes the window as a person does, with WM_CLOSE. Returns the exit code. With `anyway`
+       * something is under way, so Nagi has to ask first.
+       */
+      async close({ anyway = false } = {}) {
         await windowDo(child.pid, "close");
+        if (anyway) await ui.getByRole("button", { name: "Quit anyway" }).click();
         const code = await Promise.race([gone, sleep(15_000).then(() => "still running")]);
         if (code === "still running") await kill();
         else await ended();

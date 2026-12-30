@@ -2,21 +2,36 @@
 import { createSignal } from "solid-js";
 import { handoffs } from "../handoff/state";
 import { downloads } from "../settings/downloads/store";
+import { atWork as conversations } from "../shell/at-work";
+import { isWorking, threadState } from "../shell/threads";
 import { isWaiting, listThreads, newBuild } from "../t3";
 
-const count = (n: number, one: string, more: string) => (n === 1 ? `A ${one}` : `${n} ${more}`);
+const count = (n: number, one: string, more: string) => (n === 1 ? one : `${n} ${more}`);
 
 /** One sentence for each kind. Empty when nothing is under way. */
 export function atWork(): string[] {
   const builds = newBuild()
     ? listThreads().filter((t) => t.state === "working" || isWaiting(t)).length
     : 0;
-  const researches = handoffs.filter((h) => h.kind === "research" && h.state === "working").length;
-  const loads = downloads().filter((d) => d.state === "in_progress").length;
+  const working = handoffs.filter((h) => h.state === "working");
+  const researches = working.filter((h) => h.kind === "research").length;
+  // Those of Build, and of what was handed on, are said above by their own name.
+  const named = new Set<string | null>([
+    ...listThreads().map((t) => t.id),
+    ...working.map((h) => h.threadId),
+  ]);
+  const answers = new Set(
+    conversations()
+      .filter((t) => !named.has(t.id) && isWorking(threadState(t, null)))
+      .map((t) => t.id),
+  ).size;
+  // One that was paused cannot go on after a restart either.
+  const loads = downloads().filter((d) => ["in_progress", "paused"].includes(d.state)).length;
   return [
-    builds && `${count(builds, "build is", "builds are")} still at work.`,
-    researches && `${count(researches, "research is", "researches are")} still at work.`,
-    loads && `${count(loads, "download is", "downloads are")} not finished.`,
+    builds && `${count(builds, "A build is", "builds are")} still at work.`,
+    researches && `${count(researches, "A research is", "researches are")} still at work.`,
+    answers && `${count(answers, "An answer is", "answers are")} still being written.`,
+    loads && `${count(loads, "A download is", "downloads are")} not finished.`,
   ].filter((said) => typeof said === "string");
 }
 

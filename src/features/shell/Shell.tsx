@@ -2,7 +2,7 @@ import { createEffect, createMemo, lazy, on, onCleanup, onMount, Show, Suspense 
 import { session, tabs, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { sidebarSide } from "../../lib/prefs/frame";
-import { isMain, tabsOnly } from "../../lib/windows";
+import { isAway, isMain, tabsOnly } from "../../lib/windows";
 import { appear, type Command, CommandPalette, openMenu, slideIn } from "../../ui";
 import { AppDock, closePanel, dockWidth, openId, reloadApp } from "../apps";
 import { findStep, openFind } from "../browser/find";
@@ -33,6 +33,8 @@ import { NARROW } from "./panels";
 import { Keep, useSize } from "./parts";
 import { bindShortcuts } from "./shortcuts";
 import { NEW_TAB } from "./sites";
+import { TabStrip } from "./TabStrip";
+import { type Bar, Toolbar } from "./Toolbar";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
 import { arrangement, focusedTabId, pageBeside, resetView } from "./view";
@@ -48,6 +50,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   const size = useSize(() => root);
   /** Small is what is left beside the application rail, which is all the layout has. */
   const narrow = () => size().width - dockWidth(size().width) < NARROW && !tabsOnly();
+  /** The tabs of Browse are along the top in every mode, unless they are in another window. */
+  const tabsAlong = () =>
+    arrangement().tabs === "top" &&
+    !narrow() &&
+    (!shell.building() || (newBuild() && !isAway("browse")));
   const shell = createShell({
     get actions() {
       return props.actions;
@@ -60,8 +67,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
    * what is written on them is new. The switch between them glides by itself.
    */
   const SHEETS = ".sheet > *";
-  const AROUND =
-    ".sb > :not(.sb-foot), .sh-address, .bw-name, .bw-tools, .sh-strip-scroll, .t3 > .bw-head > *, .t3-wait";
+  const AROUND = ".sb > :not(.sb-foot), .bw-name, .bw-tools, .t3-wait";
   const arrive = (parts: string) => {
     // A workspace that was never open is made in this same turn, just after this.
     queueMicrotask(() => {
@@ -113,7 +119,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   /** A right click or Shift+F10 where the tabs are, on nothing that has a menu of its own. */
   const arrangeAt = (e: MouseEvent) => {
     const at = e.target as Element;
-    if (e.defaultPrevented || !at.closest('.sb, .sh-strip, [aria-controls="nagi-rail"]')) return;
+    if (
+      e.defaultPrevented ||
+      !at.closest(".sb, .sh-strip, [data-rail-toggle], [aria-controls='nagi-rail']")
+    )
+      return;
     if (at.closest(".sb-row, input, textarea, [contenteditable='true']")) return;
     openMenu(e, "Layout", layoutMenu(shell));
   };
@@ -184,7 +194,9 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     const next = all[(at + by + all.length) % all.length];
     const page = next?.dataset.page;
     const app = next?.dataset.app;
+    const build = next?.dataset.build !== undefined;
     if (page) void call("browser_focus", { id: page }).catch(() => next.focus());
+    else if (build) void call("t3_focus").catch(() => next.focus());
     else if (app) void call("apps_focus", { id: app }).catch(() => next.focus());
     // Panels keep hidden parts, which can't take the keyboard.
     const first = (what: string) =>
@@ -195,7 +207,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       first(
         'input, [contenteditable="true"], textarea, [aria-current="page"], button:not(:disabled)',
       );
-    (page || app ? next : (target ?? next))?.focus();
+    (page || app || build ? next : (target ?? next))?.focus();
   };
 
   /** In a split a key is about the page it was pressed in, whatever the toolbar shows. */
@@ -278,9 +290,23 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
       data-page-fullscreen={pageFullscreen() ? "" : undefined}
     >
       <FullscreenNotice />
+      {/* The bar and the tabs along the top stay while the modes change under them. */}
+      <Show when={newBuild() || !shell.building()}>
+        <Show when={shell.bar()}>
+          <Toolbar shell={shell} {...(shell.bar() as Bar)} />
+        </Show>
+      </Show>
       <div class="sh-frame">
         <Show when={isMain()}>
           <AppDock side={arrangement().apps} width={size().width} filling={pageFullscreen()} />
+        </Show>
+        <Show when={tabsAlong()}>
+          <TabStrip
+            onSelect={shell.selectTab}
+            onNewTab={() => void shell.newTab()}
+            onTrust={shell.askTrust}
+            actions={props.actions}
+          />
         </Show>
         <Keep when={!shell.building()} class="sh-layout">
           <BrowseShell shell={shell} panes={props.panes} shown={!shell.building()} />

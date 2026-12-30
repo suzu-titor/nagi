@@ -422,7 +422,7 @@ export default function App(props: {
       >
         <p>
           {ending()?.what.join(" ")} {ending()?.verb === "Quit" ? "Quitting" : "Going on"} now stops{" "}
-          {ending()?.what.length === 1 && ending()?.what[0]?.startsWith("A ") ? "it" : "them"}.
+          {ending()?.what.length === 1 && /^An? /.test(ending()?.what[0] ?? "") ? "it" : "them"}.
         </p>
       </Dialog>
       <Dialog

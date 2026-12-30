@@ -1,9 +1,9 @@
 import { createSignal } from "solid-js";
 import { saveSession, session, setSession, settings, workspace } from "../../lib/app-state";
 import type { BuildTool, RightPanel } from "../../lib/contracts";
-import { FRAME, type Frame } from "../../lib/prefs/frame";
+import { FRAME, type Frame, type Side, sidebarSide } from "../../lib/prefs/frame";
 import { elsewhere, isAway, tabsOnly } from "../../lib/windows";
-import { closePanel, dockWidth } from "../apps/state";
+import { apps, closePanel, dockWidth, panel } from "../apps/state";
 import { newBuild } from "../t3/state";
 import { patchPanels } from "./data";
 import { type PanelName, panelsOpen, withPanel } from "./panels";
@@ -77,6 +77,10 @@ export const fitsBeside = () => fits(dockWidth(across(), false));
 /** Whether the page in use is on screen next to Build. */
 export const pageBeside = () =>
   session.layout === "build" && session.buildTool === "browser" && fits(dockWidth(across()));
+/** Whether an app, its rail or the page next to Build stands on that side of Build. */
+export const standsAt = (at: Side) =>
+  (apps().shown && arrangement().apps === at && (!apps().autoHide || panel() !== null)) ||
+  (pageBeside() && sidebarSide(arrangement()) !== at);
 /** Brings the page in use next to Build. False when there is no place for it. */
 export function showBeside(): boolean {
   if (session.layout !== "build" || !fitsBeside()) return false;

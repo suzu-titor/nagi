@@ -65,7 +65,7 @@ part("ending", async ({ run, docs, ui, step }) => {
   await step("nothing goes on after closing in the middle of an answer", async () => {
     await begin(true);
     const all = await busy();
-    assert.equal(await run.close(), 0);
+    assert.equal(await run.close({ anyway: true }), 0);
     await gone(all);
   });
 
