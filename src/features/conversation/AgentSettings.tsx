@@ -193,7 +193,11 @@ export function AgentSettings() {
         />
         <Choice
           label="Effort"
-          note="How long it thinks before it answers. Used where the chosen model knows the level."
+          note={
+            newBuild()
+              ? "How long it thinks before it answers a question. Build has its own in each conversation."
+              : "How long it thinks before it answers. Used where the chosen model knows the level."
+          }
           also="thinking reasoning"
           value={ai().effort ?? ""}
           options={[
@@ -208,7 +212,7 @@ export function AgentSettings() {
           label="Wait for you before"
           note={
             ai().approvals === "auto"
-              ? "Commands of every new build run with your own rights, without asking."
+              ? "Commands of every new build run with your own rights, without asking. A build started from Browse or Research still asks before commands."
               : "Each conversation can have its own choice."
           }
           also="approval permission ask allow autopilot access"
@@ -252,7 +256,9 @@ export function AgentSettings() {
         />
         <Choice
           label="Settle quiet conversations"
-          note="Never those that are pinned, unread or waiting for you. A new message brings one back."
+          note={`Never those that are pinned, unread or waiting for you. A new message brings one back.${
+            newBuild() ? " Build has its own choice for its conversations." : ""
+          }`}
           also="archive old clean up"
           value={ai().settleAfterDays}
           options={[

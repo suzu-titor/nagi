@@ -79,7 +79,6 @@ pub struct Download {
 fn read_row(row: &Row<'_>) -> rusqlite::Result<Download> {
     let path: String = row.get(3)?;
     let state = DownloadState::parse(&row.get::<_, String>(7)?);
-    let file_exists = Path::new(&path).is_file();
     Ok(Download {
         id: row.get(0)?,
         url: row.get(1)?,
@@ -93,8 +92,15 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Download> {
         error: row.get(9)?,
         started_at: row.get(10)?,
         ended_at: row.get(11)?,
-        file_exists,
+        file_exists: false,
     })
+}
+
+/// Looks whether the file is still there, which only matters once it is done. Never while the
+/// store is held: a folder on a network that does not answer takes seconds.
+fn look_for(mut dl: Download) -> Download {
+    dl.file_exists = !dl.state.is_active() && Path::new(&dl.path).is_file();
+    dl
 }
 
 fn missing() -> AppError {
@@ -179,7 +185,7 @@ pub fn update_record(
     if changed == 0 {
         return Ok(None);
     }
-    Ok(conn
+    let found = conn
         .query_row(
             "SELECT id, url, file_name, path, mime_type, bytes_received, total_bytes,
                     state, can_resume, error, started_at, ended_at
@@ -187,7 +193,9 @@ pub fn update_record(
             [id],
             read_row,
         )
-        .optional()?)
+        .optional()?;
+    drop(conn);
+    Ok(found.map(look_for))
 }
 
 pub fn list_all(store: &Store) -> Result<Vec<Download>> {
@@ -201,11 +209,13 @@ pub fn list_all(store: &Store) -> Result<Vec<Download>> {
     let rows = stmt
         .query_map([], read_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
+    drop(stmt);
+    drop(conn);
+    Ok(rows.into_iter().map(look_for).collect())
 }
 
 pub fn get_one(store: &Store, id: &str) -> Result<Download> {
-    store
+    let found = store
         .conn()
         .query_row(
             "SELECT id, url, file_name, path, mime_type, bytes_received, total_bytes,
@@ -214,35 +224,41 @@ pub fn get_one(store: &Store, id: &str) -> Result<Download> {
             [id],
             read_row,
         )
-        .optional()?
-        .ok_or_else(missing)
+        .optional()?;
+    found.map(look_for).ok_or_else(missing)
 }
 
 pub fn remove_one(store: &Store, id: &str) -> Result<()> {
-    let dl = get_one(store, id)?;
-    if dl.state.is_active() {
+    let conn = store.conn();
+    let state: Option<String> = conn
+        .query_row("SELECT state FROM downloads WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    if DownloadState::parse(&state.ok_or_else(missing)?).is_active() {
         return Err(AppError::Invalid(
             "Cancel this download before removing it from the list.".into(),
         ));
     }
-    store
-        .conn()
-        .execute("DELETE FROM downloads WHERE id = ?1", [id])?;
+    conn.execute("DELETE FROM downloads WHERE id = ?1", [id])?;
     Ok(())
 }
 
-/// Clears finished download rows from the list without deleting files on disk.
-pub fn clear_list(store: &Store, since: Option<i64>) -> Result<usize> {
-    let deleted = match since {
-        Some(ts) => store.conn().execute(
-            "DELETE FROM downloads WHERE state NOT IN ('in_progress', 'paused') AND started_at >= ?1",
-            [ts],
-        )?,
-        None => store
-            .conn()
-            .execute("DELETE FROM downloads WHERE state NOT IN ('in_progress', 'paused')", [])?,
-    };
-    Ok(deleted)
+/// Clears finished download rows from the list without deleting files on disk. Returns their ids.
+pub fn clear_list(store: &Store, since: Option<i64>) -> Result<Vec<String>> {
+    let conn = store.conn();
+    let mut rows = conn.prepare(
+        "DELETE FROM downloads
+         WHERE state NOT IN ('in_progress', 'paused') AND started_at >= ?1 RETURNING id",
+    )?;
+    let gone = rows.query_map([since.unwrap_or(i64::MIN)], |r| r.get(0))?;
+    Ok(gone.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The whole list, with what is still coming in, for when Nagi ends and leaves nothing behind.
+pub fn clear_all(store: &Store) -> Result<()> {
+    store.conn().execute("DELETE FROM downloads", [])?;
+    Ok(())
 }
 
 /// Sanitizes an untrusted filename from a server or WebView2 into a safe Windows filename.
@@ -392,7 +408,7 @@ mod platform {
     use crate::error::Result;
     use std::{
         cell::RefCell,
-        collections::{HashMap, HashSet},
+        collections::HashMap,
     };
     use tauri_plugin_dialog::{DialogExt, FilePath};
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -404,7 +420,6 @@ mod platform {
 
     struct ActiveDownload {
         operation: ICoreWebView2DownloadOperation,
-        since: Instant,
         last_progress: Instant,
         /// Every byte is here and SmartScreen has been given time to clear the file.
         checking: bool,
@@ -542,7 +557,6 @@ mod platform {
                 id.clone(),
                 ActiveDownload {
                     operation: op.clone(),
-                    since: Instant::now(),
                     last_progress: Instant::now(),
                     checking: false,
                     held: false,
@@ -819,23 +833,13 @@ mod platform {
 
     /// Ends what is still held for downloads that were taken off the list, such as one that failed
     /// and could have gone on. What it had saved so far goes with it.
-    pub fn let_go(app: &AppHandle) {
-        let asked = Instant::now();
-        write_soon(app, move |app| {
-            let Ok(kept) = list_all(&app.state::<Store>()) else {
-                return;
-            };
-            let kept: HashSet<_> = kept.into_iter().map(|d| d.id).collect();
-            let _ = app.run_on_main_thread(move || {
-                let gone: Vec<_> = ACTIVE.with(|map| {
-                    let mut map = map.borrow_mut();
-                    map.extract_if(|id, one| one.since < asked && !kept.contains(id))
-                        .collect()
-                });
-                for (_, one) in gone {
-                    let _ = unsafe { one.operation.Cancel() };
-                }
-            });
+    pub fn let_go(app: &AppHandle, ids: Vec<String>) {
+        let _ = app.run_on_main_thread(move || {
+            let gone: Vec<_> =
+                ACTIVE.with(|map| ids.iter().filter_map(|id| map.borrow_mut().remove(id)).collect());
+            for one in gone {
+                let _ = unsafe { one.operation.Cancel() };
+            }
         });
     }
 
@@ -962,11 +966,13 @@ pub fn apply_default_folder_if_live(_app: &AppHandle, _configured: Option<&str>)
 }
 
 /// After the list was cut, ends what still holds on to a download that was on it.
-pub fn let_go(app: &AppHandle) {
+pub fn let_go(app: &AppHandle, ids: Vec<String>) {
+    if ids.is_empty() {
+        return;
+    }
+    crate::windowing::tell(app, "downloads:removed", &ids);
     #[cfg(windows)]
-    platform::let_go(app);
-    #[cfg(not(windows))]
-    let _ = app;
+    platform::let_go(app, ids);
 }
 
 pub fn shutdown(app: &AppHandle) {
@@ -1072,7 +1078,7 @@ pub fn download_show(store: State<'_, Store>, id: String) -> Result<()> {
 #[tauri::command(async)]
 pub fn download_remove(app: AppHandle, store: State<'_, Store>, id: String) -> Result<()> {
     remove_one(&store, &id)?;
-    let_go(&app);
+    let_go(&app, vec![id]);
     Ok(())
 }
 
@@ -1151,7 +1157,7 @@ mod tests {
             Err(AppError::Invalid(_))
         ));
         // Clear list only removes finished records and never deletes files on disk.
-        assert_eq!(clear_list(&store, None).unwrap(), 1);
+        assert_eq!(clear_list(&store, None).unwrap().len(), 1);
         assert!(file.exists());
         assert_eq!(list_all(&store).unwrap().len(), 1);
 

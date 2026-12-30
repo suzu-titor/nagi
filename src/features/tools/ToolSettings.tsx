@@ -191,7 +191,11 @@ export function ToolSettings() {
       <Show when={projects().length > 1}>
         <Choice
           label="Project"
-          note="What is switched on here counts for this project."
+          note={
+            newBuild()
+              ? "Shows what the agents have in this project."
+              : "What is switched on here counts for this project."
+          }
           value={chosen() ?? ""}
           options={projects().map((p) => ({ value: p.id, label: p.name }))}
           set={setChosen}

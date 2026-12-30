@@ -21,13 +21,16 @@ function read(): [string, string][] {
   }
 }
 const [links, setLinks] = createSignal<ReadonlyMap<string, string>>(new Map(read()));
+addEventListener("storage", (e) => {
+  if (e.key === KEY || e.key === null) setLinks(new Map(read()));
+});
 
 /** The pinned site that a tab stands behind, if it was opened from one or became one. */
 export const tileOf = (tabId: string) => links().get(tabId);
 
 export function linkTile(tabId: string, siteId: string | null): void {
-  if ((links().get(tabId) ?? null) === siteId) return;
-  const next = new Map(links());
+  // As another window may have left them.
+  const next = new Map(read());
   next.delete(tabId);
   if (siteId) next.set(tabId, siteId);
   const kept = [...next].slice(-MOST);

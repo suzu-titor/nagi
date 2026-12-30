@@ -24,7 +24,7 @@ pub(crate) use ahead::begin as prepare_ahead;
 pub(crate) use asks::{may_search, May};
 pub(crate) use older::bring as bring_older;
 pub(crate) use page::is_copy;
-pub(crate) use server::{close, is_here, projects_changed, require_idle, Server};
+pub(crate) use server::{busy, close, is_here, projects_changed, require_idle, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +36,13 @@ pub enum ThreadState {
     Question,
     Failed,
     Done,
+}
+
+impl ThreadState {
+    /// Its turn is not over: the agent works, or stands still until it has an answer.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Working | Self::Permission | Self::Question)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,7 +241,6 @@ pub(crate) fn assistants_changed(app: &AppHandle) {
 }
 
 /// The window Build's page is in, if `page` is what that page is called.
-#[cfg(windows)]
 pub(crate) fn window_of(app: &AppHandle, page: &str) -> Option<String> {
     (page == view::VIEW).then(|| view::host(app)).flatten()
 }

@@ -156,6 +156,10 @@ export function syncTabs(): Promise<void> {
   });
   return syncing;
 }
+/** What is being read now may still have a tab that is closed, so it is read once more. */
+export const tabClosed = () => {
+  if (syncing) stale = true;
+};
 async function readTabs(): Promise<void> {
   while (stale) {
     stale = false;

@@ -1,5 +1,5 @@
 /** Every shortcut, and changing one by pressing the new keys. */
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { Button } from "../../ui";
 import { saveSettings } from "../shell/data";
@@ -61,6 +61,18 @@ export function KeyboardSettings() {
     row?.querySelector<HTMLElement>("button[data-change]")?.focus();
   };
   onCleanup(end);
+  // Escape says no to the question, as it does while the keys are being pressed.
+  createEffect(() => {
+    if (!change()?.wants) return;
+    const no = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    };
+    addEventListener("keydown", no, true);
+    onCleanup(() => removeEventListener("keydown", no, true));
+  });
 
   const apply = (action: KeyAction, combos: readonly string[]) => {
     void saveSettings({ keys: withKeys(overrides(), action.id, combos) });
@@ -221,7 +233,12 @@ export function KeyboardSettings() {
         <div class="se-actions" data-setting="reset all shortcuts keys default">
           <Button
             disabled={Object.keys(overrides()).length === 0}
-            onClick={() => void saveSettings({ keys: {} })}
+            onClick={(e) => {
+              // It has nothing left to reset then, and cannot keep the keyboard.
+              const list = e.currentTarget.closest(".st-group");
+              void saveSettings({ keys: {} });
+              list?.querySelector<HTMLElement>("button[data-change]")?.focus();
+            }}
           >
             Reset all shortcuts
           </Button>

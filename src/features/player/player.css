@@ -157,7 +157,7 @@
 
 /* Beside the space switch when the sidebar is away: one calm pill on the desk, covering no page. */
 .sh-foot .mp {
-  flex: 0 1 460px;
+  flex: 0 1 560px;
   flex-direction: row;
   align-items: center;
   gap: 8px;
@@ -182,9 +182,9 @@
 }
 .sh-foot .mp-line {
   order: 2;
-  flex: 1 1 90px;
+  flex: 3 1 170px;
   min-width: 80px;
-  max-width: 160px;
+  max-width: 260px;
   padding-right: 0;
 }
 .sh-foot .mp-keys {

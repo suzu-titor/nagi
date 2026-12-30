@@ -99,4 +99,9 @@ it("opens a link in the half of the split that it was pressed in", async () => {
   setSession({ activeTabId: "left", splitTabId: "right" });
   await openFrom("right", "https://example.org/");
   expect([session.activeTabId, session.splitTabId]).toEqual(["left", "made"]);
+  // Closed again, the page it came from is back in its half.
+  await closeTab("made");
+  expect([session.activeTabId, session.splitTabId]).toEqual(["left", "right"]);
+  await closeTab("right");
+  expect([session.activeTabId, session.splitTabId]).toEqual(["left", null]);
 });

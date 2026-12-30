@@ -8,6 +8,7 @@ import type {
   T3Thread,
 } from "../../lib/commands/t3";
 import { call, on } from "../../lib/ipc";
+import { askMain, isMain } from "../../lib/windows";
 
 const [status, setStatus] = createSignal<T3Status>({ state: "off", message: null });
 /** Null until the core has told of them. */
@@ -93,8 +94,8 @@ export async function startThread(start: StartThread): Promise<string | null> {
     await go({ workspaceId: start.workspaceId, draft });
     return null;
   }
-  const { workspaceId, title, message } = start;
-  const same = JSON.stringify([workspaceId, title, message]);
+  // Changed in anything, it is another request, and not the one that may be there already.
+  const same = JSON.stringify(start);
   // The answer to the last time may have been lost, and not the request.
   const request = unanswered.get(same) ?? crypto.randomUUID();
   unanswered.set(same, request);
@@ -161,23 +162,30 @@ export const openPagesWith = (how: typeof pages): void => {
  * tab is loaded again when a later turn ends. For the main window. Throws with words for the person.
  */
 export async function openPageOf(threadId: string, path: string): Promise<void> {
-  await pages?.({ threadId, path });
+  if (pages) await pages({ threadId, path });
+  else if (!isMain()) await askMain("openPageOf", threadId, path);
 }
 
 /** Has Build show a conversation. Bringing Build itself on screen is the caller's. */
 export const openThread = (threadId: string): Promise<null> => go({ threadId });
-/** The project Build was last sent to, so that a look into Browse changes nothing there. */
-let sentTo: string | null = null;
+/**
+ * The project Build was last sent to, so that a look into Browse changes nothing there. Every
+ * window reads it, since Build's page goes along from one to another as it is.
+ */
+const SENT_TO = "nagi.build.project";
+const sentTo = (): string | null => localStorage.getItem(SENT_TO);
 /** Says once that Build has to follow into a project. It is in this one from now on. */
 export function isNewTo(workspaceId: string): boolean {
-  const isNew = sentTo !== workspaceId;
-  sentTo = workspaceId;
+  const isNew = sentTo() !== workspaceId;
+  localStorage.setItem(SENT_TO, workspaceId);
   return isNew;
 }
 /** It did not get there, so the next look at Build tries again. */
 export const notSent = (workspaceId: string): void => {
-  if (sentTo === workspaceId) sentTo = null;
+  if (sentTo() === workspaceId) localStorage.removeItem(SENT_TO);
 };
+/** For a start of Nagi: Build's page is new then, and in no project. */
+export const forgetSent = (): void => localStorage.removeItem(SENT_TO);
 
 /**
  * Has Build show where an assistant is signed in to. Bringing Build on screen is the caller's, who

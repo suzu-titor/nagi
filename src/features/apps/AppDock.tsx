@@ -152,7 +152,7 @@ function Edge(props: { side: Side }) {
         if (!busy() && !root.contains(e.relatedTarget as Node | null)) close();
       }}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented || overlays() > 0 || !out()) return;
+        if (e.key !== "Escape" || e.defaultPrevented || modalOpen() || !out()) return;
         e.preventDefault();
         close();
       }}

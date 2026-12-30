@@ -94,7 +94,8 @@
 }
 /* Tabs share the strip down to a width that still shows a few words of the title. */
 .sh-strip .sb-row {
-  flex: 0 1 220px;
+  flex: 0 1 auto;
+  width: 220px;
   min-width: 120px;
   height: 30px;
 }
@@ -141,6 +142,7 @@
 }
 .sh[data-compact-tabs] .sh-strip[data-full] .sb-row {
   width: 34px;
+  min-width: 34px;
 }
 .sh[data-compact-tabs] .sh-strip[data-full] .sb-row .sb-row-main {
   justify-content: center;

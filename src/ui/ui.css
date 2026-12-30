@@ -722,10 +722,21 @@
     max-width: min(440px, calc(100vw - 440px));
   }
 }
+/* Exactly over the address field, whatever stands beside it, once there is room for the words. */
+@supports (anchor-name: --address) {
+  .sh-toolbar .sh-address {
+    anchor-name: --address;
+  }
+  .ui-toast-host {
+    left: anchor(--address center, 50%);
+    max-width: max(280px, anchor-size(--address width, min(440px, calc(100vw - 440px))));
+  }
+}
 /* Settings covers any native page, so a message moves to the foot instead of covering search. */
 body:has(.se) .ui-toast-host {
   top: auto;
   bottom: 16px;
+  left: 50%;
   max-width: min(520px, calc(100vw - 32px));
 }
 .ui-toast {

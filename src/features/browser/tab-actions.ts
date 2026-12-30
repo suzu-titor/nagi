@@ -9,6 +9,7 @@ import {
   setSession,
   setTabs,
   settings,
+  tabClosed,
   tabGroups,
   tabs,
   workspace,
@@ -130,7 +131,12 @@ export async function closeTab(id: string | null = session.activeTabId) {
           activeTabId: session.splitTabId ?? next ?? null,
           splitTabId: null,
         });
-      } else if (session.splitTabId === id) setSession("splitTabId", null);
+      } else if (session.splitTabId === id) {
+        // The page it came from goes back into its half.
+        const from = openers.get(id);
+        const back = from !== session.activeTabId && tabs.some((t) => t.id === from);
+        setSession("splitTabId", (back && from) || null);
+      }
     });
     saveSession();
   }
@@ -145,6 +151,7 @@ export async function closeTab(id: string | null = session.activeTabId) {
     throw e;
   }
   closingTabs.delete(id);
+  tabClosed();
   forgetPage(id);
   forgetFind(id);
   forgetCorners(id);

@@ -88,7 +88,16 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
   };
 
   /** The view it was opened at, from which Escape leads back to the window and not to its category. */
-  const cameTo = untrack(() => props.place.view);
+  let cameTo = untrack(() => props.place.view);
+  createEffect(
+    on(
+      () => props.place.view,
+      () => {
+        cameTo = undefined;
+      },
+      { defer: true },
+    ),
+  );
   const onEscape = () => {
     if (navOpen()) {
       setNavOpen(false);

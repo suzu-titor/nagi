@@ -29,7 +29,8 @@ part("t3", async ({ run, ui, step }) => {
   /** The status and body of a request with exactly these headers. */
   const knock = (path, headers = {}, method = "GET", body = "") =>
     new Promise((done, fail) => {
-      const options = { host: "127.0.0.1", port: port(), path, method, headers };
+      // A connection of its own each time: the service may just have ended the one before.
+      const options = { host: "127.0.0.1", port: port(), path, method, headers, agent: false };
       const asked = request(options, (answer) => {
         let text = "";
         answer.on("data", (chunk) => {

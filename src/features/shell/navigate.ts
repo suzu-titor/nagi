@@ -4,7 +4,7 @@ import { elsewhere, isAway, say } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { previewFrom } from "../build";
 import { type RevealProblem, setNotice, startTask, takePrepared, threadId } from "../conversation";
-import { newBuild } from "../t3";
+import { isNewTo, listThreads, newBuild, openThread } from "../t3";
 import type { ShellActions } from "./types";
 import {
   type NarrowPane,
@@ -27,6 +27,22 @@ export function goToLayout(layout: Layout): boolean {
   setNarrowPane("document");
   saveSession();
   return true;
+}
+
+/**
+ * Shows a conversation of the new Build, wherever Build is. Its project is taken as visited, or
+ * Build would choose a conversation there by itself and put it in this one's place. `enter` opens
+ * the project in between.
+ */
+export async function showInBuild(
+  threadId: string,
+  enter?: () => Promise<unknown> | undefined,
+): Promise<void> {
+  const home = listThreads().find((t) => t.id === threadId)?.workspaceId;
+  if (home) isNewTo(home);
+  await enter?.();
+  goToLayout("build");
+  await openThread(threadId);
 }
 
 /** Where the person was reading when a page last took over a narrow window. */

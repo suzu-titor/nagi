@@ -386,6 +386,8 @@ export interface SystemEvents {
   "site:permission_closed": { requestId: string };
   /** A download started, made progress, paused, resumed, completed, failed, or was cancelled. */
   "download:updated": Download;
+  /** Taken off the list, here or in another window. */
+  "downloads:removed": string[];
   /** Another Nagi invocation (e.g. a link clicked in another app) asked to open this http(s) URL. */
   "app:open-url": { url: string };
   "shield:page": PageShield;

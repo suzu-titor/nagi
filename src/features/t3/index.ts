@@ -13,6 +13,7 @@ export {
   attachT3,
   ensureRunning,
   getReady,
+  isNewTo,
   isWaiting,
   knownThreads,
   listThreads,

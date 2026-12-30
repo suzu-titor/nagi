@@ -269,7 +269,7 @@ describe("a conversation without a project", () => {
 
 describe("opening a finished research and marking preview tabs", () => {
   it("does not open the Notebook panel beside Overview when Overview already shows the report", async () => {
-    core.answers.research_open = {
+    const study = {
       id: "res-1",
       workspaceId: harbour.id,
       title: "Sill study",
@@ -283,6 +283,9 @@ describe("opening a finished research and marking preview tabs", () => {
       createdAt: 1,
       updatedAt: 1,
     };
+    // Listed as well: one that is not is taken as deleted.
+    core.answers.research_list = [study];
+    core.answers.research_open = study;
     core.books = [
       {
         id: "book-1",

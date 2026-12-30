@@ -4,18 +4,20 @@
  */
 import { createEffect, createSignal, on as follow, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { session, settings } from "../../lib/app-state";
+import { overlays, session, settings } from "../../lib/app-state";
 import type { AgentEvent, OpenQuestion } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
 import { isMain } from "../../lib/windows";
 import { modalOpen } from "../../ui/overlay";
+import { finding } from "../browser/find";
 import { conversationInSight } from "../conversation";
 import { settingsOpen } from "../settings/state";
 import { buildAsks } from "../t3/as-work";
 import { newBuild } from "../t3/state";
 import { isFirst, nagiInFront, seenElsewhere } from "../windows/sight";
 import { chime } from "./chime";
+import { focusedTabId } from "./view";
 import { pageFullscreen } from "./window-frame";
 
 /** Oldest first. */
@@ -45,7 +47,14 @@ const listed = () => session.layout === "build" && session.panels.build.railOpen
 
 /** What came by itself and has not been answered, put off or gone to. */
 export const arriving = (): OpenQuestion[] =>
-  !isFirst() || listed() || settingsOpen() || modalOpen() || pageFullscreen()
+  !isFirst() ||
+  listed() ||
+  settingsOpen() ||
+  modalOpen() ||
+  pageFullscreen() ||
+  // A menu, the downloads or the words to find are being used, and it would lie over them.
+  overlays() > 0 ||
+  finding(focusedTabId() ?? "")
     ? []
     : asked.all.filter((q) => arrived().has(q.requestId) && !inSight(q));
 

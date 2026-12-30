@@ -1,4 +1,5 @@
 import { For, Show } from "solid-js";
+import { settings } from "../../lib/app-state";
 import { Button } from "../../ui";
 import { Choice, Group, Row, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
@@ -23,7 +24,7 @@ export function AppsSettings() {
           label="Show the app rail"
           note={keysOf("appRail") && `${keysOf("appRail")} does the same.`}
           also="sidebar apps messenger"
-          on={apps().shown}
+          on={settings()?.apps.shown ?? apps().shown}
           set={setShown}
         />
         <Choice

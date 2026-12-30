@@ -44,6 +44,7 @@ import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels, saveSection } from "./data";
 import { EdgeRail } from "./EdgeRail";
+import { giveBack } from "./give-back";
 import { LAYOUTS } from "./layouts";
 import { noteItem } from "./NoteButton";
 import { goToLayout, previewProposal, showPage } from "./navigate";
@@ -285,8 +286,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const focusPage = () => {
     const id = pageId();
     const region = () => body.querySelector<HTMLElement>('[data-region="document"]');
-    if (id) void call("browser_focus", { id }).catch(() => region()?.focus());
-    else requestAnimationFrame(() => region()?.focus());
+    if (id && isUp(id)) void call("browser_focus", { id }).catch(() => region()?.focus());
+    else if (id) {
+      // The palette or a menu has only just gone, and the page is not back yet.
+      region()?.focus();
+      void giveBack(id);
+    } else requestAnimationFrame(() => region()?.focus());
   };
   const onPanelKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;

@@ -104,6 +104,7 @@ const WORK: Record<string, () => Promise<(...given: never[]) => unknown>> = {
   stopInquiry: async () => (await import("../handoff/inquiry")).stopInquiry,
   resumeInquiry: async () => (await import("../handoff/inquiry")).resumeInquiry,
   startBuild: async () => (await import("../handoff/build")).startBuild,
+  openPageOf: async () => (await import("../t3")).openPageOf,
   restart: async () => (await import("../settings/Performance")).restart,
   installUpdate: async () => (await import("../settings/updates")).installUpdate,
   switchTo: async () => (await import("../users/state")).switchTo,

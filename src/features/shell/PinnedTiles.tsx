@@ -55,11 +55,14 @@ function unpinTabs(
   setTabPinned: ShellActions["setTabPinned"],
 ): void {
   const toUnpin = [...new Set(tabIds)].filter((id) => tabs.some((t) => t.id === id && t.pinned));
+  const linked = new Map(toUnpin.map((id) => [id, tileOf(id)]));
   const restore = toUnpin.length
     ? () =>
         void attempt("Couldn't change that tab", async () => {
           for (const id of toUnpin) {
-            if (tabs.some((t) => t.id === id)) await setTabPinned(id, true);
+            if (!tabs.some((t) => t.id === id)) continue;
+            linkTile(id, linked.get(id) ?? null);
+            await setTabPinned(id, true);
           }
         })
     : undefined;
@@ -96,7 +99,9 @@ export function pinTabItem(
 ): MenuItem[] {
   if (tabsOnly() || !setTabPinned) return [];
   const web = /^https?:/.test(url);
-  const tile = web ? pinOf(url) : undefined;
+  // The site it was pinned as, wherever it has gone since.
+  const own = pinned().find((s) => s.id === tileOf(tab.id));
+  const tile = own ?? (web ? pinOf(url) : undefined);
   if (tab.pinned || tile) {
     const ids = [tab.pinned ? tab.id : null, tile ? (tiledNow().get(tile.id) ?? null) : null];
     return [

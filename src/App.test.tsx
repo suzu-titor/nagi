@@ -4,6 +4,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor } from "@solidjs
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { setHandoffs } from "./features/handoff/state";
 import { editPage, openPage } from "./features/notebook/pages";
 import { saveSession, session, setTabs, setWorkspace } from "./lib/app-state";
 import type { Note, Tab, Workspace } from "./lib/contracts";
@@ -92,13 +93,25 @@ describe("closing the window", () => {
     expect(commands.indexOf("session_save")).toBeLessThan(quit);
   });
 
-  it("quits when something else failed to save but every page is saved", async () => {
+  it("asks as well when something else that was written could not be saved", async () => {
     const remove = onFlush(async () => {
       throw new Error("A draft could not be saved.");
     });
     close();
-    await waitFor(() => expect(quits()).toBe(1));
+    expect(await screen.findByText(/Something you wrote could not be saved/)).toBeTruthy();
+    expect(quits()).toBe(0);
     remove();
+  });
+
+  it("asks before a research that is under way ends with it", async () => {
+    setHandoffs([{ id: "h", kind: "research", state: "working", detail: {} } as never]);
+    close();
+    await screen.findByText(/A research is still at work\./);
+    expect(commands).toContain("app_stay");
+    expect(quits()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Quit anyway" }));
+    await waitFor(() => expect(quits()).toBe(1));
+    setHandoffs([]);
   });
 
   it("asks first when a page could not be saved, and lets the person stay", async () => {
@@ -106,7 +119,7 @@ describe("closing the window", () => {
     editPage(page("b"), { body: "The only copy." });
     close();
     await screen.findByRole("heading", { name: "Quit anyway?" });
-    expect(screen.getByText(/A page has text that could not be saved/)).toBeTruthy();
+    expect(screen.getByText(/Something you wrote could not be saved/)).toBeTruthy();
     // Without this the core would quit after four seconds, whatever is asked.
     expect(commands).toContain("app_stay");
     expect(quits()).toBe(0);

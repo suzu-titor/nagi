@@ -47,6 +47,8 @@ const DRAW_LIMIT: Duration = Duration::from_secs(15);
 const FIRST_LIMIT: Duration = Duration::from_millis(250);
 /// How long all of them get when Nagi itself closes, which has a limit of its own.
 const HOME_LIMIT: Duration = Duration::from_millis(2500);
+/// And how long the ones get that say they are saving. They ask the person themselves before that.
+const HOME_SAVE_LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -904,7 +906,7 @@ pub fn windows_home(app: AppHandle) -> bool {
         let app = app.clone();
         std::thread::spawn(move || see_off(&app, &label, attempt, true));
     }
-    let end = Instant::now() + HOME_LIMIT;
+    let begun = Instant::now();
     let all = app.state::<Windowing>();
     loop {
         std::thread::sleep(Duration::from_millis(15));
@@ -912,7 +914,13 @@ pub fn windows_home(app: AppHandle) -> bool {
         if !inner.open.values().any(|w| w.leaving.is_some()) {
             return inner.open.is_empty();
         }
-        if Instant::now() >= end {
+        let saves = |w: &Extra| w.leaving.is_some() && w.saving == w.leaving;
+        let limit = if inner.open.values().any(saves) {
+            HOME_SAVE_LIMIT
+        } else {
+            HOME_LIMIT
+        };
+        if begun.elapsed() >= limit {
             // Nagi may stay open after this, and then these are not to be ended half saved.
             for window in inner.open.values_mut() {
                 window.leaving = None;

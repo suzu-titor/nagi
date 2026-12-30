@@ -204,6 +204,8 @@ export function followService(): void {
   const worked = new Set<string>();
   createEffect(() => {
     const threads = newBuild() ? knownThreads() : null;
+    // One that is only now told which conversation it has may have missed how that one ended.
+    for (const h of handoffs) h.detail.serviceId;
     // Not told yet, which is not the same as none.
     if (!threads) return;
     untrack(() => {

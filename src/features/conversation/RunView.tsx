@@ -1,4 +1,5 @@
 import { createResource, createSignal, For, Show } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { session, workspace } from "../../lib/app-state";
 import type { AgentRun } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
@@ -172,7 +173,7 @@ export function RunView(props: {
   };
 
   const retry = () => {
-    patchDraft({ text: props.run.text, attachments: structuredClone(props.run.context) });
+    patchDraft({ text: props.run.text, attachments: structuredClone(unwrap(props.run.context)) });
     focusComposer();
   };
 

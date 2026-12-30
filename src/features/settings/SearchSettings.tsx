@@ -202,27 +202,32 @@ export function SearchSettings() {
         title="Keywords"
         note="Type a keyword and a space in the address field to search somewhere else once."
       >
-        <For each={engines()}>
-          {(engine) => (
-            <Row
-              label={engine.name}
-              also="keyword search engine shortcut"
-              note={siteName(engine.url.replace("%s", ""))}
-            >
-              <Keyword search={search()} engine={engine} />
-              <Show when={!ENGINES.some((e) => e.id === engine.id)}>
-                <IconButton
-                  icon="edit"
-                  label={`Edit ${engine.name}`}
-                  onClick={() => setAdding({ engine })}
-                />
-                <IconButton
-                  icon="trash"
-                  label={`Remove ${engine.name}`}
-                  onClick={() => remove(engine)}
-                />
-              </Show>
-            </Row>
+        {/* By their ids, so that a keyword just changed leaves its row where it is. */}
+        <For each={engines().map((e) => e.id)}>
+          {(id) => (
+            <Show when={engines().find((e) => e.id === id)}>
+              {(engine) => (
+                <Row
+                  label={engine().name}
+                  also="keyword search engine shortcut"
+                  note={siteName(engine().url.replace("%s", ""))}
+                >
+                  <Keyword search={search()} engine={engine()} />
+                  <Show when={!ENGINES.some((e) => e.id === id)}>
+                    <IconButton
+                      icon="edit"
+                      label={`Edit ${engine().name}`}
+                      onClick={() => setAdding({ engine: engine() })}
+                    />
+                    <IconButton
+                      icon="trash"
+                      label={`Remove ${engine().name}`}
+                      onClick={() => remove(engine())}
+                    />
+                  </Show>
+                </Row>
+              )}
+            </Show>
           )}
         </For>
         <div class="se-actions" data-setting="add own search engine custom">

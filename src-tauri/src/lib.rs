@@ -77,29 +77,47 @@ fn guarded(
 
 /// How long the interface gets to save before Nagi closes regardless.
 const CLOSE_LIMIT: Duration = Duration::from_secs(4);
+/// One that says it is saving still has the words, and asks the person itself if that takes long.
+const SAVE_LIMIT: Duration = Duration::from_secs(30);
 
-/// How often the window was asked to close, and whether it is closing now.
 #[derive(Default)]
-struct Closing(Mutex<(u32, bool)>);
+struct Close {
+    /// How often the window was asked to close.
+    attempt: u32,
+    under_way: bool,
+    /// The interface has heard of it, and saves.
+    saving: bool,
+}
+
+#[derive(Default)]
+struct Closing(Mutex<Close>);
 
 impl Closing {
-    fn lock(&self) -> MutexGuard<'_, (u32, bool)> {
+    fn lock(&self) -> MutexGuard<'_, Close> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// The number of this attempt. None if one is under way.
     fn begin(&self) -> Option<u32> {
         let mut now = self.lock();
-        if now.1 {
+        if now.under_way {
             return None;
         }
-        *now = (now.0.wrapping_add(1), true);
-        Some(now.0)
+        *now = Close {
+            attempt: now.attempt.wrapping_add(1),
+            under_way: true,
+            saving: false,
+        };
+        Some(now.attempt)
     }
     fn stay(&self) {
-        self.lock().1 = false;
+        self.lock().under_way = false;
     }
     fn still(&self, attempt: u32) -> bool {
-        *self.lock() == (attempt, true)
+        let now = self.lock();
+        now.under_way && now.attempt == attempt
+    }
+    fn saving(&self, attempt: u32) -> bool {
+        self.still(attempt) && self.lock().saving
     }
 }
 
@@ -183,6 +201,12 @@ fn start_again(app: AppHandle) -> ! {
     app.restart()
 }
 
+/// The interface has heard that Nagi is to close, and saves.
+#[tauri::command]
+fn app_saving(closing: State<'_, Closing>) {
+    closing.lock().saving = true;
+}
+
 /// Something needs an answer first. The window closes when it is asked to again.
 #[tauri::command]
 fn app_stay(closing: State<'_, Closing>) {
@@ -227,6 +251,7 @@ pub fn run() {
             users::user_change,
             app_quit,
             app_stay,
+            app_saving,
             app_appearance,
             dictation::dictation_model,
             dictation::dictation_download,
@@ -722,6 +747,10 @@ pub fn run() {
                 let app = app_handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
+                    let end = Instant::now() + SAVE_LIMIT;
+                    while app.state::<Closing>().saving(attempt) && Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
                     if app.state::<Closing>().still(attempt) {
                         leave(&app);
                         app.exit(0);

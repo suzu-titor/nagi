@@ -74,6 +74,8 @@ fn bring_back(app: &AppHandle) {
     let open = browser::open_workspace(app);
     let again = app.state::<Recovery>().lost(open, Instant::now());
     crate::menu::dismiss(app);
+    // What it had cut out of the pages would stay open, with nothing in it.
+    crate::frame::close_holes(app, MAIN_WINDOW);
     // They would lie over an interface that does not know of them yet.
     let _ = browser::activate(app, MAIN_WINDOW, None);
     apps::hide_panels(app);

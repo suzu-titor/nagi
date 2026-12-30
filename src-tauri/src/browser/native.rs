@@ -1278,8 +1278,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
                         | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
                 ) {
-                    let mut key = 0;
-                    a.VirtualKey(&mut key)?;
+                    let key = crate::keys::key_of(&a)?;
                     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
                     // Ctrl with the right Alt is AltGr, which types characters.
                     let altgr = down(VK_CONTROL) && down(VK_RMENU);

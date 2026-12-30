@@ -15,7 +15,7 @@ import { conversationInSight } from "../conversation/seen";
 import { handoffs } from "../handoff/state";
 import { settingsOpen } from "../settings/state";
 import { attempt } from "../shell/data";
-import { goToLayout } from "../shell/navigate";
+import { goToLayout, showInBuild } from "../shell/navigate";
 import { comesToCorner } from "../shell/requests";
 import { runCombo } from "../shell/shortcuts";
 import { nagiInFront } from "../windows/sight";
@@ -23,6 +23,7 @@ import { followLook } from "./look";
 import { newsOf, wording } from "./news";
 import {
   attachT3,
+  forgetSent,
   isNewTo,
   knownThreads,
   listThreads,
@@ -40,12 +41,6 @@ const cardInSight = (threadId: string) =>
     (h) =>
       h.detail.serviceId === threadId && !!h.fromThreadId && conversationInSight(h.fromThreadId),
   );
-
-/** Also where Build is in a window of its own, which has come to the front then. */
-async function show(threadId: string) {
-  goToLayout("build");
-  await openThread(threadId);
-}
 
 interface Options {
   openTab: (url: string) => unknown;
@@ -70,6 +65,7 @@ async function showPageOf(asked: { threadId: string; path: string }, options: Op
 /** Call once, in the main window, which is the one with Build's page. */
 export function useBuild(options: Options): void {
   const started = Date.now();
+  forgetSent();
   followLook();
   openPagesWith((asked) => showPageOf(asked, options));
   onCleanup(() => openPagesWith(null));
@@ -112,7 +108,7 @@ export function useBuild(options: Options): void {
       if (!first || !newBuild() || !settings()?.ai.notices) return;
       const open = () =>
         void attempt("Couldn't open that conversation", () =>
-          show((news.find((one) => !cardInSight(one.id)) ?? first).id),
+          showInBuild((news.find((one) => !cardInSight(one.id)) ?? first).id),
         );
       // What asks comes to the corner by itself, and can be answered there.
       const cornered = (one: T3Thread) => (one.asks?.length ?? 0) > 0 && comesToCorner();

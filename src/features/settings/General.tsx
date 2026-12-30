@@ -76,7 +76,14 @@ function Version() {
     if (next) return `Nagi ${next.version} is out.`;
     return looked() ? "This is the newest version." : undefined;
   };
-  const look = async () => setLooked(await lookForUpdate());
+  let row!: HTMLSpanElement;
+  const look = async () => {
+    setLooked(await lookForUpdate());
+    // The button that was pressed gives way to another, which takes the keyboard over.
+    queueMicrotask(() => {
+      if (document.activeElement === document.body) row.querySelector("button")?.focus();
+    });
+  };
   return (
     <>
       <Row
@@ -84,18 +91,20 @@ function Version() {
         also="update version new release upgrade about"
         note={<span role="status">{note()}</span>}
       >
-        <Show
-          when={found()}
-          fallback={
-            <Button disabled={doing() !== null} onClick={() => void look()}>
-              Check now
+        <span class="se-now" ref={row}>
+          <Show
+            when={found()}
+            fallback={
+              <Button disabled={doing() !== null} onClick={() => void look()}>
+                Check now
+              </Button>
+            }
+          >
+            <Button kind="primary" disabled={doing() !== null} onClick={() => setAsking(true)}>
+              Update…
             </Button>
-          }
-        >
-          <Button kind="primary" disabled={doing() !== null} onClick={() => setAsking(true)}>
-            Update…
-          </Button>
-        </Show>
+          </Show>
+        </span>
       </Row>
       <Dialog
         open={asking()}
@@ -225,7 +234,7 @@ export function GeneralSettings() {
         </Row>
         <Toggle
           label="Look for new versions"
-          note="Asks GitHub once a day. Nothing is downloaded until you choose to update."
+          note="Asks GitHub when Nagi starts and once a day. Nothing is downloaded until you choose to update."
           also="automatic update check"
           on={general().updates}
           set={(updates) => void saveSection("general", { updates })}

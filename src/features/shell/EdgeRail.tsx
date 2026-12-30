@@ -1,7 +1,7 @@
 import { createEffect, createSignal, type JSX, on, onCleanup, onMount } from "solid-js";
 import { overlays } from "../../lib/app-state";
 import type { Side } from "../../lib/prefs/frame";
-import { Drawer } from "../../ui";
+import { Drawer, modalOpen } from "../../ui";
 import { panel, railOut } from "../apps";
 import { OPEN_AFTER_RAIL, watchRim } from "./rim";
 import { peek, setPeek } from "./view";
@@ -116,7 +116,8 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
         leave();
       }}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented || busy() || !peek()) return;
+        // A menu hears Escape itself, and one that is on its way out holds nothing up.
+        if (e.key !== "Escape" || e.defaultPrevented || modalOpen() || !peek()) return;
         e.preventDefault();
         close();
       }}

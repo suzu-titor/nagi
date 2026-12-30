@@ -511,8 +511,7 @@ pub(super) fn install(
                 {
                     return Ok(());
                 }
-                let mut key = 0;
-                args.VirtualKey(&mut key)?;
+                let key = crate::keys::key_of(&args)?;
                 let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
                 // Ctrl with the right Alt is AltGr, which types characters.
                 let altgr = down(VK_CONTROL) && down(VK_RMENU);

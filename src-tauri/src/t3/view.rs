@@ -32,6 +32,8 @@ struct Inner {
     /// The page has drawn, and takes Nagi's calls.
     ready: bool,
     shown: bool,
+    /// The window it is in, kept here because asking the page for it can wait for the main thread.
+    host: Option<String>,
     bounds: Option<Bounds>,
     look: Look,
     /// Where to go once it can. Only the last wish counts.
@@ -57,17 +59,13 @@ fn page(app: &AppHandle) -> Option<Webview> {
 
 /// The window that Build is in, which may be one of its own.
 pub(super) fn host(app: &AppHandle) -> Option<String> {
-    Some(page(app)?.window().label().to_owned())
+    lock(&app.try_state::<View>()?.inner).host.clone()
 }
 
 /// Tells the interface around the page.
 pub(super) fn tell_host(app: &AppHandle, event: &'static str, what: serde_json::Value) {
-    // Not in a callback of the page, where asking for its window again could wait for it.
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let host = host(&app).unwrap_or_else(|| MAIN_WINDOW.into());
-        crate::windowing::tell_window(&app, &host, event, what);
-    });
+    let host = host(app).unwrap_or_else(|| MAIN_WINDOW.into());
+    crate::windowing::tell_window(app, &host, event, what);
 }
 
 fn inside(url: &Url, origin: &str) -> bool {
@@ -302,6 +300,7 @@ pub fn show(app: &AppHandle, window: &tauri::Window, bounds: Bounds, under: bool
     if w.window().label() != window.label() {
         crate::apps::move_to(app, &w, window)?;
     }
+    lock(&state.inner).host = Some(window.label().to_owned());
     w.set_bounds(placed(bounds, ready)?)?;
     if under {
         frame::slide_under(app.clone(), VIEW.into(), true);

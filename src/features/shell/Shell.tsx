@@ -3,7 +3,7 @@ import { session, tabs, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { sidebarSide } from "../../lib/prefs/frame";
 import { isMain, tabsOnly } from "../../lib/windows";
-import { appear, type Command, CommandPalette, modalOpen, openMenu, slideIn } from "../../ui";
+import { appear, type Command, CommandPalette, openMenu, slideIn } from "../../ui";
 import { AppDock, closePanel, dockWidth, openId, reloadApp } from "../apps";
 import { findStep, openFind } from "../browser/find";
 import { covered } from "../browser/on-screen";
@@ -13,6 +13,7 @@ import { leaveProposal, previewRun } from "../build";
 import { runById } from "../conversation";
 import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
+import { settingsOpen } from "../settings/state";
 import { StickyNote, toggleNote } from "../sticky";
 import { newBuild, toggleBuildSidebar } from "../t3";
 import { T3Shell } from "../t3/T3Shell";
@@ -24,6 +25,7 @@ import { CompareTabs } from "./CompareTabs";
 import { shellCommands } from "./commands";
 import { createShell } from "./controller";
 import { attempt, refreshBookmarks } from "./data";
+import { giveBack } from "./give-back";
 import { layoutMenu } from "./layout-menu";
 import { MoveConversation } from "./MoveConversation";
 import { showPage } from "./navigate";
@@ -91,7 +93,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     on(places, (now, before) => {
       // A native page may have moved without changing size. It measures again when this does.
       document.documentElement.dataset.arrangement = Object.values(now).join(" ");
-      if (!before) return;
+      // Settings lies over it all, and what is behind is simply in its place afterwards.
+      if (!before || settingsOpen()) return;
       const come = (what: string, from: "left" | "right") => {
         for (const el of root.querySelectorAll<HTMLElement>(what)) {
           if (el.checkVisibility?.() !== false && !el.dataset.leaving) slideIn(el, from);
@@ -145,19 +148,6 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     if (run && run.review !== "open") leaveProposal();
   });
 
-  /**
-   * Gives a page the keyboard after the palette covered it. The page comes back
-   * a moment later and can't take the keyboard before that, so this asks again
-   * until it has, or until the person has gone somewhere else.
-   */
-  const giveBack = async (id: string) => {
-    const at = document.activeElement;
-    for (const wait of [60, 120, 240, 480]) {
-      await new Promise((done) => setTimeout(done, wait));
-      if (modalOpen() || document.activeElement !== at || !document.hasFocus()) return;
-      await call("browser_focus", { id }).catch(() => {});
-    }
-  };
   /** The page that had the keyboard when the palette opened. Closing it unused gives it back. */
   let openedFrom: string | null = null;
   const closePalette = () => {

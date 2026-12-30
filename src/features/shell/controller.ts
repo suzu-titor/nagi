@@ -9,8 +9,13 @@ import {
   workspace,
 } from "../../lib/app-state";
 import type { Shortcut, Tab, Workspace } from "../../lib/contracts";
+import { call } from "../../lib/ipc";
+import { elsewhere } from "../../lib/windows";
 import { movedOn } from "../../ui";
+import { closePanel } from "../apps/state";
+import { covered } from "../browser/on-screen";
 import { focusComposer, newThread, takePrepared } from "../conversation";
+import { newBuild, newThread as newInBuild } from "../t3";
 import {
   attempt,
   bookmarks,
@@ -21,7 +26,7 @@ import {
   saveSection,
 } from "./data";
 import { askProjectForBuild } from "./move";
-import { goToBuild } from "./navigate";
+import { goToBuild, goToLayout } from "./navigate";
 import { createPageActions } from "./page-actions";
 import type { PanelName } from "./panels";
 import { neighbour, sortTabs } from "./reorder";
@@ -71,14 +76,20 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
 
   /** At once, so no key typed after the shortcut is lost, and again once it has drawn. */
   const focusAddress = () => {
+    if (covered()) closePanel();
     const focus = () => document.getElementById("nagi-address")?.focus();
     focus();
     requestAnimationFrame(focus);
   };
 
-  /** Puts a page on screen: Build opens its Browser tool, the others clear the way. */
+  /** Puts a page on screen: Build has none beside it, so there it is shown in Browse. */
   const revealBrowser = () => {
-    if (building()) openTool("browser");
+    // An app that fills the window gives way to the page that was asked for.
+    if (covered()) closePanel();
+    if (building() && newBuild()) {
+      goToLayout("browse");
+      setNarrowPane("document");
+    } else if (building()) openTool("browser");
     else {
       uncoverPage();
       setNarrowPane("document");
@@ -103,6 +114,9 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   const [coming, setComing] = createSignal<Promise<true | undefined> | null>(null);
   let sent = false;
   const newTab = async (to?: string) => {
+    // A window with only Build has no tabs of its own.
+    if (building() && newBuild() && elsewhere("browse", { kind: "page", url: to ?? NEW_TAB }))
+      return;
     revealBrowser();
     setFocusedSide("main");
     const opened = attempt("Couldn't open a new tab", async () => {
@@ -211,6 +225,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (settings() && !settings()?.general.askHintSeen) {
       void saveSection("general", { askHintSeen: true });
     }
+    if (building() && newBuild()) return void call("t3_focus").catch(() => {});
     if (building()) showTalk();
     else showPanel("agent");
     focusComposer();
@@ -226,7 +241,12 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (building()) showTalk();
     else showPanel("agent");
   };
-  const newTalk = () => askAfter(() => attempt("Couldn't start a conversation", newThread));
+  const newTalk = async () => {
+    const here = workspace();
+    if (!building() || !newBuild() || !here)
+      return askAfter(() => attempt("Couldn't start a conversation", newThread));
+    await attempt("Couldn't start a conversation", () => newInBuild(here.id));
+  };
 
   const openFolder = async () => {
     const picked = await pickFolder();

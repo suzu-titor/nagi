@@ -24,11 +24,10 @@ import {
 } from "../conversation";
 import { handoffs } from "../handoff/state";
 import { openPage } from "../notebook";
-import { openThread } from "../t3";
 import { continueIn, enterProject, openTalk, openTalkOf } from "./between";
 import { attempt } from "./data";
 import { askProjectForBuild } from "./move";
-import { goToBuild, goToLayout } from "./navigate";
+import { goToBuild, goToLayout, showInBuild } from "./navigate";
 import { sortTabs } from "./reorder";
 import { NEW_TAB } from "./sites";
 import type { ShellActions } from "./types";
@@ -127,10 +126,11 @@ export function createPageActions(shell: {
   const openHandoff = (item: Handoff) => {
     const { serviceId } = item.detail;
     if (item.kind === "build" && serviceId) {
-      return void attempt("Couldn't open the build", async () => {
-        await enterProject({ id: serviceId, workspaceId: item.workspaceId }, shell.actions());
-        if (goToLayout("build")) await openThread(serviceId);
-      });
+      return void attempt("Couldn't open the build", () =>
+        showInBuild(serviceId, () =>
+          enterProject({ id: serviceId, workspaceId: item.workspaceId }, shell.actions()),
+        ),
+      );
     }
     if (!item.threadId) return;
     const talk = { id: item.threadId, workspaceId: item.workspaceId };

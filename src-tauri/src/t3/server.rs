@@ -756,10 +756,7 @@ fn heard(app: &AppHandle, answer: Answer) {
         changed
     };
     let works = |id: &str| {
-        thread(app, id).is_some_and(|t| {
-            use ThreadState::*;
-            matches!(t.state, Working | Permission | Question)
-        })
+        thread(app, id).is_some_and(|t| t.state.is_open())
     };
     if searches(app).keep(works) || changed {
         tell_threads(app);
@@ -953,15 +950,23 @@ pub fn projects_left(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
+/// Whether an agent of Build works, or waits for an answer.
+pub fn busy(app: &AppHandle) -> bool {
+    app.try_state::<Server>()
+        .is_some_and(|server| server.live().is_some())
+        && threads(app).iter().any(|thread| thread.state.is_open())
+}
+
 /// Refuses while an agent of Build works in this project.
 pub fn require_idle(app: &AppHandle, workspace_id: &str) -> Result<()> {
     let busy = threads(app).into_iter().any(|thread| {
         thread.workspace_id.as_deref() == Some(workspace_id)
-            && matches!(thread.state, ThreadState::Working)
+            && thread.state.is_open()
     });
     if busy && server(app).live().is_some() {
         return Err(AppError::Invalid(
-            "An agent is still working in this project. Stop it first.".into(),
+            "An agent is still working in this project, or waits for your answer. Stop it first."
+                .into(),
         ));
     }
     Ok(())

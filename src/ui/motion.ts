@@ -402,6 +402,8 @@ export function panelMotion(panel: {
   });
 }
 
+const MANY = 80;
+
 /** Where the selected look was, and its colour, when the old choice has changed since. */
 export interface GlideStart {
   box: DOMRect;
@@ -415,6 +417,8 @@ export interface GlideStart {
 export function glide(from: HTMLElement, to: HTMLElement, at?: GlideStart): void {
   const parent = to.parentElement;
   if (!parent || typeof to.animate !== "function" || reducedMotion() || crossing) return;
+  // Every row is styled anew for it, which costs more than it gives once there are this many.
+  if (parent.childElementCount > MANY) return;
   /*
    * Everything is read here, together, and only then is anything changed. With many tabs each
    * turn from one to the other has the whole window's style worked out anew.

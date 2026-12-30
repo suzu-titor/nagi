@@ -42,7 +42,7 @@ import { followAsked } from "./features/handoff/asked";
 import { followService } from "./features/handoff/service";
 import { loadHandoffs } from "./features/handoff/state";
 import { News, tellNews } from "./features/news";
-import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
+import { keepSelection, SaveToNotebook, saveToNotebook } from "./features/notebook";
 import { ManagerSheet } from "./features/passwords/ManagerSheet";
 import { attachPlayer } from "./features/player";
 import { followProviders } from "./features/providers/state";
@@ -73,16 +73,16 @@ import { attachSiteIcons } from "./features/shell/site-icons";
 import { leaving } from "./features/shell/way-back";
 import { prepareSky } from "./features/sky";
 import { dismissArchivedProject, loadSpaces, SpaceDialogs } from "./features/spaces";
-import { unkeptNotes } from "./features/sticky";
 import { askWhetherHere } from "./features/t3";
 import { useBuild, useBuildAside } from "./features/t3/follow";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
+import { ending, setEnding, unlessAtWork } from "./features/windows/at-work";
 import { useWindows } from "./features/windows/follow";
 import { goNow } from "./features/windows/leave";
+import { saveAll } from "./features/windows/save";
 import {
   closeWorkspace,
-  flushSession,
   openWorkspace,
   previewTabId,
   runtime,
@@ -98,7 +98,7 @@ import {
 import type { SelectionCapture, SessionState } from "./lib/contracts";
 import { onFirstPicture } from "./lib/first-picture";
 import { flushAll } from "./lib/flush";
-import { call, on } from "./lib/ipc";
+import { AppError, call, on } from "./lib/ipc";
 import { normalizeSettings } from "./lib/settings";
 import { comeHome, extraWindows, isMain, tabsOnly } from "./lib/windows";
 import { Button, Dialog, MenuHost, showToast, ToastHost } from "./ui";
@@ -175,7 +175,8 @@ const actions: ShellActions = {
     void loadSpaces().catch(() => {});
   },
   closeWorkspace: async () => {
-    await comeHome();
+    if (!(await comeHome()))
+      throw new AppError("busy", "Another window has something that is not saved.");
     await Promise.all([flushAll(), endPreview()]);
     await closeWorkspace();
     const [all] = await Promise.all([call("workspace_list"), loadSpaces()]);
@@ -237,10 +238,11 @@ export default function App(props: {
   const [unsaved, setUnsaved] = createSignal(0);
   const quit = () => void (isMain() ? call("app_quit") : goNow());
   const saveAndQuit = async () => {
-    const home = await comeHome().catch(() => false);
-    await Promise.allSettled([flushAll(), flushSession()]);
+    // Without this Nagi counts as hanging, and ends before a slow disk has taken everything.
+    void call("app_saving").catch(() => {});
+    const [mine, home] = await Promise.all([saveAll(), comeHome().catch(() => false)]);
     // A window that is still there has something that it could not save.
-    const left = unsavedPages() + unkeptNotes() + (home ? 0 : Math.max(1, extraWindows().length));
+    const left = mine + (home ? 0 : Math.max(1, extraWindows().length));
     if (left === 0) return quit();
     setUnsaved(left);
     await call("app_stay");
@@ -321,7 +323,9 @@ export default function App(props: {
         projectChanged();
         void refreshOpenFiles();
       }),
-      on("app:closing", () => void saveAndQuit()),
+      on("app:closing", () => {
+        if (!unlessAtWork("Quit", () => void saveAndQuit())) void call("app_stay");
+      }),
     ];
     onCleanup(() => {
       for (const s of stops) void s.then((off) => off());
@@ -395,6 +399,33 @@ export default function App(props: {
         </Show>
       </Show>
       <Dialog
+        open={ending() !== null}
+        title={`${ending()?.verb ?? "Quit"} anyway?`}
+        onClose={() => setEnding(null)}
+        footer={
+          <>
+            <Button kind="quiet" autofocus onClick={() => setEnding(null)}>
+              Not now
+            </Button>
+            <Button
+              kind="danger"
+              onClick={() => {
+                const go = ending()?.go;
+                setEnding(null);
+                go?.();
+              }}
+            >
+              {ending()?.verb} anyway
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {ending()?.what.join(" ")} {ending()?.verb === "Quit" ? "Quitting" : "Going on"} now stops{" "}
+          {ending()?.what.length === 1 && ending()?.what[0]?.startsWith("A ") ? "it" : "them"}.
+        </p>
+      </Dialog>
+      <Dialog
         open={unsaved() > 0}
         title={isMain() ? "Quit anyway?" : "Close anyway?"}
         onClose={() => setUnsaved(0)}
@@ -410,7 +441,7 @@ export default function App(props: {
         }
       >
         <p>
-          {unsaved() === 1 ? "A page has" : `${unsaved()} pages have`} text that could not be saved.
+          {unsaved() === 1 ? "Something" : `${unsaved()} things`} you wrote could not be saved.
           {isMain() ? "Quitting" : "Closing"} now loses it.
         </p>
       </Dialog>

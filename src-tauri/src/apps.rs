@@ -564,6 +564,10 @@ fn watch(app: &AppHandle) {
 const IN_USE: &str = r#"(() => {
   let written = false;
   const note = () => { written = true };
+  // What is typed in a frame, such as an editor from elsewhere, cannot be seen from here.
+  window.addEventListener('blur', () => {
+    if (document.activeElement?.tagName === 'IFRAME') note();
+  });
   addEventListener('input', note, true);
   addEventListener('change', note, true);
   const tracks = new Set();

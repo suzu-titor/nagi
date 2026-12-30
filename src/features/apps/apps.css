@@ -328,6 +328,12 @@
   /* Back stands on the line of the sidebar's words. */
   margin-right: 16px;
 }
+.sh[data-sidebar="right"]
+  .sh-frame:has(> .ap-rail[data-side="right"])
+  .sh-tools[data-end]
+  > [aria-controls="nagi-rail"] {
+  margin-left: 16px;
+}
 /* A sidebar beside the rail keeps clear of it, in every workspace. */
 .sh[data-sidebar="left"]
   .sh-frame:not(:has(> .ap-panel)):has(> .ap-rail[data-side="left"])

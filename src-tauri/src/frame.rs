@@ -607,15 +607,34 @@ pub fn frame_hole(window: Window, hole: Option<Hole>, of: Option<HoleFor>) {
     }
     let app = window.app_handle();
     for id in pages {
-        if windowing::window_of(app, &id) == window.label() {
+        if host_of(app, &id) == window.label() {
             cut(app, &id);
         }
     }
 }
 
+/// Makes every page of a window whole again, when the interface that cut them has gone.
+pub(crate) fn close_holes(app: &AppHandle, window: &str) {
+    let pages = {
+        let mut holes = lock_hole();
+        if holes.open.remove(window).is_none() {
+            return;
+        }
+        holes.cut.clone()
+    };
+    for id in pages {
+        cut(app, &id);
+    }
+}
+
+/// Which window a page is in, also Build's, which is no tab.
+pub(crate) fn host_of(app: &AppHandle, page: &str) -> String {
+    crate::t3::window_of(app, page).unwrap_or_else(|| windowing::window_of(app, page))
+}
+
 /// Gives one page the openings there are now in its window, or makes it whole again.
 fn cut(app: &AppHandle, id: &str) {
-    let window = windowing::window_of(app, id);
+    let window = host_of(app, id);
     let open: Vec<_> = {
         let mut holes = lock_hole();
         let open = holes.open.get(&window).cloned().unwrap_or_default();
@@ -789,7 +808,7 @@ fn page_fills(app: &AppHandle, tab: String, on: bool) {
         let _ = window.set_fullscreen(on);
         return;
     }
-    let host = crate::t3::window_of(app, &tab).unwrap_or_else(|| windowing::window_of(app, &tab));
+    let host = host_of(app, &tab);
     windowing::tell_window(
         app,
         &host,
