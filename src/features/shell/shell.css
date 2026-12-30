@@ -264,11 +264,16 @@
   }
 }
 .sh-foot {
+  transition: opacity var(--t-fade) var(--ease);
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--desk);
   padding-top: var(--desk);
+}
+/* The sidebar takes its own along as it goes, so this one waits until that is out of sight. */
+.sh:has(> [data-leaving] > .sb) .sh-foot {
+  opacity: 0;
 }
 .sh[data-sidebar="right"] .sh-foot {
   flex-direction: row-reverse;

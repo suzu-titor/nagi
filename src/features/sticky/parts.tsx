@@ -81,7 +81,12 @@ export function Tints(props: { value: Tint; onChoose: (tint: Tint) => void; onDo
               checked={props.value === tint}
               onChange={() => props.onChoose(tint)}
               // A press on a colour is the whole choice. Arrow keys go on looking.
-              onClick={(e) => e.detail > 0 && props.onDone()}
+              onClick={(e) => {
+                if (!e.detail) return;
+                // Said here, as the colours are gone before the browser tells of the change.
+                props.onChoose(tint);
+                props.onDone();
+              }}
             />
           </label>
         )}

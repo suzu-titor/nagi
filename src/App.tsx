@@ -362,6 +362,9 @@ export default function App(props: {
       requestIdleCallback(() => {
         void Conversation.preload();
         void Notebook.preload();
+        void Research.preload();
+        void ResearchSide.preload();
+        void import("./features/notebook/editor/PageEditor");
       });
     });
   });
