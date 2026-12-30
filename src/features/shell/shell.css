@@ -735,11 +735,11 @@ button.sb-project:hover {
     background var(--t-hover) var(--ease),
     scale var(--t-press) var(--ease);
 }
-.sb-tile:hover {
+.sb-tile:is(:hover, [data-beside]) {
   background: var(--lit);
 }
 .sb-tile:active {
-  scale: 0.96;
+  scale: var(--press-scale);
 }
 .sb-tile[aria-current] {
   background: var(--current);
@@ -1333,6 +1333,7 @@ button.sb-project:hover {
     border: 1px solid;
   }
   .sb-row[data-current],
+  .sb-tile[aria-current],
   .sh-suggest-row[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;

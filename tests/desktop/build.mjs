@@ -40,15 +40,15 @@ export function build(run) {
           commandPath: process.execPath,
           commandArgs: [join(import.meta.dirname, "simulated-acp-agent.mjs"), log],
         };
-        const simulated = {
+        // It stands where Claude does, which the tests ask for by name: no other assistant takes
+        // the place of one that is asked for.
+        const claudeAgent = {
           driver: "acpRegistry",
           displayName: "Simulated",
           enabled: true,
           config,
         };
-        // The simulated Claude of the other tests does not speak what the service speaks to it.
-        const claudeAgent = { driver: "claudeAgent", enabled: false, config: {} };
-        writeFileSync(settings, JSON.stringify({ providerInstances: { simulated, claudeAgent } }));
+        writeFileSync(settings, JSON.stringify({ providerInstances: { claudeAgent } }));
       }
       // WebView2 does not start for a person without these.
       for (const part of ["Local/Temp", "Roaming", "LocalLow"]) {

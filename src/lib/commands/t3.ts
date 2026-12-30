@@ -67,8 +67,8 @@ export type T3Attachment = { name: string; mime: string } & ({ text: string } | 
 
 export interface T3Model {
   /**
-   * "claudeAgent", "codex", "antigravity", "grok" and so on. When it is not there or not signed
-   * in, the first agent that is ready takes its place.
+   * "claudeAgent", "codex", "gemini", "grok" and so on. When it is not there or not signed
+   * in, nothing starts, with the code "assistant_not_ready".
    */
   provider: string;
   /** Null takes the agent's usual one. */
@@ -108,6 +108,8 @@ export interface T3Look {
   aside: string[];
   /** Who answers a new conversation until the person chooses there. Null leaves it to Build. */
   usual: string | null;
+  /** What waits for the person in a new conversation, from the settings. */
+  waits: "all" | "edits" | "auto" | null;
 }
 
 export interface T3Commands {
@@ -141,12 +143,16 @@ export interface T3Commands {
   t3_go: [{ threadId?: string; workspaceId?: string; draft?: T3Draft }, null];
   /** The address of a page that a conversation made. The core finds its folder itself. */
   t3_page: [{ threadId: string; path: string }, { workspaceId: string; url: string }];
+  /** Where an assistant, by Nagi's name for it, is set up and signed in to. */
+  t3_assistant: [{ provider: string }, null];
   t3_show: [{ bounds: Bounds; under: boolean }, boolean];
   t3_bounds: [{ bounds: Bounds }, null];
   t3_hide: [undefined, null];
   /** Opens or closes its sidebar. */
   t3_sidebar: [undefined, null];
   t3_snapshot: [undefined, string | null];
+  /** A smaller one, to keep for when the person comes back. */
+  t3_keepsake: [undefined, string | null];
   t3_reload: [undefined, null];
   t3_focus: [undefined, null];
 }

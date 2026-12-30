@@ -121,6 +121,14 @@ export function firstRunHandlers(
       }
       return { threads: threads.length, settled: 2, known: 0, missed: 0, shortened: 0 };
     },
+    // ?vaults=none has no Obsidian.
+    bring_vaults: () =>
+      start.get("vaults") === "none"
+        ? []
+        : [
+            { name: "Field notes", path: "C:\\Notes\\Field notes", brought: false },
+            { name: "Reading", path: "C:\\Notes\\Reading", brought: true },
+          ],
     passwords_status: () => status,
     passwords_retry: () => {
       const { passwords } = settings().privacy;

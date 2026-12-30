@@ -1,7 +1,7 @@
 //! Conversations from before this Build, in Nagi's own database: the ones of its earlier Build and
 //! the ones brought over from T3 Code. They come in once each, with their words and dates. Nagi's
 //! database is only read here, and no agent starts.
-use super::{agent_named, server};
+use super::{assistants::agent_named, server};
 use crate::{error::Result, store::Store};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};

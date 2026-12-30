@@ -14,8 +14,8 @@ import { SiteMark } from "../shell/SiteDialog";
 import { getReady, newBuild } from "../t3";
 import { promptFor } from "./build";
 import { type Looking, looking, setLooking } from "./looking";
-import { labeled, pageMeant, planPrompt } from "./plan";
-import { wholeOf } from "./service";
+import { besideResearch, labeled, pageMeant, planPrompt } from "./plan";
+import { isNotReady, showAssistant, wholeOf } from "./service";
 import type { Chosen } from "./start";
 import "./handoff.css";
 
@@ -104,26 +104,59 @@ const asIs = (item: ContextAttachment): ContextAttachment =>
 
 function Sheet(props: { from: Looking }) {
   const building = props.from.kind === "build";
-  if (building) getReady();
+  const parallel = props.from.parallel;
+  if (building || parallel) getReady();
   const [items, setItems] = createStore(
     structuredClone(props.from.items.map((i) => unwrap(i))).map((item) => ({ item, out: false })),
   );
   const [text, setText] = createSignal(props.from.text);
   /** A research goes on to a build, or a build begins with a research. */
   const [both, setBoth] = createSignal(props.from.next !== null);
-  const [next, setNext] = createSignal(props.from.next ?? "Build what this research is about.");
+  const originalBuild = parallel?.text ?? props.from.next ?? "Build what this research is about.";
+  const [next, setNext] = createSignal(originalBuild);
+  const [written, setWritten] = createSignal<Chosen>();
+  const [waiting, setWaiting] = createSignal(!!props.from.writing);
+  let own = false;
+  let ownBuild = false;
+  void props.from.writing?.().then((made) => {
+    setWritten(made);
+    if (!own) setText(made.text);
+    if (!ownBuild) setNext(made.parallel?.text ?? made.next ?? originalBuild);
+    setWaiting(false);
+  });
   const [into, setInto] = createSignal(props.from.into);
   const [name, setName] = createSignal(props.from.name);
   const [busy, setBusy] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
+  /** The problem is an assistant that has to be set up in Build first. */
+  const [unready, setUnready] = createSignal(false);
   const form = createUniqueId();
 
   const chosen = (): Chosen => {
     const first = building && both();
     const words = text().trim();
+    const made = written();
+    const title = made?.text === words ? made?.title : undefined;
+    const buildTitle =
+      (made?.parallel?.text ?? made?.next) === next().trim()
+        ? (made?.parallel?.title ?? made?.nextTitle)
+        : undefined;
     return {
       kind: building && !first ? "build" : "research",
       text: first ? `${RESEARCH_FIRST}${words}` : words,
+      original: props.from.inConversation ? props.from.text : undefined,
+      title,
+      ...(parallel
+        ? {
+            parallel: {
+              ...parallel,
+              text: next().trim(),
+              original: originalBuild,
+              title: buildTitle,
+            },
+          }
+        : {}),
+      ...(both() && !building ? { nextTitle: buildTitle, nextOriginal: originalBuild } : {}),
       topic: words === props.from.text ? props.from.topic : firstLine(words, 80),
       items: items.filter((i) => !i.out).map((i) => asIs(i.item)),
       next: building ? (first ? words : null) : both() ? next().trim() : null,
@@ -131,25 +164,33 @@ function Sheet(props: { from: Looking }) {
       name: name().trim(),
     };
   };
-  const builds = () => building || both();
+  const builds = () => building || !!parallel || both();
   const place = () => projects().find((p) => p.id === into());
-  const turn = createMemo(() => {
-    const { kind, text: words, items: attachments } = chosen();
+  const preview = ({ kind, text: words, items: attachments }: Chosen) => {
     const page = labeled(attachments, pageMeant(words, attachments));
     const asks =
       kind === "build"
-        ? promptFor(words, attachments.length > 0, page)
+        ? promptFor(words, attachments.length > 0, page) + (parallel ? `\n\n${besideResearch}` : "")
         : planPrompt(words, false, page);
     return nextTurn([], {
       ...{ ...emptyDraft(), attachments, text: asks },
       ...(kind === "build" ? { mode: "build" as const, withReading: true } : {}),
     });
-  });
+  };
+  const turn = createMemo(() => preview(chosen()));
+  const second = createMemo(() =>
+    parallel ? preview({ ...chosen(), kind: "build", text: next().trim() }) : null,
+  );
   const exact = () => {
     const { kind, text: words, items: along } = chosen();
+    if (parallel)
+      return [turn().prompt, newBuild() ? wholeOf(next(), along, true) : second()?.prompt].join(
+        "\n\n",
+      );
     return kind === "build" && newBuild() ? wholeOf(words, along) : turn().prompt;
   };
   const why = () => {
+    if (second()?.problem) return second()?.problem;
     if (turn().problem) return turn().problem;
     if (builds() && place()?.trusted === false) {
       return `Building can run code from ${place()?.name}. Open that project and trust it first, or build in a new one.`;
@@ -157,14 +198,16 @@ function Sheet(props: { from: Looking }) {
     return null;
   };
   const ready = () =>
+    !waiting() &&
     text().trim() !== "" &&
-    (building || !both() || next().trim() !== "") &&
+    (building || (!both() && !parallel) || next().trim() !== "") &&
     (!builds() || into() !== null || name().trim() !== "") &&
     !why() &&
     !busy();
   const who = () => {
     const asks = chosenProvider()?.name;
     const makes = builder()?.name;
+    if (parallel && asks !== makes) return `Research goes to ${asks} and the build to ${makes}`;
     if (!builds()) return asks && `Goes to ${asks}`;
     if (building && !both()) return makes && `Goes to ${makes}`;
     return asks === makes ? asks && `Goes to ${asks}` : `Goes to ${asks}, then to ${makes}`;
@@ -175,6 +218,7 @@ function Sheet(props: { from: Looking }) {
     if (!ready()) return;
     setBusy(true);
     setProblem(null);
+    setUnready(false);
     const now = structuredClone(chosen());
     try {
       await props.from.start(now);
@@ -190,6 +234,7 @@ function Sheet(props: { from: Looking }) {
       }
       // The project it made is there, so the next try goes on in it.
       setInto(now.into);
+      setUnready(isNotReady(cause));
       setProblem(
         cause instanceof AppError ? cause.message : "That could not be started. Try again.",
       );
@@ -200,7 +245,9 @@ function Sheet(props: { from: Looking }) {
     <Dialog
       open={!(busy() && building && !both() && props.from.inConversation && isMain() && newBuild())}
       size="medium"
-      title={building ? "Start a build" : "Start a research"}
+      title={
+        parallel ? "Start a build and a research" : building ? "Start a build" : "Start a research"
+      }
       onClose={() => setLooking(null)}
       footer={
         <>
@@ -209,12 +256,21 @@ function Sheet(props: { from: Looking }) {
             Cancel
           </Button>
           <Button kind="primary" type="submit" form={form} disabled={!ready()}>
-            {busy() ? "Starting…" : building && !both() ? "Start building" : "Start research"}
+            {busy()
+              ? "Starting…"
+              : parallel
+                ? "Start both"
+                : building && !both()
+                  ? "Start building"
+                  : "Start research"}
           </Button>
         </>
       }
     >
       <form id={form} class="ho-sheet" onSubmit={(e) => void start(e)}>
+        <Show when={waiting()}>
+          <small role="status">Writing the prompt</small>
+        </Show>
         <label class="ho-ask">
           {building ? "What to build" : "What to find out"}
           <textarea
@@ -222,27 +278,57 @@ function Sheet(props: { from: Looking }) {
             rows={3}
             autofocus
             value={text()}
-            onInput={(e) => setText(e.currentTarget.value)}
+            onInput={(e) => {
+              own = true;
+              setText(e.currentTarget.value);
+            }}
           />
         </label>
-        <label class="ho-both">
-          <input
-            type="checkbox"
-            checked={both()}
-            onChange={(e) => setBoth(e.currentTarget.checked)}
-          />
-          {building ? "Look things up on the web first" : "Build from it when it is written"}
-        </label>
-        <Show when={!building && both()}>
+        <Show when={text() !== props.from.text}>
+          <Button
+            kind="quiet"
+            onClick={() => {
+              own = true;
+              setText(props.from.text);
+            }}
+          >
+            Use my words
+          </Button>
+        </Show>
+        <Show when={!parallel}>
+          <label class="ho-both">
+            <input
+              type="checkbox"
+              checked={both()}
+              onChange={(e) => setBoth(e.currentTarget.checked)}
+            />
+            {building ? "Look things up on the web first" : "Build from it when it is written"}
+          </label>
+        </Show>
+        <Show when={parallel || (!building && both())}>
           <label class="ho-ask">
             What to build
             <textarea
               class="ui-field"
               rows={2}
               value={next()}
-              onInput={(e) => setNext(e.currentTarget.value)}
+              onInput={(e) => {
+                ownBuild = true;
+                setNext(e.currentTarget.value);
+              }}
             />
           </label>
+          <Show when={next() !== originalBuild}>
+            <Button
+              kind="quiet"
+              onClick={() => {
+                ownBuild = true;
+                setNext(originalBuild);
+              }}
+            >
+              Use my words for the build
+            </Button>
+          </Show>
         </Show>
         <Show when={builds()}>
           <div class="ho-place">
@@ -310,6 +396,19 @@ function Sheet(props: { from: Looking }) {
           {(said) => (
             <p class="ho-problem" role="alert">
               {said()}
+              <Show when={unready() && builder()}>
+                {(who) => (
+                  <Button
+                    onClick={() => {
+                      // What was written is back in the message box behind this.
+                      setLooking(null);
+                      void showAssistant(who().id);
+                    }}
+                  >
+                    Open in Build
+                  </Button>
+                )}
+              </Show>
             </p>
           )}
         </Show>

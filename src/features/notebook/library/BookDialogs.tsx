@@ -8,6 +8,7 @@ import {
   createNotebook,
   deleteNotebook,
   exportPages,
+  hideNotebook,
   nameOf,
   notebooks,
   pinNotebook,
@@ -53,6 +54,13 @@ const [transferringBook, setTransferringBook] = createSignal<{
 
 export { setDeletingBook, setEditingBook, setTransferringBook, transferringBook };
 
+/** The same words wherever a notebook has a menu. */
+export const unseenItem = (book: Notebook): MenuItem => ({
+  label: book.hiddenFromAi ? "Let AI see it" : "Hide from AI",
+  icon: book.hiddenFromAi ? "eye" : "unseen",
+  onSelect: () => void hideNotebook(book, !book.hiddenFromAi),
+});
+
 /** What can be done with a notebook in the bag and inside Research. */
 export const bookMenu = (
   book: Notebook,
@@ -87,6 +95,7 @@ export const bookMenu = (
       hint: "F2",
       onSelect: () => setEditingBook(book),
     },
+    unseenItem(book),
     "separator",
     {
       label: "Move to another project…",

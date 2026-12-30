@@ -1,13 +1,13 @@
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import type { Notebook } from "../../lib/contracts";
-import { type Command, CommandPalette } from "../../ui";
-import { previewOf, setEditingBook } from "../notebook/library";
+import { type Command, CommandPalette, openMenu } from "../../ui";
+import { bookMenu, previewOf, setEditingBook } from "../notebook/library";
 import { count } from "../notebook/library/dates";
 import { importFolder } from "../notebook/linked";
 import { nameOf, notebooks } from "../notebook/pages";
 import { goHome, openBag } from "./place";
-import { openNotebook } from "./Recent";
+import { openBeside, openNotebook } from "./Recent";
 
 const [switcherOpen, setSwitcherOpen] = createSignal(false);
 export const openNotebookSwitcher = () => setSwitcherOpen(true);
@@ -39,6 +39,7 @@ export function NotebookSwitcher() {
         const parts = [
           book.id === currentId ? "Open now" : "",
           pinned ? "Pinned" : "",
+          book.hiddenFromAi ? "Hidden from AI" : "",
           count(book.pages),
           book.sources ? `${book.sources} ${book.sources === 1 ? "source" : "sources"}` : "",
           last ? `Last: ${last}` : "",
@@ -50,6 +51,16 @@ export function NotebookSwitcher() {
           detail: parts.join(", "),
           icon: "notebook" as const,
           run: () => openNotebook(book.id),
+          menu: (at: MouseEvent) =>
+            openMenu(
+              at,
+              nameOf(book),
+              bookMenu(
+                book,
+                () => openNotebook(book.id),
+                () => openBeside(book.id),
+              ),
+            ),
         };
       }),
       {

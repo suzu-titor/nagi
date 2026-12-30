@@ -28,6 +28,7 @@ use tauri::{
     Rect, Theme, Url, Webview, WindowEvent,
 };
 
+pub(crate) use native::sign_in_page;
 #[cfg(not(feature = "cef"))]
 pub(crate) use native::watch_focus;
 pub(crate) use places::note_windows;

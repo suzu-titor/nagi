@@ -32,6 +32,7 @@ import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
 import { writerOf, writtenFor } from "../handoff/written";
+import { calledIn } from "../providers/names";
 import { loadProviders, providers, providersError, setProviders } from "../providers/state";
 import { withAttachment } from "./attachments";
 import { applyBuild, endBuild } from "./build-events";
@@ -47,6 +48,7 @@ import {
   nextTurn,
   OFF,
 } from "./turn";
+import { isUnseen, loadUnseen } from "./unseen";
 
 const DRAFT_DELAY = 400;
 const RELOAD_DELAY = 30;
@@ -173,6 +175,7 @@ export const turn = createRoot(() =>
     nextTurn(runs(), draft(), {
       continues: draft().mode === "build" ? (continuedRun()?.id ?? null) : null,
       reports: reports(),
+      unseen: isUnseen,
       // Only a site's own choice: with pages off everywhere, one added by hand still counts.
       off: (url) => {
         const ai = settings()?.ai ?? AI;
@@ -485,6 +488,8 @@ export function ensureThread(): Promise<string> {
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Drafts that are newer than what is saved, by conversation. */
 const unsaved = new Map<string, ThreadDraft>();
+/** The last that was saved, for one that is not on screen any more. */
+const written = new Map<string, ThreadDraft>();
 let writing: Promise<unknown> = Promise.resolve();
 
 function queueDraft(id = threadId(), value: ThreadDraft = draft()): void {
@@ -505,6 +510,7 @@ export function flushDraft(): Promise<unknown> {
       for (const [id, value] of batch) {
         try {
           await call("thread_save_draft", { threadId: id, draft: value });
+          written.set(id, value);
           if (unsaved.get(id) === value) unsaved.delete(id);
           say({ kind: "draft", threadId: id, draft: value });
         } catch (e) {
@@ -616,7 +622,7 @@ export function addCapture(capture: PageCapture): boolean {
 
 /** Why this provider can't do this now, or null when it can. */
 export function whyNot(p: AgentProvider, mode: RunMode): string | null {
-  if (!p.available) return p.reason ?? `${p.name} is not ready.`;
+  if (!p.available) return p.reason ?? `${calledIn(p, mode)} is not ready.`;
   if (mode === "ask") return p.readingReason;
   return permission() === "all" && !p.asksEdits
     ? `${p.name} can't ask before it changes a file, and this build is set to ask for everything.`
@@ -698,10 +704,11 @@ export const modelName = (provider: AgentProvider["id"], model: string | null): 
     model);
 
 /** A provider and its model, without saying "Grok, Grok 4.5". */
-export function fullName(p: AgentProvider, model: string | null): string {
-  const name = modelName(p.id, model);
-  if (!name) return p.name;
-  return name.startsWith(p.name) ? name : `${p.name}, ${name}`;
+export function fullName(p: AgentProvider, model: string | null, mode: RunMode = "build"): string {
+  const called = calledIn(p, mode);
+  const name = modelName(p.id, model) ?? p.ownModel;
+  if (!name) return called;
+  return name.startsWith(called) ? name : `${called}, ${name}`;
 }
 
 /** Null is what the model does by itself. */
@@ -832,14 +839,14 @@ export async function takeMessage(): Promise<{ threadId: string; draft: ThreadDr
 }
 /** Puts it back when nothing came of it. What was typed since comes after it. */
 export function returnMessage(id: string, sent: ThreadDraft): void {
-  if (threadId() !== id) {
+  const shown = threadId() === id;
+  const now = shown ? unwrap(draft()) : (unsaved.get(id) ?? written.get(id));
+  if (!now) {
     queueDraft(id, sent);
     return;
   }
-  const now = draft();
-  const text = [sent.text, now.text].filter((t) => t.trim()).join("\n");
-  patchDraft({
-    text,
+  const back = {
+    text: [sent.text, now.text].filter((t) => t.trim()).join("\n"),
     attachments: [...sent.attachments, ...now.attachments],
     // It was to be built, by whoever was picked for it.
     ...(sent.mode === "build" && !now.text.trim()
@@ -848,7 +855,9 @@ export function returnMessage(id: string, sent: ThreadDraft): void {
           ...{ effort: sent.effort, fast: sent.fast },
         }
       : {}),
-  });
+  };
+  if (shown) patchDraft(back);
+  else queueDraft(id, { ...now, ...back });
 }
 
 /** Shows a run that was just started. It runs whether or not this works. */
@@ -880,6 +889,7 @@ export async function send(after = ""): Promise<string | null> {
 }
 
 async function sendNow(after: string): Promise<string | null> {
+  await loadUnseen();
   const { mode } = conversation;
   const using = chosenProvider();
   const next = turn();

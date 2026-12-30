@@ -2,7 +2,7 @@
 //! and ended with Nagi. It keeps its data inside Nagi's and is asked with a secret made anew at
 //! every start, which no page ever sees.
 use super::{
-    asks,
+    asks, assistants,
     sync::{self, Here, Pair, Step, There},
     view, Thread, ThreadState,
 };
@@ -89,6 +89,9 @@ struct Saved {
     /// The conversation each scheduled task of Nagi last worked in, by the task's id.
     #[serde(default)]
     tasks: BTreeMap<String, String>,
+    /// Assistants that Nagi has added to Build at some time.
+    #[serde(default)]
+    assistants: BTreeSet<String>,
     /// Conversations from before this Build that are in it now, by their id in Nagi.
     #[serde(default)]
     carried: BTreeSet<String>,
@@ -330,13 +333,53 @@ fn version(app: &AppHandle) -> Option<String> {
     source["commit"].as_str().map(str::to_owned)
 }
 
+/// Whether the server is off and nothing speaks against starting it.
+pub(super) fn could_start(app: &AppHandle) -> bool {
+    let state = server(app);
+    !state.ending.load(Ordering::Relaxed) && state.status().state == State::Off
+}
+
 /// Whether the next start would have to make or change the database first.
 pub(super) fn wants_preparing(app: &AppHandle) -> bool {
-    let state = server(app);
     is_here(app)
-        && !state.ending.load(Ordering::Relaxed)
-        && state.status().state == State::Off
+        && could_start(app)
         && version(app).is_some_and(|v| recall(app).saved.prepared.as_ref() != Some(&v))
+}
+
+/// The database as the service makes it for a new person, with nothing in it yet.
+const FRESH: &str = "fresh.sqlite";
+
+/// Puts the empty database that came with Nagi in place, so that the first start does not have to
+/// make one. Only where there is none: whatever is left of an earlier one is the service's to judge.
+fn place_database(bundle: &Path, home: &Path) -> Result<()> {
+    let made = bundle.join(FRESH);
+    let folder = home.join("userdata");
+    if !made.is_file() {
+        return Ok(());
+    }
+    fs::create_dir_all(&folder)?;
+    for entry in fs::read_dir(&folder)? {
+        if entry?.file_name().to_string_lossy().contains(".sqlite") {
+            return Ok(());
+        }
+    }
+    // Under its own name only once all of it is there.
+    let part = folder.join("fresh.part");
+    fs::copy(&made, &part)?;
+    fs::rename(&part, folder.join("statev2.sqlite"))?;
+    Ok(())
+}
+
+/// Whether somebody works with Build: it was used within the last week.
+pub(super) fn is_in_use(app: &AppHandle) -> bool {
+    const WEEK: i64 = 7 * 24 * 60 * 60 * 1000;
+    let since = crate::store::now_ms() - WEEK;
+    is_here(app)
+        && recall(app)
+            .saved
+            .threads
+            .iter()
+            .any(|t| t.updated_at > since)
 }
 
 /// One of the service's own commands that opens its database, asks it something and ends.
@@ -344,6 +387,8 @@ pub(super) fn database_command(app: &AppHandle) -> Result<Child> {
     let home = data(app);
     fs::create_dir_all(&home)?;
     let bundle = bundle(app).ok_or_else(silent)?;
+    // Without it the service makes its own, as before.
+    let _ = place_database(&bundle, &home);
     let mut command = node(&bundle, &home);
     command
         .args(["auth", "session", "list"])
@@ -367,6 +412,7 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
     let _one = state.database.lock().unwrap_or_else(|e| e.into_inner());
     let home = data(app);
     fs::create_dir_all(&home)?;
+    let _ = place_database(bundle, &home);
     let live = {
         let mut inner = recall(app);
         let port = free_port(inner.saved.port)?;
@@ -380,6 +426,14 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
             token: secret(),
         }
     };
+    {
+        let mut inner = recall(app);
+        let before = inner.saved.assistants.clone();
+        assistants::add(&home, &mut inner.saved.assistants);
+        if inner.saved.assistants != before {
+            save(app, &inner);
+        }
+    }
     let mut command = node(bundle, &home);
     let log = fs::File::create(home.join("server.log"))?;
     command
@@ -907,6 +961,35 @@ mod tests {
             "NODE_EXTRA_CA_CERTS",
         ] {
             assert!(!foreign(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_empty_database_goes_only_where_there_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let [bundle, home] = ["bundle", "home"].map(|name| dir.path().join(name));
+        fs::create_dir_all(&bundle).unwrap();
+        let folder = home.join("userdata");
+        let database = folder.join("statev2.sqlite");
+        place_database(&bundle, &home).unwrap();
+        assert!(!database.exists(), "this copy of Nagi came without one");
+
+        fs::write(bundle.join(FRESH), "fresh").unwrap();
+        place_database(&bundle, &home).unwrap();
+        assert_eq!(fs::read_to_string(&database).unwrap(), "fresh");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+        fs::write(&database, "theirs").unwrap();
+        place_database(&bundle, &home).unwrap();
+        assert_eq!(fs::read_to_string(&database).unwrap(), "theirs");
+
+        // An earlier kind of it, or what is left of one that got lost.
+        for left in ["state.sqlite", "statev2.sqlite-wal"] {
+            fs::remove_dir_all(&folder).unwrap();
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(left), "left").unwrap();
+            place_database(&bundle, &home).unwrap();
+            assert!(!database.exists(), "{left}");
         }
     }
 

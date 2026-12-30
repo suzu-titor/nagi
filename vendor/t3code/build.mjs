@@ -6,7 +6,7 @@
  *
  * Needs git. The Node and pnpm of source.json are fetched next to the work folder and checked,
  * unless `--node <node.exe>` and `--pnpm <pnpm.mjs>`, or NAGI_NODE and NAGI_PNPM, say where they
- * are. See README.md.
+ * are. See README.md. On Linux, for a look at the service there, say `--node` and `--out`.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -21,7 +21,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rename } from "./names.mjs";
 
@@ -61,7 +61,7 @@ function run(program, args, cwd, env = {}) {
     env: {
       ...process.env,
       // Its scripts start `node` by name: this one, not whichever is installed.
-      PATH: `${dirname(node)};${process.env.PATH}`,
+      PATH: `${dirname(node)}${delimiter}${process.env.PATH}`,
       NODE_OPTIONS: memory,
       CI: "1",
       ...env,
@@ -137,7 +137,8 @@ const steps = {
       throw new Error(`needs Node ${source.node.version}, this is ${version}`);
     }
     const wanted = ["t3...", "@t3tools/web...", "@t3tools/monorepo", "@t3tools/scripts..."];
-    const args = ["install", "--frozen-lockfile", "--ignore-scripts", "--os=win32", "--cpu=x64"];
+    const args = ["install", "--frozen-lockfile", "--ignore-scripts"];
+    args.push(`--os=${process.platform}`, "--cpu=x64");
     // A store of its own, so that nothing of the person's is used or changed.
     const store = process.env.NAGI_PNPM_STORE ?? join(tools, "store");
     args.push(`--store-dir=${store}`);
@@ -173,7 +174,48 @@ const steps = {
     writeFileSync(join(out, "source.json"), JSON.stringify(source, null, 2));
     console.log(`${packages.size} packages, ${Math.round(size(out) / 1e6)} MB in ${out}`);
   },
+
+  /**
+   * The database a new person begins with, made by the service itself. Making it takes many seconds
+   * on a slow PC, so it ships. It has nothing in it but its own structure, or this step fails.
+   */
+  async database() {
+    const home = join(tools, "fresh");
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(home, { recursive: true });
+    const env = { T3CODE_HOME: home, T3CODE_TELEMETRY_ENABLED: "false", DO_NOT_TRACK: "1" };
+    run(join(out, "node.exe"), [join(out, "dist/bin.mjs"), "auth", "session", "list"], home, env);
+    const { DatabaseSync } = await import("node:sqlite");
+    const made = join(home, "userdata/statev2.sqlite");
+    const db = new DatabaseSync(made);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const count = (table) => db.prepare(`SELECT count(*) AS n FROM "${table}"`).get().n;
+    const filled = db
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
+      .all()
+      .map(({ name }) => name)
+      .filter((name) => count(name) > 0);
+    console.log(`filled: ${filled.map((name) => `${name} (${count(name)})`).join(", ")}`);
+    const unknown = filled.filter((name) => !STRUCTURE.some((known) => known.test(name)));
+    for (const name of unknown) console.log(name, db.prepare(`SELECT * FROM "${name}"`).all());
+    db.close();
+    if (unknown.length) throw new Error(`the new database has something in ${unknown.join(", ")}`);
+    cpSync(made, join(out, "fresh.sqlite"));
+    rmSync(home, { recursive: true, force: true });
+    console.log(`${Math.round(statSync(join(out, "fresh.sqlite")).size / 1000)} kB`);
+  },
 };
+
+/**
+ * Tables that have rows before anybody has used it: which changes were made to the database, how far
+ * the lists of conversations are (at 0), and what SQLite keeps for itself and for its searches.
+ */
+const STRUCTURE = [
+  /^effect_sql_migrations$/,
+  /^orchestration_v2_projection_metadata$/,
+  /^sqlite_/,
+  /_search_(?:config|data|idx|docsize)$/,
+];
 
 /** Nagi's icon in place of upstream's, whose name and logo are their makers' own. */
 function wearIcon() {
@@ -235,7 +277,10 @@ function locate(name, from) {
 function copyPackage(name, from) {
   const skip =
     /(?:^|[\\/])(?:node_modules|src|test|tests|docs|doc|examples|deps|third_party|\.github)(?:[\\/]|$)|\.(?:map|md|markdown|ts|cts|mts|pdb|lib|exp|obj|c|cc|cpp|h|hpp|gyp|gypi)$/i;
-  const other = /(?:darwin|linux|freebsd|openbsd|android|musl|win32[-_](?:arm64|ia32))/i;
+  const other =
+    process.platform === "win32"
+      ? /(?:darwin|linux|freebsd|openbsd|android|musl|win32[-_](?:arm64|ia32))/i
+      : /(?:darwin|win32|freebsd|openbsd|android|musl|linux[-_](?:arm|ia32))/i;
   cpSync(from, join(out, "node_modules", name), {
     recursive: true,
     dereference: true,

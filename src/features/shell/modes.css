@@ -22,7 +22,8 @@
   color: var(--ink-3);
   transition:
     background var(--t-hover) var(--ease),
-    color var(--t-hover) var(--ease);
+    color var(--t-hover) var(--ease),
+    scale var(--t-press) var(--ease);
 }
 .mo-mark:hover {
   background: color-mix(in oklab, var(--tint) 20%, transparent);

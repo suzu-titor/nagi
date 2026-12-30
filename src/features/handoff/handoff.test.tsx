@@ -24,7 +24,7 @@ vi.mock("../../lib/ipc", async (original) => {
       const own = store.handlers[command];
       if (!own || core.refuse[command]) return base.call(command, args);
       core.calls.push({ command, args });
-      return structuredClone(own(structuredClone(args)));
+      return structuredClone(await own(structuredClone(args)));
     },
   };
 });
@@ -272,6 +272,98 @@ describe("a message in Browse", () => {
     return box;
   };
 
+  const pair =
+    "hey start a build where its like a test html file and also start a small research on frogs";
+  const brief = ({ kind }: { kind: string }) =>
+    kind === "build"
+      ? { kind, title: "Test page", prompt: "I want a test HTML file." }
+      : { kind, title: "Frogs", prompt: "I want a short study of frogs." };
+  async function readyPair() {
+    await open("browse");
+    setSession("panels", "browse", "rightPanel", "agent");
+    store.handlers.agent_prompts = brief;
+    const box = await say(pair);
+    await screen.findByText("Send starts a build and a research");
+    await waitFor(async () => expect((await button("Send")).hasAttribute("disabled")).toBe(false));
+    return box;
+  }
+
+  it("writes isolated briefs and starts both conversations without waiting for a report", async () => {
+    const box = await readyPair();
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(core.named("agent_start")).toHaveLength(1));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(core.named("agent_prompts")).toEqual([
+      expect.objectContaining({ kind: "research", words: "start a small research on frogs" }),
+      expect.objectContaining({
+        kind: "build",
+        words: "hey start a build where its like a test html file",
+      }),
+    ]);
+    expect(sent()[0]?.text).toBe("I want a short study of frogs.");
+    expect(core.named("agent_start")[0]).toMatchObject({
+      text: "I want a test HTML file.",
+      prompt: expect.stringContaining("Research is already running"),
+    });
+    expect(handoffs).toHaveLength(2);
+    expect(handoffs[0]?.threadId).not.toBe(handoffs[1]?.threadId);
+    const research = handoffs.find((h) => h.kind === "research");
+    core.answer(research?.threadId ?? "", PLAN);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(research?.detail.title).toBe("Frogs");
+    expect(screen.getAllByText("What it was asked")).toHaveLength(2);
+  });
+
+  it("sends edited and restored prompts without writing again", async () => {
+    await readyPair();
+    fireEvent.click(await button("See what goes along"));
+    const sheet = within(
+      await screen.findByRole("dialog", { name: "Start a build and a research" }),
+    );
+    const build = await sheet.findByDisplayValue("I want a test HTML file.");
+    fireEvent.input(build, { target: { value: "Make one file." } });
+    fireEvent.click(sheet.getByRole("button", { name: "Use my words" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Start both" }));
+    await waitFor(() => expect(core.named("agent_start")).toHaveLength(1));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(core.named("agent_start")[0]).toMatchObject({ text: "Make one file." });
+    expect(sent()[0]?.text).toBe("start a small research on frogs");
+    expect(core.named("agent_prompts")).toHaveLength(2);
+  });
+
+  it("stops a pending build and ignores its late prompt", async () => {
+    const box = await readyPair();
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    store.handlers.agent_prompts = async (args: { kind: string }) => {
+      if (args.kind === "build") await wait;
+      return brief(args);
+    };
+    fireEvent.keyDown(box, { key: "Enter" });
+    const card = within(await screen.findByRole("region", { name: /^Build: / }));
+    fireEvent.click(await card.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    finish();
+    await wait;
+    expect(core.named("agent_start")).toHaveLength(0);
+    expect(handoffs).toHaveLength(1);
+  });
+
+  it("returns only the failed part on a partial start", async () => {
+    const box = await readyPair();
+    core.refuse.agent_start = "No room.";
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() =>
+      expect((box as HTMLTextAreaElement).value).toBe(
+        "hey start a build where its like a test html file",
+      ),
+    );
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    delete core.refuse.agent_start;
+  });
+
   it("starts a research, and says so before it is sent", async () => {
     await open("browse");
     setSession("panels", "browse", "rightPanel", "agent");
@@ -419,6 +511,7 @@ describe("a message in Browse", () => {
       "Private words",
     );
     expect(core.named("agent_start")).toHaveLength(0);
+    await waitFor(() => expect(sheet.queryByText("Writing the prompt")).toBeNull());
     fireEvent.click(sheet.getByRole("button", { name: "Start building" }));
     await waitFor(() => expect(core.named("agent_start")).toHaveLength(1));
     const { text, prompt } = core.named("agent_start")[0] as unknown as {
@@ -451,6 +544,7 @@ describe("a message in Browse", () => {
     fireEvent.change(sheet.getByRole("combobox", { name: "Build in" }), { target: { value: "" } });
     const name = sheet.getByRole("textbox", { name: "Name of the new project" });
     expect((name as HTMLInputElement).value).toBe("Tide clock app");
+    await waitFor(() => expect(sheet.queryByText("Writing the prompt")).toBeNull());
     fireEvent.click(sheet.getByRole("button", { name: "Start building" }));
     expect((await sheet.findByRole("alert")).textContent).toBe("The disk is full.");
     delete core.refuse.agent_start;

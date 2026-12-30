@@ -4,7 +4,7 @@ import { call } from "../../lib/ipc";
 import { isAway, isMain } from "../../lib/windows";
 import { Button, IconButton, type MenuItem, openMenu } from "../../ui";
 import { apps, setShown } from "../apps";
-import { BrowserPane, type Surface } from "../browser";
+import { BrowserPane, isUp, type Surface } from "../browser";
 import { handoffs } from "../handoff/state";
 import { startingBuild } from "../handoff/words";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
@@ -37,6 +37,11 @@ const PAGE: Surface = {
   move: (_, bounds) => call("t3_bounds", { bounds }),
   hide: () => call("t3_hide"),
   snapshot: async () => (viewReady() ? call("t3_snapshot") : null),
+  keepsake: async () => (viewReady() ? call("t3_keepsake") : null),
+  // Coming here in another project or theme, a picture of the last one would be wrong.
+  scene: () => `${workspace()?.id} ${document.documentElement.dataset.theme}`,
+  fades: true,
+  lingers: 20_000,
   reload: () => call("t3_reload"),
   page: () => ({ url: "", ready: viewReady(), drawn: viewReady() }),
 };
@@ -160,7 +165,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
         <section class="t3-page" data-region="document" aria-label="Build" tabIndex={-1}>
           <Show when={status().state === "ready"} fallback={<Waiting onRetry={start} />}>
             <BrowserPane tabId={VIEW} surface={PAGE}>
-              <Show when={!viewReady()}>
+              <Show when={!viewReady() || !isUp(VIEW)}>
                 <Waiting onRetry={start} />
               </Show>
             </BrowserPane>
@@ -171,7 +176,10 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   );
 }
 
-/** The frame of the page, before it is there: the switch of modes is where it is going to be. */
+/**
+ * The frame of the page, before it is there and under its picture as that fades in: the switch of
+ * modes is where it is going to be, so it glides on, and nothing between two modes is empty.
+ */
 function Waiting(props: { onRetry: () => void }) {
   const failed = () => status().state === "failed";
   return (
@@ -180,7 +188,7 @@ function Waiting(props: { onRetry: () => void }) {
         <ModeSwitch />
       </div>
       <div class="t3-sheet">
-        <div class="t3-wait" role={failed() ? "alert" : "status"}>
+        <div class="t3-wait" role={failed() ? "alert" : "status"} hidden={viewReady()}>
           <Show when={!failed()}>
             <span class="sb-loading" aria-hidden="true" />
           </Show>

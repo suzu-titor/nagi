@@ -196,6 +196,21 @@ describe("the order and the look of things", () => {
     expect(lookOf("shop").folded).toBe(true);
   });
 
+  it("keeps the change that worked when an earlier one is refused after it", async () => {
+    stored = [space("work", null, two())];
+    setSpaces(stored);
+    refuses = ["space_project_fold"];
+    const folding = foldProject("shop", false);
+    refuses = ["nothing"];
+    stored = [space("work", null, [project("thesis"), project("shop")])];
+    const moving = orderProjects(["thesis", "shop"]);
+    refuses = ["space_project_fold"];
+    await expect(folding).rejects.toBeTruthy();
+    await moving;
+    expect(projectsOf(spaces()[0] as Space).map((p) => p.id)).toEqual(["thesis", "shop"]);
+    expect(lookOf("shop").folded).toBe(true);
+  });
+
   it("keeps a change that is made while the modes are still being loaded", async () => {
     stored = [space("work", null, two())];
     setSpaces(stored);

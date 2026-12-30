@@ -204,8 +204,8 @@ pub fn transfer(
                 "INSERT INTO notebooks (
                     id, workspace_id, title, color, symbol, texture, picture,
                     favorite, pinned, position, archived_at, fields, arrangement, daily,
-                    created_at, updated_at, deleted_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, NULL, NULL, ?8, ?9, 0, ?10, ?10, NULL)",
+                    created_at, updated_at, deleted_at, hidden_from_ai
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, NULL, NULL, ?8, ?9, 0, ?10, ?10, NULL, ?11)",
                 params![
                     new_book_id,
                     to_workspace_id,
@@ -217,6 +217,8 @@ pub fn transfer(
                     fields_json,
                     arrangement_json,
                     now,
+                    // A copy of a hidden notebook is hidden as well.
+                    book.hidden_from_ai,
                 ],
             )?;
 

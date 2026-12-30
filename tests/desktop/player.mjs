@@ -213,25 +213,37 @@ part("player", async ({ run, docs, ui, step }) => {
       "a site becomes a tile, which leads to its open tab, also after a restart",
       async () => {
         assert.equal(await tiles().count(), 0);
+        const before = await list().getByRole("listitem").count();
         await row("Harbour Radio").click({ button: "right" });
-        await page().getByRole("menuitem", { name: "Add site as a tile" }).click();
+        await page().getByRole("menuitem", { name: "Pin tab" }).click();
         await until(async () => (await tiles().count()) === 1, "a tile");
+        await until(
+          async () => (await list().getByRole("listitem").count()) === before - 1,
+          "tab leaves the list",
+        );
         await tiles().first().click();
         await until(
           async () => (await tiles().first().getAttribute("aria-current")) === "page",
           "it",
         );
         await run.shot("tile");
-        const before = await list().getByRole("listitem").count();
         await run.close();
         await run.start({ agent: false, sound: true });
         if (await page().locator(".gr").isVisible()) await ui.openProject(project.name);
         await until(async () => (await tiles().count()) === 1, "the tile again");
         await tiles().first().click();
-        assert.equal(await list().getByRole("listitem").count(), before, "no second tab for it");
+        assert.equal(
+          await list().getByRole("listitem").count(),
+          before - 1,
+          "no second tab for it",
+        );
         await tiles().first().click({ button: "right" });
-        await page().getByRole("menuitem", { name: "Remove tile" }).click();
+        await page().getByRole("menuitem", { name: "Unpin" }).click();
         await until(async () => (await tiles().count()) === 0, "no tile");
+        await until(
+          async () => (await list().getByRole("listitem").count()) === before,
+          "tab back in the list",
+        );
       },
     );
     noProblems(run);

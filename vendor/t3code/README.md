@@ -25,7 +25,7 @@ their hashes; `--node` and `--pnpm` take ones that are there. That Node ships to
 program in the installer. Without it Nagi still builds and runs, with its earlier Build.
 
 `--from <step>` starts later and `--only <step>` runs one: `tools`, `get`, `patch`, `install`, `web`,
-`server`, `bundle`.
+`server`, `bundle`, `database`. The last one makes the empty database that new people begin with.
 
 ## Changing a patch
 

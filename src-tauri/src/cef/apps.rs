@@ -330,6 +330,17 @@ pub(super) fn sign_in(
     NewWindowResponse::Allow
 }
 
+/// Not here yet: the interface then shows the address, which opens in a tab.
+pub(crate) fn sign_in_page(
+    _: &AppHandle,
+    _: &tauri::Window<engine::Engine>,
+    _: Url,
+    _: &str,
+    _: impl Fn() + Send + 'static,
+) -> Option<String> {
+    None
+}
+
 /// The window for signing in is Chromium's own. It shows where it is, keeps its opener and
 /// closes when the page asks to. Pages in it open nothing else.
 struct SignIn {

@@ -285,10 +285,10 @@ fn read(store: &Store, provider: Provider, program: &Path) -> Result<Limits> {
             let said = super::probe(program, &["usage", "--json"], PATIENCE).ok();
             (said.and_then(|s| serde_json::from_str(&s).ok()), gemini)
         }
-        Provider::Grok => {
+        Provider::Grok | Provider::Kimi => {
             return Ok(Limits::none(
                 provider,
-                "Grok doesn't tell other programs how much of its plan is used.".into(),
+                format!("{name} doesn't tell other programs how much of its plan is used."),
             ))
         }
     };

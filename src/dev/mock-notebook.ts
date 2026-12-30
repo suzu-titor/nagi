@@ -292,7 +292,7 @@ export function notebookHandlers(workspaces: string[]): Handlers {
 
   const pictures = new Map<string, string>();
 
-  type Book = (typeof books)[number];
+  type Book = (typeof books)[number] & { hiddenFromAi?: boolean };
   type Page = (typeof notes)[number];
   const live = <T extends { deleted: boolean }>(all: T[]) => all.filter((x) => !x.deleted);
   const theBook = (wanted: string): Book => books.find((b) => b.id === wanted) ?? missing();
@@ -417,6 +417,11 @@ export function notebookHandlers(workspaces: string[]): Handlers {
     notebook_set_archived: ({ id, archived }) => {
       const target = theBook(id);
       target.archived = archived;
+      return shownBook(target);
+    },
+    notebook_set_hidden_from_ai: ({ id, hidden }) => {
+      const target = theBook(id);
+      target.hiddenFromAi = hidden;
       return shownBook(target);
     },
     notebook_reorder: ({ ids }) => {
@@ -586,6 +591,7 @@ export function notebookHandlers(workspaces: string[]): Handlers {
       shownBook(Object.assign(theBook(wanted), { arrangement })),
     note_import: () => ({
       ...{ pages: 12, notebooks: 3, links: 20, files: 1, leftOut: [], notebookId: null },
+      ...{ had: 0, tables: 1 },
     }),
     note_export: ({ workspaceId, notebookId }) => list(workspaceId, notebookId).length,
   };

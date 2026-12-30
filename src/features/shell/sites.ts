@@ -27,6 +27,31 @@ export function siteName(url: string): string {
   }
 }
 
+/**
+ * Which pinned tab stands behind each tile: the first pinned tab in order on that site now.
+ * At most one tab per tile, so no tab is ever lost from sight.
+ */
+export function tileTabs<T extends { id: string; pinned: boolean; url: string }>(
+  sorted: readonly T[],
+  sites: readonly { id: string; url: string }[],
+  urlOf: (tab: T) => string = (tab) => tab.url,
+): Map<string, string> {
+  const taken = new Set<string>();
+  const map = new Map<string, string>();
+  for (const site of sites) {
+    const name = siteName(site.url);
+    if (!name) continue;
+    const match = sorted.find(
+      (tab) => tab.pinned && !taken.has(tab.id) && siteName(urlOf(tab)) === name,
+    );
+    if (match) {
+      taken.add(match.id);
+      map.set(site.id, match.id);
+    }
+  }
+  return map;
+}
+
 export function siteLetter(url: string, title: string): string {
   const from = siteName(url) || title;
   return (/[\p{L}\p{N}]/u.exec(from)?.[0] ?? "·").toUpperCase();

@@ -209,7 +209,9 @@ fn arrive(app: &AppHandle) {
 fn look(app: &AppHandle) -> Look {
     let mut look = lock(&app.state::<View>().inner).look.clone();
     look.aside = server::projects_of(app, &look.aside);
-    look.usual = look.usual.map(|name| super::agent_named(&name).to_owned());
+    look.usual = look
+        .usual
+        .map(|name| super::assistants::agent_named(&name).to_owned());
     look
 }
 
@@ -348,6 +350,15 @@ pub fn snapshot(app: &AppHandle) -> Result<Option<String>> {
     }
 }
 
+/// A smaller picture, for while the page comes back.
+pub fn keepsake(app: &AppHandle) -> Result<Option<String>> {
+    let ready = lock(&app.state::<View>().inner).ready;
+    match page(app) {
+        Some(w) if ready => browser::keepsake(&w),
+        _ => Ok(None),
+    }
+}
+
 pub fn reload(app: &AppHandle) -> Result<()> {
     let live = server::reach(app)?;
     server_started(app, &live);
@@ -420,6 +431,7 @@ mod tests {
             modes: Vec::new(),
             aside: Vec::new(),
             usual: None,
+            waits: None,
         };
         let script = first_look(&look);
         assert!(script.contains(r#"\"; alert(1)"#), "{script}");

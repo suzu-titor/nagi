@@ -151,12 +151,85 @@ jobs:
           path: test-results/installer
           retention-days: 7
           if-no-files-found: ignore
+  # Build's service takes long to make and seldom changes, so it is kept between runs.
+  service:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - id: kept
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: src-tauri/t3code
+          key: t3code-${{ hashFiles('vendor/t3code/**', 'src-tauri/icons/icon.ico') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: node vendor/t3code/build.mjs --work "$env:RUNNER_TEMP\t3code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: t3code
+          path: src-tauri/t3code
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  build-space:
+    needs: [package, service]
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nagi-windows-unsigned
+          path: src-tauri/target/release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: t3code
+          path: src-tauri/t3code
+      - name: Test Build with a simulated agent
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
+          $env:NAGI_EXE = "$PWD\src-tauri\target\release\nagi.exe"
+          $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
+          $env:NODE_OPTIONS = "--test-shard=${{ matrix.shard }}/2"
+          pnpm test:build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Also when all went well: nobody sees Build on Windows otherwise.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: build-space-output-${{ matrix.shard }}
+          path: tests/desktop/output
+          retention-days: 7
+          if-no-files-found: ignore
   # Keep the required check until every Windows job has finished.
   windows:
     if: always()
-    needs: [rust, package, desktop]
+    needs: [rust, package, desktop, service, build-space]
     runs-on: ubuntu-latest
     steps:
       - run: test "$PASSED" = true
         env:
-          PASSED: ${{ needs.rust.result == 'success' && needs.package.result == 'success' && needs.desktop.result == 'success' }}
+          PASSED: ${{ needs.rust.result == 'success' && needs.package.result == 'success' && needs.desktop.result == 'success' && needs.service.result == 'success' && needs.build-space.result == 'success' }}

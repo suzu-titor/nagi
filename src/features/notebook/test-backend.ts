@@ -97,6 +97,11 @@ export function backend(books: Notebook[], notes: Note[]) {
       if (b) b.archived = a.archived;
       return b ?? null;
     },
+    notebook_set_hidden_from_ai: (a) => {
+      const b = books.find((x) => x.id === a.id);
+      if (b) b.hiddenFromAi = a.hidden;
+      return b ?? null;
+    },
     notebook_reorder: (a) => {
       (a.ids as string[]).forEach((id, i) => {
         const b = books.find((x) => x.id === id);

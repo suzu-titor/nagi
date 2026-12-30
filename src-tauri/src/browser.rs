@@ -28,13 +28,13 @@ pub use lookup::*;
 pub use media::*;
 #[cfg(feature = "cef")]
 pub(crate) use native::settle_profile;
-/// What the application rail and other `pages` webviews share with tabs.
-pub(crate) use native::snapshot;
 #[cfg(not(feature = "cef"))]
 pub(crate) use native::{
     apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,
     set_memory_low, Course, Outcome,
 };
+/// What the application rail and other `pages` webviews share with tabs.
+pub(crate) use native::{keepsake, snapshot};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1323,8 +1323,8 @@ const PAGE_INIT: &str = r#"(() => {
 })()"#;
 
 fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
-    let url = web_url(&t.url)?;
-    crate::preview::again(app, &t.url);
+    let moved = crate::preview::again(app, &t.url);
+    let url = web_url(moved.as_deref().unwrap_or(&t.url))?;
     let id = t.id.clone();
     let handle = app.clone();
     let instance = app.state::<Browser>().next_instance();

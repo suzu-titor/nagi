@@ -312,6 +312,11 @@ fn look(provider: Provider, program: &Path, folder: &Path, project: Option<&Path
             let file = home().map(|h| json_file(&h.join(".gemini/config/mcp_config.json")));
             found.servers = servers(&file.unwrap_or_default(), YOURS, |_| true);
         }
+        Provider::Kimi => {
+            found.problem = Some(format!(
+                "{name} doesn't tell other programs about its set-up."
+            ));
+        }
     }
     found
 }

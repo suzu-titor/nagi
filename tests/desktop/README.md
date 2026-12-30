@@ -78,6 +78,8 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `t3-ends.mjs`        | Build: its service and an agent at work end with Nagi                                                                  | simulated         |
 | `t3-copy.mjs`        | Build in a copy of a project: added to it, taken out again, discarded, and its page                                    | simulated         |
 | `t3-corner.mjs`      | Build: requests answered from the corner while in Browse, and a search on the web that waits for a yes                 | simulated         |
+| `t3-first.mjs`       | Build: the first start with the empty database that ships and with one made there, and how long each took              | simulated         |
+| `t3-ready.mjs`       | Build: assistants of this PC are there, one that is not ready says so and leads to its sign-in, none replaces it       | simulated         |
 
 Selectors for the window around the conversation are in `ui.mjs`.
 

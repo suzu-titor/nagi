@@ -8,7 +8,7 @@ import {
   tabs,
   workspace,
 } from "../../lib/app-state";
-import type { Shortcut, Workspace } from "../../lib/contracts";
+import type { Shortcut, Tab, Workspace } from "../../lib/contracts";
 import { movedOn } from "../../ui";
 import { focusComposer, newThread, takePrepared } from "../conversation";
 import {
@@ -24,8 +24,8 @@ import { askProjectForBuild } from "./move";
 import { goToBuild } from "./navigate";
 import { createPageActions } from "./page-actions";
 import type { PanelName } from "./panels";
-import { neighbour } from "./reorder";
-import { NEW_TAB, siteName } from "./sites";
+import { neighbour, sortTabs } from "./reorder";
+import { NEW_TAB, siteName, tileTabs } from "./sites";
 import { groupById, saveGroup, shownTabs } from "./tab-groups";
 import type { ShellActions } from "./types";
 import {
@@ -113,9 +113,28 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (!sent) focusAddress();
   };
   const openSite = (site: Shortcut) => {
-    const open = sorted().find((t) => siteName(runtime[t.id]?.url ?? t.url) === siteName(site.url));
-    if (open) selectTab(open.id);
-    else void newTab(site.url);
+    const all = sortTabs(tabs);
+    const name = siteName(site.url);
+    const tabUrl = (t: Tab) => runtime[t.id]?.url ?? t.url;
+    const owned = tileTabs(all, settings()?.pinnedSites ?? [], tabUrl).get(site.id);
+    const pinned =
+      (owned ? all.find((t) => t.id === owned) : undefined) ??
+      all.find((t) => t.pinned && siteName(tabUrl(t)) === name);
+    if (pinned) return selectTab(pinned.id);
+    const open = all.find((t) => siteName(tabUrl(t)) === name);
+    if (open) {
+      selectTab(open.id);
+      void attempt("Couldn't change that tab", () => props.actions.setTabPinned(open.id, true));
+      return;
+    }
+    revealBrowser();
+    setFocusedSide("main");
+    void attempt("Couldn't open a new tab", async () => {
+      const before = new Set(tabs.map((t) => t.id));
+      const made = (await props.actions.newTab(site.url)) as Tab | undefined;
+      const id = made?.id ?? tabs.find((t) => !before.has(t.id))?.id;
+      if (id) await props.actions.setTabPinned(id, true);
+    });
   };
   const navigate = async (text: string, id?: string | null, aside = false) => {
     revealBrowser();

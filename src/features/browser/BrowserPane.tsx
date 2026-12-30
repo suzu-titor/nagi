@@ -3,7 +3,7 @@ import { overlays, runtime } from "../../lib/app-state";
 import type { Bounds } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { Button, closeMenu } from "../../ui";
-import { settling } from "../../ui/motion";
+import { after, play, settling } from "../../ui/motion";
 import { pageStill, stepAside } from "../../ui/overlay";
 import "./browser.css";
 import { roundPage, sheetAround } from "./corners";
@@ -30,6 +30,12 @@ export interface Surface {
   snapshot: (id: string) => Promise<string | null>;
   /** A picture to show when it comes back, if one is worth keeping. */
   keepsake?: (id: string) => Promise<string | null>;
+  /** What a kept picture is of, besides the page and its size. It is not shown for anything else. */
+  scene?: () => string;
+  /** Its kept picture fades in, for a page that takes the place of a whole mode. */
+  fades?: boolean;
+  /** How long it goes on under the interface once it is left, for whoever comes straight back. */
+  lingers?: number;
   reload: (id: string) => Promise<unknown>;
   page: (id: string) =>
     | {
@@ -152,6 +158,7 @@ export function BrowserPane(props: {
           void call("browser_focus", { id: next }).catch(() => {});
         // Taking the picture can last longer than the person is away.
         await Promise.race([keepLook(was.id, was.own, was.size), wantedAgain(was.id)]);
+        if (was.own.lingers) await Promise.race([pause(was.own.lingers), wantedAgain(was.id)]);
       }
       if (!isWanted(was.id)) await was.own.hide(was.id);
     }).catch(() => {});
@@ -173,8 +180,18 @@ export function BrowserPane(props: {
     }, 500);
     let retryUntil = 0,
       tries = 0;
-    const size = `${pane.clientWidth}x${pane.clientHeight}`;
-    setSnapshot(own.keepsake ? lastLook(id, size) : null);
+    const shape = () => `${pane.clientWidth}x${pane.clientHeight} ${untrack(() => own.scene?.())}`;
+    const size = shape();
+    const kept = own.keepsake ? lastLook(id, size) : null;
+    setSnapshot(kept);
+    /** While the picture fades in the page stays under it, or it would cut the fade short. */
+    let faded: Promise<void> | undefined;
+    if (kept && own.fades)
+      queueMicrotask(() => {
+        const picture = pane.querySelector("img");
+        const fade = picture && play(picture, [{ opacity: 0 }, { opacity: 1 }], "--t-tab");
+        if (fade) faded = new Promise((done) => after(fade, done));
+      });
     let come = () => {};
     const came = new Promise<void>((done) => {
       come = done;
@@ -217,8 +234,10 @@ export function BrowserPane(props: {
       patience = 0;
       clearTimeout(impatient);
       // A picture of it can be taken once it has drawn, and no sooner.
-      const picture = first || resting || waited ? own.snapshot(id).catch(() => null) : null;
+      const take = (own.fades && own.keepsake) || own.snapshot;
+      const picture = first || resting || waited ? take(id).catch(() => null) : null;
       const now = await picture;
+      await faded;
       if (disposed || document.hidden) return;
       // Something has opened meanwhile, and must not have the page over it.
       if (untrack(overlays) > 0) return void setSnapshot(now);
@@ -308,7 +327,7 @@ export function BrowserPane(props: {
             setOpening(false);
             retryUntil = 0;
             tries = 0;
-            seen = `${pane.clientWidth}x${pane.clientHeight}`;
+            seen = shape();
             // Windows takes a moment to bring the page up. Until then its picture is still seen.
             drop = setTimeout(() => setSnapshot(null), 300);
           }
@@ -430,7 +449,7 @@ export function BrowserPane(props: {
         <Show when={opening() && !error() && !snapshot() && !props.children}>
           <p role="status">Opening page…</p>
         </Show>
-        <Show when={!error() && !snapshot()}>{props.children}</Show>
+        <Show when={!error() && (!snapshot() || surface().fades)}>{props.children}</Show>
         <Show when={!error() && snapshot()}>
           {(src) => <img src={src()} alt="" decoding="sync" elementtiming="page" />}
         </Show>

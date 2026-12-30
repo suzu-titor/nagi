@@ -223,7 +223,8 @@ part("herbs", async ({ run, ui, step }) => {
     );
     const built = await b.shown();
     await press("See changes", named("See changes", built), () =>
-      shows(built.getByText("herbs.html")),
+      // A line of the file itself: its name is in the conversation as well.
+      shows(built.getByText("Basil")),
     );
     await run.shot("9 the changes");
     await press("Keep", named("Keep", built), () =>

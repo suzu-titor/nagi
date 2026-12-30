@@ -6,20 +6,25 @@ import { CHROMIUM } from "./engine.mjs";
 import { part } from "./part.mjs";
 import { alive } from "./suite.mjs";
 
-/** Every process below one, as id and name. Windows uses ids again, so both have to match. */
+/**
+ * Every process below one, as id and name. Windows uses ids again, and a process keeps the id of a
+ * parent that is long gone, so a child counts only when it began after its parent.
+ */
 async function below(pid) {
   const list = JSON.parse(
     await powershell([
       "-Command",
-      "ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name | ForEach-Object { ,@($_.ProcessId, $_.ParentProcessId, $_.Name) })",
+      "ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate | ForEach-Object { ,@($_.ProcessId, $_.ParentProcessId, $_.Name, $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 })) })",
     ]),
   );
   const found = [];
-  let parents = [pid];
-  while (parents.length) {
-    const children = list.filter(([id, parent]) => parents.includes(parent) && id !== parent);
+  let parents = new Map(list.filter(([id]) => id === pid).map(([id, , , began]) => [id, began]));
+  while (parents.size) {
+    const children = list.filter(
+      ([id, parent, , began]) => id !== parent && began >= (parents.get(parent) ?? Infinity),
+    );
     found.push(...children.map(([id, , name]) => ({ id, name })));
-    parents = children.map(([id]) => id);
+    parents = new Map(children.map(([id, , , began]) => [id, began]));
   }
   return found;
 }

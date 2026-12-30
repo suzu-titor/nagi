@@ -586,6 +586,57 @@ fn sign_in_window(
     Some(window)
 }
 
+/// A page of its own to sign in on, over the window it was asked for in. It is of the tabs'
+/// profile, so whoever is signed in there presses once. `closed` hears when the person closes it.
+pub(crate) fn sign_in_page(
+    app: &AppHandle,
+    over: &tauri::Window,
+    url: Url,
+    title: &str,
+    closed: impl Fn() + Send + 'static,
+) -> Option<String> {
+    const SIZE: (f64, f64) = (520.0, 700.0);
+    let n = app.state::<SideApps>().next.fetch_add(1, Ordering::Relaxed);
+    let label = format!("signin-{n}");
+    let handle = app.clone();
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
+        .data_directory(app.state::<Store>().1.join("pages"))
+        .browser_extensions_enabled(true)
+        .inner_size(SIZE.0, SIZE.1)
+        .min_inner_size(360.0, 400.0)
+        .title(format!("Sign in to {title}"))
+        .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+        .on_navigation(|u| u.as_str() == "about:blank" || web_url(u.as_str()).is_ok())
+        // "Continue with Google" and the like open one of their own.
+        .on_new_window(move |url, features| {
+            sign_in_window(&handle, &url, features).map_or(NewWindowResponse::Deny, |window| {
+                NewWindowResponse::Create { window }
+            })
+        });
+    if let Some(args) = browser::pages_browser_args(app) {
+        builder = builder.additional_browser_args(&args);
+    }
+    let place = over.scale_factor().ok().zip(over.outer_position().ok());
+    if let Some(((scale, at), size)) = place.zip(over.outer_size().ok()) {
+        let (at, size) = (at.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+        let x = at.x + (size.width - SIZE.0) / 2.0;
+        let y = at.y + ((size.height - SIZE.1) / 2.0).max(0.0);
+        builder = builder.position(x, y);
+    }
+    #[cfg(windows)]
+    if let Ok(owner) = over.hwnd() {
+        builder = builder.owner_raw(owner);
+    }
+    let window = builder.build().ok()?;
+    install_popup(&window, app);
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            closed();
+        }
+    });
+    Some(label)
+}
+
 /// The window for signing in: pages in it reach nothing of Nagi's, and it closes when the
 /// page asks to. Its title follows the site, since it has no address bar.
 fn install_popup(window: &WebviewWindow, app: &AppHandle) {

@@ -25,7 +25,12 @@ export function ManagerSheet() {
   );
 }
 
+/** Counts the sheets, as a page may arrive when its own is gone and the next one is open. */
+let latest = 0;
+
 function ManagerPage() {
+  latest += 1;
+  const turn = latest;
   let room!: HTMLDivElement;
   const [failure, setFailure] = createSignal<string>();
   let gone = false;
@@ -72,7 +77,9 @@ function ManagerPage() {
       if (gone) return;
       try {
         page = await call("passwords_open", { place: place() });
-        if (gone) await call("passwords_close");
+        // Unless the next sheet has the place by now.
+        if (gone && turn === latest) await call("passwords_close");
+        else if (gone) page = undefined;
         else await roundPage(page, corners());
       } catch (e) {
         if (!gone) setFailure(e instanceof Error ? e.message : String(e));

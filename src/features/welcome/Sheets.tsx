@@ -1,11 +1,10 @@
 /** What there is to choose at each step, on a sheet of paper beside the words. */
-import { open } from "@tauri-apps/plugin-dialog";
 import { createSignal, createUniqueId, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { Space } from "../../lib/commands/spaces";
 import { AppError, call } from "../../lib/ipc";
 import { PRIVACY } from "../../lib/prefs/use";
-import { Button, Icon, Segmented } from "../../ui";
+import { Button, Segmented } from "../../ui";
 import { KeeperMark } from "../passwords/KeeperMark";
 import { KEEPERS, sayStage, usePasswords } from "../passwords/keepers";
 import { Toggle } from "../settings/parts";
@@ -20,7 +19,7 @@ import { allThemes, themeFor } from "../themes/presets";
 import { BrowserMark } from "./BrowserMark";
 import type { Bring } from "./bring";
 import { bookmarksOf } from "./model";
-import { T3Dialog } from "./T3Dialog";
+import { ProgramsSheet } from "./Programs";
 
 /** Browser import list, also reused inside Settings -> BringDialog. */
 export function BringSheet(props: { bring: Bring; hideFileButton?: boolean }) {
@@ -91,132 +90,22 @@ export function BringSheet(props: { bring: Bring; hideFileButton?: boolean }) {
   );
 }
 
-/**
- * Unified optional import step for Welcome: shows only what was really found on
- * this PC (browsers, T3 Code), with notebooks, bookmark files and password
- * managers tucked cleanly under "More".
- */
+/** All there is to bring, in the open: browsers, other programs, and where passwords are kept. */
 export function BringAllSheet(props: { bring: Bring }) {
-  const b = props.bring;
-  const [t3Here, setT3Here] = createSignal(false);
-  const [t3Open, setT3Open] = createSignal(false);
-  const [moreOpen, setMoreOpen] = createSignal(false);
-  const [noteStatus, setNoteStatus] = createSignal<string | null>(null);
-  const [importingNotes, setImportingNotes] = createSignal(false);
-
-  onMount(() => {
-    void call("bring_t3_here")
-      .then((here) => setT3Here(here === true))
-      .catch(() => {});
-  });
-
-  const hasBrowsers = () => (b.sources()?.length ?? 0) > 0;
-  const scanned = () => b.sources() !== null;
-  const nothingFound = () => scanned() && !hasBrowsers() && !t3Here();
-
-  const importMarkdown = async () => {
-    if (importingNotes()) return;
-    setImportingNotes(true);
-    setNoteStatus(null);
-    try {
-      const picked = await open({
-        directory: true,
-        multiple: false,
-        title: "Choose an Obsidian vault or unpacked Notion folder",
-      });
-      if (typeof picked !== "string") return;
-      const target = await call("space_open", { id: "study" });
-      const res = await call("note_import", { workspaceId: target.id, directory: picked });
-      const pages = res.pages === 1 ? "1 page" : `${res.pages} pages`;
-      const books = res.notebooks === 1 ? "1 notebook" : `${res.notebooks} notebooks`;
-      setNoteStatus(`Brought ${pages} into ${books} in Study.`);
-    } catch (cause) {
-      setNoteStatus(
-        cause instanceof AppError
-          ? cause.message
-          : "Couldn't import that folder. Choose a folder containing Markdown files.",
-      );
-    } finally {
-      setImportingNotes(false);
-    }
-  };
-
   return (
     <div class="wl-bring-all">
-      <Show when={!scanned()}>
-        <p class="wl-empty" role="status">
-          Looking for browsers and tools on this computer…
-        </p>
-      </Show>
-
-      <Show when={hasBrowsers()}>
-        <div class="wl-section">
-          <BringSheet bring={b} hideFileButton />
-        </div>
-      </Show>
-
-      <Show when={t3Here()}>
-        <div class="wl-found-row">
-          <div class="wl-what">
-            <span>T3 Code threads</span>
-            <small>Copy conversations into their projects in Build. T3 Code keeps its own.</small>
-          </div>
-          <Button onClick={() => setT3Open(true)}>Choose threads…</Button>
-        </div>
-      </Show>
-
-      <Show when={nothingFound()}>
-        <p class="wl-empty" role="status">
-          No other browsers or T3 Code were found on this computer. You can still import files under
-          More below.
-        </p>
-      </Show>
-
-      <div class="wl-more">
-        <button
-          type="button"
-          class="wl-more-toggle"
-          aria-expanded={moreOpen()}
-          onClick={() => setMoreOpen((v) => !v)}
-        >
-          <Icon name={moreOpen() ? "down" : "right"} size={13} />
-          <span>More</span>
-          <small>Notebooks, bookmark files, passwords</small>
-        </button>
-
-        <Show when={moreOpen()}>
-          <div class="wl-more-body">
-            <div class="wl-found-row">
-              <div class="wl-what">
-                <span>Obsidian or Notion notebooks</span>
-                <small role="status">
-                  {noteStatus() ?? "Import a folder of Markdown pages into your Study notebooks."}
-                </small>
-              </div>
-              <Button disabled={importingNotes()} onClick={() => void importMarkdown()}>
-                {importingNotes() ? "Importing…" : "Choose folder…"}
-              </Button>
-            </div>
-
-            <div class="wl-found-row">
-              <div class="wl-what">
-                <span>Bookmarks from a file</span>
-                <small>Import an HTML file exported from any browser.</small>
-              </div>
-              <Button disabled={b.busy()} onClick={() => void b.file()}>
-                Choose file…
-              </Button>
-            </div>
-
-            <div class="wl-more-keepers">
-              <p class="wl-subhead">Passwords</p>
-              <PasswordsSheet />
-            </div>
-          </div>
-        </Show>
-      </div>
-
-      <T3Dialog open={t3Open()} onClose={() => setT3Open(false)} />
+      <section>
+        <h2>Browsers</h2>
+        <BringSheet bring={props.bring} />
+      </section>
+      <section>
+        <h2>Notes and conversations</h2>
+        <ProgramsSheet />
+      </section>
+      <section>
+        <h2>Passwords</h2>
+        <PasswordsSheet />
+      </section>
     </div>
   );
 }

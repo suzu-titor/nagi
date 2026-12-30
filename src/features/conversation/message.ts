@@ -58,7 +58,7 @@ export function createMessage(at: { page: ReturnType<typeof createPage>; onTrust
   };
   onCleanup(cancel);
   const canWait = () => (!building() || !!handing()) && !providers();
-  const lookAgain = { label: "Check again", run: () => void loadProviders().catch(() => {}) };
+  const lookAgain = { label: "Check again", run: () => void loadProviders(true).catch(() => {}) };
 
   /** Why Send is off, when the reason is not simply an empty box. */
   const blocked: Accessor<Blocked | null> = () => {

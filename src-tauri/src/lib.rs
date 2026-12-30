@@ -224,6 +224,10 @@ fn prepare_interface(app: &AppHandle, ui: &tauri::Webview) -> tauri::Result<()> 
 /// What Nagi's program does for a Nagi that runs, or for an agent of it, without a window. Says
 /// whether this start was for such a thing.
 pub fn side_job() -> bool {
+    // A sign-in took this for the browser. The link goes to the Nagi that waits for it.
+    if agent::signin::hand_over() {
+        return true;
+    }
     match std::env::args().nth(1).as_deref() {
         Some(agent::approval::FLAG) => agent::approval::run_bridge(),
         Some(findings::FLAG) => findings::run_bridge(),
@@ -424,10 +428,11 @@ pub fn run() {
             agent::setup::provider_setup_write,
             agent::setup::provider_setup_resize,
             agent::setup::provider_setup_cancel,
-            agent::setup::provider_open_url,
+            agent::setup::provider_setup_page,
             agent::run_rules,
             agent::run_prompt,
             agent::ask_start,
+            agent::prompts::agent_prompts,
             agent::agent_start,
             agent::agent_delegate,
             agent::agent_cancel,
@@ -463,6 +468,9 @@ pub fn run() {
             notes::notebook_previews,
             notes::notebook_set_favorite,
             notes::notebook_set_pinned,
+            notes::notebook_set_hidden_from_ai,
+            notes::ai_unseen,
+            notes::ai_check,
             notes::notebook_set_archived,
             notes::notebook_reorder,
             notes::notebook_transfer,
@@ -635,6 +643,7 @@ pub fn run() {
             bring::bring_sources,
             bring::bring_take,
             bring::bring_file,
+            bring::vaults::bring_vaults,
             bring::t3::bring_t3_here,
             bring::t3::bring_t3_look,
             bring::t3::bring_t3_take,
@@ -649,12 +658,14 @@ pub fn run() {
             t3::t3_answer,
             t3::t3_threads,
             t3::t3_go,
+            t3::t3_assistant,
             t3::t3_page,
             t3::t3_show,
             t3::t3_bounds,
             t3::t3_hide,
             t3::t3_sidebar,
             t3::t3_snapshot,
+            t3::t3_keepsake,
             t3::t3_reload,
             t3::t3_focus,
             t3::t3_look,
@@ -670,6 +681,7 @@ pub fn run() {
             let (users, data) = engine::users(data)?;
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
+            app.manage(agent::known::Known::new(&data));
             app.manage(calendar::Calendars::new(&data));
             windowing::incognito::discard_old(&data);
             let store = Store::open(&data.join("nagi.db"))?;

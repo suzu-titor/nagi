@@ -471,7 +471,7 @@ pub(super) fn tool(w: &Webview, tool: trail::Tool) -> Result<()> {
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
     picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, "png")
 }
-pub(super) fn keepsake(w: &Webview) -> Result<Option<String>> {
+pub(crate) fn keepsake(w: &Webview) -> Result<Option<String>> {
     picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, "jpeg")
 }
 fn picture(

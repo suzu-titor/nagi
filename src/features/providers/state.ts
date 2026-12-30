@@ -5,8 +5,9 @@
 import { createSignal } from "solid-js";
 import { setSettings, settings } from "../../lib/app-state";
 import type { AgentProvider, ProviderConnectionState } from "../../lib/contracts";
-import { AppError, call } from "../../lib/ipc";
+import { AppError, call, on } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
+import { calledIn } from "./names";
 
 export const [providers, setProviders] = createSignal<AgentProvider[] | null>(null);
 export const [providersLoading, setProvidersLoading] = createSignal(false);
@@ -26,11 +27,12 @@ function inTime<T>(work: Promise<T>): Promise<T> {
 let inflight: Promise<AgentProvider[]> | null = null;
 
 /** Probes installed assistants through their own official CLI status commands. */
-export async function loadProviders(): Promise<AgentProvider[]> {
+export async function loadProviders(anew = false): Promise<AgentProvider[]> {
+  if (anew) await inflight?.catch(() => {});
   if (inflight) return inflight;
   setProvidersLoading(true);
   setProvidersError(null);
-  const work = inTime(call("agent_providers"))
+  const work = inTime(call("agent_providers", anew ? { anew } : undefined))
     .then((list) => {
       setProviders(list);
       return list;
@@ -50,6 +52,14 @@ export async function loadProviders(): Promise<AgentProvider[]> {
   inflight = work;
   return work;
 }
+
+/** The core answers with what it knew of slow assistants, and says when that has changed. */
+export const followProviders = () =>
+  on("agent:providers", async () => {
+    // A look that is under way may have begun before the news.
+    await inflight?.catch(() => {});
+    await loadProviders().catch(() => {});
+  });
 
 /** Normalized connection state, compatible with older test doubles that omit `state`. */
 export function providerState(provider: AgentProvider): ProviderConnectionState {
@@ -104,6 +114,8 @@ export function stateLabel(state: ProviderConnectionState): string {
   switch (state) {
     case "connected":
       return "Connected";
+    case "checking":
+      return "Checking";
     case "connect":
       return "Not signed in";
     case "setup_required":
@@ -115,12 +127,11 @@ export function stateLabel(state: ProviderConnectionState): string {
 
 /** Short human description of what an assistant can do once connected. */
 export function capabilitiesSummary(provider: AgentProvider): string {
-  if (provider.id === "kimi") {
-    return provider.reason ?? "Not supported in Nagi yet.";
+  if (provider.readingReason !== null) {
+    return `Only in Build. ${provider.readingReason}`;
   }
-  const canAsk = provider.readingReason === null;
-  const canHelp = provider.helpersReason === null;
-  if (canAsk && canHelp) return "Ask, Research, Build and helpers.";
-  if (canAsk) return "Ask, Research and Build.";
-  return "Build in projects. Use Claude Code or Grok for Ask and Research.";
+  const [talks, builds] = [calledIn(provider, "ask"), calledIn(provider, "build")];
+  return talks === builds
+    ? "In Browse, Research and Build."
+    : `${talks} in Browse and Research, ${builds} in Build.`;
 }

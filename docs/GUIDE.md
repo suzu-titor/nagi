@@ -28,7 +28,7 @@ Nagi can warn you about dangerous sites. Microsoft checks each address for that,
 
 Right-click a tab and choose **Add to new group**, then give it a name. Drag tabs in and out of a group, or press **Alt** and an arrow key. Click the name to fold the group away, and right-click it for its colour and the rest. Groups are there again after a restart.
 
-The same menu on a tab has a **Volume** slider, **Mute tab**, and **Add site as a tile** to keep a site at the top of the sidebar. The volume belongs to that tab, and stays with it from page to page. When a tab plays audio or video out of sight, a player appears in the sidebar to pause, skip, seek, change volume or float the video.
+The same menu on a tab has a **Volume** slider, **Mute tab**, and **Pin tab** to keep it as a tile at the top of the sidebar. The volume belongs to that tab, and stays with it from page to page. When a tab plays audio or video out of sight, a player appears in the sidebar to pause, skip, seek, change volume or float the video.
 
 ## Take a tab, or all of Build, out of the window
 
@@ -60,7 +60,9 @@ The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text o
 
 Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a reply, **Save to notebook** keeps the answer with its sources. Open the notebook from the toolbar, or with **Ctrl+K** and **Show notebook**. Each project has its own **Bag** of notebooks in Research: pin, reorder, search, archive, copy or move notebooks across projects and modes, switch with **Ctrl+Shift+B**, or drag a notebook, page or source into a conversation.
 
-In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
+In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown, such as an Obsidian vault, or the zip that Notion exports. Right-click a notebook and choose **Hide from AI** to keep it from every assistant.
+
+To keep a notebook to yourself, right-click it and choose **Hide from AI**. From then on no assistant reads it: its pages, sources and highlights are not attached, searched or handed to Build, and Nagi says so when you try. You can still save an answer into it. What you sent before stays in those conversations, so delete them if they should not keep it. **Let AI see it** turns this off again.
 
 ## Write a sticky note
 
@@ -78,9 +80,13 @@ If you add pages or files first, the button says **Ask**, and the answer is from
 
 In Ask Nagi, write what you want, such as "research this" or "build me...". The line above the message says that Send will start a research or a build, and whether the page, this conversation, or both go along. You can read a research answer right in the conversation with its sources, and then ask to build from it. Choose **See what goes along** to inspect and edit what will be sent, or **Just ask instead**. Nothing starts until you send.
 
+For two independent tasks, try “Build a timer and also research frogs”. Each starts in its own conversation. For a build that needs the results, write “Research indoor herbs, then build a planner”. The build waits for the research.
+
+Your assistant writes a short prompt for each task. **See what goes along** lets you edit each prompt or choose **Use my words**. If the assistant is unavailable or takes more than 20 seconds, Nagi uses your own words for that task. Choose **What it was asked** on a card to read the prompt again.
+
 ## Hand a task to Build
 
-Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) (MIT), built into Nagi. Switch to **Build**, open a trusted project, and write the task for Claude Code, Codex, Grok or Gemini. Folders with or without Git work, with nothing to set up and no first commit to make.
+Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) (MIT), built into Nagi. Switch to **Build**, open a trusted project, and write the task for Claude Code, Codex, Grok, Gemini or Kimi Code. Folders with or without Git work, with nothing to set up and no first commit to make.
 
 After a turn, choose **See changes** to inspect the diff, **Keep** to accept it, or **Undo files** to revert only that turn's file changes without losing your conversation or edits you made since. Choose **Open page** to open what a build made in a tab that keeps its address after a restart and follows later changes.
 
@@ -100,6 +106,6 @@ Right-click the sidebar or the tab strip to put tabs, the app rail, Ask Nagi and
 
 ## Bring work over
 
-On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. If you use T3 Code, **From T3 Code** (during first start or in **Settings**, **General**) copies the threads you choose into their projects and trusts those projects so you can carry on in Build. T3 Code keeps its own copy, and nothing leaves this computer.
+On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. The first start also finds your Obsidian vaults, takes a Notion export and asks where your passwords are kept. If you use T3 Code, **From T3 Code** (during first start or in **Settings**, **General**) copies the threads you choose into their projects and trusts those projects so you can carry on in Build. T3 Code keeps its own copy, and nothing leaves this computer.
 
 If more than one person uses this Windows account, **Settings**, **Users** can add a user. Each user has their own projects, history and settings. Switching saves the work and opens Nagi again. Anyone signed in to Windows as you can open any user.

@@ -45,6 +45,7 @@ import { News, tellNews } from "./features/news";
 import { keepSelection, SaveToNotebook, saveToNotebook, unsavedPages } from "./features/notebook";
 import { ManagerSheet } from "./features/passwords/ManagerSheet";
 import { attachPlayer } from "./features/player";
+import { followProviders } from "./features/providers/state";
 import { showCitedInResearch } from "./features/research";
 import { freshStart, openSettings, SettingsLayers, startUp } from "./features/settings";
 import {
@@ -302,6 +303,7 @@ export default function App(props: {
       attachFind(),
       attachPlayer(),
       followAsked(),
+      followProviders(),
       attachSiteIcons(),
       on("browser:shortcut", ({ combo, tabId }) => void runCombo(combo, tabId)),
       on("browser:action", runPageAction),

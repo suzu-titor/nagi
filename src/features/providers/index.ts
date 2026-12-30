@@ -1,3 +1,4 @@
+export { accountName, calledIn, itsDefault } from "./names";
 export { ProvidersList } from "./ProvidersList";
 export {
   capabilitiesSummary,

@@ -815,3 +815,12 @@
     border: 1px solid;
   }
 }
+
+/* A notebook that is hidden from AI says so beside its name, quietly. */
+.lib-unseen {
+  display: inline-flex;
+  flex: none;
+  margin-left: 6px;
+  vertical-align: -2px;
+  color: var(--ink-3);
+}

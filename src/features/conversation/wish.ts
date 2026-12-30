@@ -12,6 +12,9 @@ export interface Wish {
   topic: string;
   /** For a research: what to build from it afterwards, in the person's words. */
   next: string | null;
+  /** Separate requests, always shown with the research first in the sheet. */
+  parallel?: { research: string; build: string; buildTopic: string };
+  beforeNext?: string;
 }
 
 /** As people type it in a hurry. */
@@ -98,7 +101,7 @@ const JOIN =
 /** A quotation holds someone else's words, and code means something else by them. */
 const unquoted = (text: string) =>
   text
-    .replace(/```[\s\S]*?(?:```|$)/g, " ")
+    .replace(/```[\s\S]*?(?:```|$)/g, (words) => " ".repeat(words.length))
     .replace(/`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, (words) => " ".repeat(words.length))
     .replace(/[’‘]/g, "'");
 
@@ -116,6 +119,8 @@ export function buildWish(words: string): Wish {
 export function wishIn(whole: string): Wish | null {
   // The same length as the message, so that the topic can be cut out of what was typed.
   const said = unquoted(whole);
+  const pair = separate(whole, said);
+  if (pair) return pair;
   const start = RESEARCHES.map((r) => r.exec(said)).find((m) => m !== null);
   const after = start
     ? NEXT.map((r) => r.exec(said)).find((m) => m && m.index > start.index)
@@ -124,7 +129,56 @@ export function wishIn(whole: string): Wish | null {
   const wish = simple(whole.slice(0, until), said.slice(0, until));
   const next = after?.[1];
   if (!wish || !next || wish.kind !== "research") return wish;
-  return { ...wish, next: whole.slice(whole.length - next.length).trim() };
+  return {
+    ...wish,
+    beforeNext: whole.slice(0, until).trim(),
+    next: whole.slice(whole.length - next.length).trim(),
+  };
+}
+
+// Check both requests independently. A mention in a title, a quotation or a
+// subordinate clause cannot be the second request.
+const DIVIDE =
+  /(?:[,;.!?]\s*|\n+|\s+)(?:(?:and\b|&|\+)\s*)?(?:(?:also|separately|while (?:you(?:'re| are|re)|ur) at it|in parallel)\b[, ]*)?/gi;
+const DEPENDS =
+  /\b(?:from|with|using|based (?:on|off)|about|for) (?:it|that|this|them|those|(?:the |your |these )?(?:findings|results|research))\b|\bbuild (?:it|that|this)\b/i;
+const startsWith = (patterns: RegExp[]) => patterns.map((pattern) => re(`^(?:${pattern.source})`));
+const firstBuild = startsWith(BUILDS);
+const firstResearch = startsWith(RESEARCHES);
+
+function separate(whole: string, said: string): Wish | null {
+  for (const cut of said.matchAll(DIVIDE)) {
+    const join = cut[0];
+    if (!join.trim() && !join.includes("\n")) continue;
+    const at = cut.index + join.length;
+    const tail = said.slice(at);
+    const sequence = /^(?:then|afterwards|after (?:that|this))\b[, ]*/i.exec(tail);
+    const request = tail.slice(sequence?.[0].length ?? 0);
+    const researchFirst = firstBuild.some((pattern) => pattern.test(request));
+    if (!researchFirst && !firstResearch.some((pattern) => pattern.test(request))) continue;
+    const left = whole.slice(0, cut.index).trim();
+    const right = whole.slice(at + (sequence?.[0].length ?? 0)).trim();
+    const a = simple(left, unquoted(left));
+    const b = simple(right, unquoted(right));
+    if (!a || !b || a.kind === b.kind) continue;
+    const explicit = /also|separately|while|parallel|[&+\n]/i.test(join);
+    if (researchFirst && (sequence || DEPENDS.test(request))) {
+      // Keep the existing parser for a chain, including its exact cut before "then".
+      if (NEXT.some((r) => r.test(said))) return null;
+      return { ...a, beforeNext: left, next: right };
+    }
+    if (sequence || (researchFirst && !explicit && NEXT.some((r) => r.test(said)))) return null;
+    const [research, build] = researchFirst ? [left, right] : [right, left];
+    return {
+      kind: "research",
+      page: a.page || b.page,
+      talk: a.talk || b.talk,
+      topic: (researchFirst ? a : b).topic,
+      next: null,
+      parallel: { research, build, buildTopic: (researchFirst ? b : a).topic },
+    };
+  }
+  return null;
 }
 
 function simple(message: string, text: string): Wish | null {

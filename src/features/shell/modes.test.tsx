@@ -77,6 +77,79 @@ describe("modes at the top of the sidebar", () => {
   });
 });
 
+describe("a change of mode", () => {
+  let moved: { el: Element; frames: Keyframe[] }[] = [];
+  const strip = () => screen.getByRole("navigation", { name: "Modes" });
+  /** Each mark stands behind the ones before it, and the open one is as wide as its name. */
+  const lefts = () => {
+    let left = 0;
+    return new Map(
+      [...strip().querySelectorAll(".mo-mark")].map((mark) => {
+        const at = left;
+        const width = mark.hasAttribute("aria-current") ? 100 : 30;
+        left += width;
+        return [mark, new DOMRect(at, 0, width, 30)] as const;
+      }),
+    );
+  };
+  beforeEach(() => {
+    moved = [];
+    document.documentElement.style.setProperty("--t-tab", "200ms");
+    document.documentElement.style.setProperty("--t-hover", "120ms");
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(240);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const mark = this.closest(".mo-mark");
+      return (mark && lefts().get(mark)) || new DOMRect(0, 0, 10, 10);
+    });
+    Element.prototype.animate = function (this: Element, frames: unknown) {
+      moved.push({ el: this, frames: frames as Keyframe[] });
+      return {
+        cancel: () => {},
+        finished: new Promise(() => {}),
+        effect: { getTiming: () => ({ duration: 200 }) },
+      } as unknown as Animation;
+    };
+    Element.prototype.getAnimations = () => [];
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, "animate");
+    Reflect.deleteProperty(Element.prototype, "getAnimations");
+    document.documentElement.removeAttribute("style");
+  });
+
+  it("carries the colour over, and the marks from where they stood", async () => {
+    fireEvent.click(button("Study"));
+    await here(desk.id);
+    const colour = moved.find((m) => m.el.classList.contains("ui-glide"));
+    expect(colour?.frames[0]?.transform).toMatch(/^translate\(30px, 0px\)/);
+    // Study comes before Work, so Work makes room for its name.
+    const work = moved.find((m) => m.el.getAttribute("data-mode-name") === "Work");
+    expect(work?.frames[0]?.translate).toBe("-70px 0");
+    expect(moved.some((m) => m.el.classList.contains("mo-name"))).toBe(true);
+    expect(moved.some((m) => m.el.classList.contains("sb-places"))).toBe(true);
+  });
+
+  it("is only a fade with less motion", async () => {
+    const media = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("reduced-motion"),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof matchMedia;
+    document.documentElement.style.setProperty("--t-fade", "100ms");
+    fireEvent.click(button("Study"));
+    await here(desk.id);
+    window.matchMedia = media;
+    expect(moved.length).toBeGreaterThan(0);
+    for (const { frames } of moved) {
+      for (const frame of frames) expect(Object.keys(frame)).toEqual(["opacity"]);
+    }
+  });
+});
+
 describe("projects in the sidebar", () => {
   it("hold their tabs, and only the open one shows them", async () => {
     expect(place(harbour.id)?.querySelectorAll("[data-tab]")).toHaveLength(3);

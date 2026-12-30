@@ -111,7 +111,7 @@ part("threads", async ({ run, ui, step }) => {
 
   await step("a new message goes on from what was said", async () => {
     // Another agent said some of it, so this one gets it only after a yes.
-    await ui.button("Share with Claude Code").click();
+    await ui.button("Share with Claude").click();
     await ui.say("Thank you. And tomorrow?");
     await run.shot("going on");
     await ui.lastRun(project.id);

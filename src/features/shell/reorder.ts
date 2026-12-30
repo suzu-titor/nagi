@@ -47,29 +47,33 @@ export function arrange(
 }
 
 /**
- * Moves a tab one step. At the edge of a group a step goes in or out of it, and a `folded`
- * group is passed as one.
+ * Moves a tab one step. At the edge of a group a step goes in or out of it, a `folded`
+ * group is passed as one, and `hidden` tabs are stepped over.
  */
 export function stepTab(
   sorted: readonly Item[],
   id: string,
   by: 1 | -1,
   folded: ReadonlySet<string> = new Set(),
+  hidden: ReadonlySet<string> = new Set(),
 ): Arrangement | null {
   const from = sorted.findIndex((t) => t.id === id);
   const tab = sorted[from];
   if (!tab) return null;
   const own = groupOf(tab);
-  const next = sorted[from + by];
+  let to = from + by;
+  while (sorted[to] && sorted[to]?.pinned === tab.pinned && hidden.has(sorted[to]?.id ?? "")) {
+    to += by;
+  }
+  const next = sorted[to];
   // `arrange` counts places without the tab, so staying put is `from`.
   if (!next || next.pinned !== tab.pinned) return own ? arrange(sorted, [id], from, null) : null;
   const other = groupOf(next);
-  if (own)
-    return arrange(sorted, [id], other === own ? from + by : from, other === own ? own : null);
-  if (!other) return arrange(sorted, [id], from + by, null);
+  if (own) return arrange(sorted, [id], other === own ? to : from, other === own ? own : null);
+  if (!other) return arrange(sorted, [id], to, null);
   if (!folded.has(other)) return arrange(sorted, [id], from, other);
   const passed = sorted.filter((t) => groupOf(t) === other).length;
-  return arrange(sorted, [id], from + by * passed, null);
+  return arrange(sorted, [id], to + by * (passed - 1), null);
 }
 
 /** Moves a whole group past the tab or the group beside it. */
@@ -86,10 +90,15 @@ export function stepGroup(sorted: readonly Item[], group: string, by: 1 | -1): A
 /** One line of the list: a group's name, or a tab. A folded group hides its tabs. */
 export type Line = { group: string } | { tab: string };
 
-export function linesOf(sorted: readonly Item[], folded: ReadonlySet<string>): Line[] {
+export function linesOf(
+  sorted: readonly Item[],
+  folded: ReadonlySet<string>,
+  hidden: ReadonlySet<string> = new Set(),
+): Line[] {
   const lines: Line[] = [];
   let last: string | null = null;
   for (const tab of sorted) {
+    if (hidden.has(tab.id)) continue;
     const group = groupOf(tab);
     if (group && group !== last) lines.push({ group });
     last = group;
@@ -180,14 +189,35 @@ export function dropAt(
       if (within || at - place(slot) < own.size * edge) group = near;
     }
   }
-  // Places among all tabs, which also count those that a folded group hides.
-  const position = rest.slice(0, slot).reduce((n, { line: l }) => {
-    if ("tab" in l) return n + 1;
-    return folded.has(l.group) ? n + sorted.filter((t) => groupOf(t) === l.group).length : n;
-  }, 0);
+  // Places among all tabs, including those hidden by tiles or folded groups.
+  const sameSlot = slot === dragged;
+  const sameGroup = group === lineGroup(line);
+  let result: Arrangement | null = null;
+  if (!sameSlot || !sameGroup) {
+    const taken = new Set(moving);
+    const restSorted = sorted.filter((t) => !taken.has(t.id));
+    let position = restSorted.length;
+    if (sameSlot) {
+      position = sorted.findIndex((t) => t.id === moving[0]);
+    } else {
+      for (let k = slot; k < rest.length; k += 1) {
+        const l = rest[k]?.line;
+        if (!l) continue;
+        const idx =
+          "tab" in l
+            ? restSorted.findIndex((t) => t.id === l.tab)
+            : restSorted.findIndex((t) => groupOf(t) === l.group);
+        if (idx >= 0) {
+          position = idx;
+          break;
+        }
+      }
+    }
+    result = arrange(sorted, moving, position, group);
+  }
   return {
     group,
-    result: arrange(sorted, moving, position, group),
+    result,
     shifts: lines.map((_, i) => {
       if (i >= dragged && i <= last) return by;
       const k = rest.findIndex((r) => r.i === i);

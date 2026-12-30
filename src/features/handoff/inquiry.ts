@@ -11,6 +11,7 @@ import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { allEngines, SEARCH, searchWith } from "../../lib/prefs/search";
 import { askMain, isMain } from "../../lib/windows";
+import { showToast } from "../../ui";
 import { noteToAttachment } from "../conversation/attachments";
 import { toNote } from "../conversation/citations";
 import { emptyDraft } from "../conversation/state";
@@ -59,6 +60,8 @@ export interface Request {
   from: string | null;
   workspaceId: string;
   text: string;
+  title?: string;
+  original?: string;
   /** What the words say it is about, or an empty string. */
   topic: string;
   /** Pages and notes that go along. */
@@ -87,7 +90,7 @@ const check = (id: string): Handoff => {
 
 async function makeResearch(r: Request): Promise<Research> {
   const { workspaceId } = r;
-  const title = titleFrom(r.topic || r.text);
+  const title = r.title ?? titleFrom(r.topic || r.text);
   const { color, symbol, texture } = freshCover(notebooks);
   return call("research_create", {
     ...{ workspaceId, title, question: r.text.slice(0, 2_000) },
@@ -117,7 +120,14 @@ export async function startInquiry(r: Request): Promise<string> {
       ...{ id, kind: "research", fromThreadId: r.from, workspaceId, threadId },
       ...{ researchId: research.id, text: r.text, state: "working", createdAt: Date.now() },
       detail: {
-        ...{ title: research.title, step: "plan", runId: null, who: r.who },
+        ...{
+          title: research.title,
+          original: r.original,
+          briefTitle: r.into ? undefined : r.title,
+          step: "plan",
+          runId: null,
+          who: r.who,
+        },
         ...{ searches: [], engine: null, needs: null, noteId: null, problem: null },
         // Pages come back as its sources. What was said and noted would be lost on the way.
         next: r.next ? { ...r.next, items: keptFor(r.items) } : null,
@@ -178,7 +188,16 @@ async function buildNext(id: string): Promise<void> {
     const { startBuild } = await import("./build");
     const { text, workspaceId, who, helpers, items } = next;
     const startedId = await startBuild({
-      ...{ from: item.fromThreadId, workspaceId, text, topic: "", who, helpers },
+      ...{
+        from: item.fromThreadId,
+        workspaceId,
+        text,
+        original: next.original,
+        title: next.title,
+        topic: "",
+        who,
+        helpers,
+      },
       items: [report, ...items],
     });
     update(id, (detail) => {
@@ -188,6 +207,9 @@ async function buildNext(id: string): Promise<void> {
     update(id, (detail) => {
       detail.problem = `The build did not start. ${problemOf(cause)}`;
     });
+    const { wayTo } = await import("./service");
+    const action = wayTo(cause, next.who.provider);
+    if (action) showToast(problemOf(cause), { error: true, action });
   }
 }
 
@@ -361,8 +383,12 @@ async function plan(id: string): Promise<void> {
   const title = await nameResearch(
     // A conversation that was there before keeps the name it is known by.
     { workspaceId, researchId, threadId: runs.length ? null : threadId },
-    { title: made.title, question: made.said.slice(0, 2_000), ...made.look },
-    { text: item.text },
+    {
+      title: item.detail.briefTitle ?? made.title,
+      question: made.said.slice(0, 2_000),
+      ...made.look,
+    },
+    { text: item.text, title: item.detail.briefTitle },
     covered.has(id) ? undefined : before,
   );
   if (title === null) throw new Stopped();

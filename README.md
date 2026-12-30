@@ -53,7 +53,7 @@ another. A project that is folded takes no memory for its pages.
   see what will be sent before it goes, and you can take parts off.
 - **A player in the sidebar, and site tiles.** What plays in a tab you are not looking at
   appears in a player in the sidebar: pause, skip, seek, change the volume, or let a video
-  float over everything. Right-click any tab and choose **Add site as a tile** to keep it at
+  float over everything. Right-click any tab and choose **Pin tab** to keep it as a tile at
   the top of the sidebar.
 - **Dictation stays on this PC.** A microphone button in the message box writes what you
   say. Speech is recognised here, nothing is saved as a recording, and nothing is sent
@@ -95,7 +95,7 @@ Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) by 
 (MIT), built into Nagi so its conversations belong to your projects. Nagi is unofficial and
 not affiliated with or endorsed by them.
 
-Hand a task to Claude Code, Codex, Grok or Gemini and watch every step. Folders with or
+Hand a task to Claude Code, Codex, Grok, Gemini or Kimi Code and watch every step. Folders with or
 without Git work, with nothing to set up and no first commit to make. After a turn, see what
 changed, keep it, or undo only its files while keeping your conversation and any lines you
 changed since. **Open page** shows what a build made in a tab that keeps its address after a
@@ -124,8 +124,8 @@ Each project has notebooks of its own. Keep a passage from a page, or an answer 
 sources, and find it later by searching every page. Pages can link to each other with
 `[[` and a name, and a page lists who links here. Tags, a map of the links, and a table
 or a board of properties sit with the library. A notebook can keep templates and a page
-for today. **Import a folder of Markdown** brings in an Obsidian vault or an unpacked
-Notion export. [A short guide](docs/GUIDE.md) has the keys for this and for the rest of
+for today. **Import a folder of Markdown** brings in an Obsidian vault, and
+**Import a Notion export** takes the zip that Notion exports. [A short guide](docs/GUIDE.md) has the keys for this and for the rest of
 the first things people do.
 
 ## A sky that keeps your time
@@ -269,8 +269,8 @@ the first start after a reboot will be slower.
   secrets, such as `.env` or `credentials.json`.
 - Mist hides and blocks by public lists. A site that sends its ads from its
   own address can still show some.
-- Asking questions in Browse and Research needs Claude Code or Grok. Codex and
-  Gemini work in Build. Kimi Code cannot be used for Ask yet.
+- Browse and Research can ask Claude, ChatGPT, Grok or Kimi. Gemini works in Build only,
+  because it can't be asked with its tools off yet.
 - Apps in the side rail are ordinary websites. One that needs something WebView2
   lacks, such as a sign-in that refuses embedded browsers, will not work.
 - A Browse or Research conversation holds up to 200 messages. After that you start

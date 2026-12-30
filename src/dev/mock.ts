@@ -18,6 +18,7 @@
  * ?small=1 makes tabs compact, ?panels=agent,notebook opens them, and ?face=stacked, or any other,
  * chooses the clock. ?wall=sky puts the start screen's sky behind the new tab page.
  * ?groups=1 puts some of the tabs in groups, and ?full=1 fills one mode with 8 projects and 60 tabs.
+ * ?buildpage=1 has the page of Build as a drawing, and ?buildpage=slow only after a while.
  * mock-pages.ts lists the options for what is on a page.
  */
 import { emit } from "@tauri-apps/api/event";
@@ -46,6 +47,7 @@ import { buildP3Handlers } from "./mock-build-p3";
 import { buildP4Handlers } from "./mock-build-p4";
 import { buildP6Handlers } from "./mock-build-p6";
 import { buildP7Handlers } from "./mock-build-p7";
+import { buildSpaceHandlers } from "./mock-build-space";
 import { firstRunHandlers, followKeeper } from "./mock-first-run";
 import { handoffHandlers } from "./mock-handoffs";
 import { FILLED, HARBOUR, newtabHandlers, withFace, withSky } from "./mock-newtab";
@@ -324,6 +326,7 @@ const handlers: Handlers = {
   ...settingsHandlers,
   ...newtabHandlers(closed),
   ...windowHandlers(),
+  ...buildSpaceHandlers(),
   ...appHandlers(),
   ...spaceHandlers({
     browsing,

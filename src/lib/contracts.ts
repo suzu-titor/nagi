@@ -301,6 +301,8 @@ export interface Notebook {
   arrangement: Arrangement;
   /** The one that holds the page of each day. */
   daily: boolean;
+  /** No assistant is given anything of it. */
+  hiddenFromAi?: boolean;
 }
 
 export interface Choice {
@@ -373,6 +375,10 @@ export interface Imported {
   files: number;
   leftOut: string[];
   notebookId: string | null;
+  /** Pages of this import that were here already. With any, nothing is brought unless asked again. */
+  had: number;
+  /** Tables (CSV files) whose rows have no pages, so they stayed where they are. */
+  tables: number;
 }
 
 /** The start of the page of a notebook that changed last, as Markdown. */
@@ -574,7 +580,9 @@ export interface AgentModel {
   /** A faster way that uses more of the plan. `usual` when the person's own set-up asks for it. */
   fast?: { note: string; usual: boolean } | null;
 }
-export type ProviderConnectionState = "connected" | "connect" | "setup_required" | "unavailable";
+/** "checking" is one that takes long to say it. "agent:providers" follows when it has. */
+export type ProviderConnectionState =
+  "connected" | "checking" | "connect" | "setup_required" | "unavailable";
 
 export interface AgentProvider {
   id: "claude" | "codex" | "grok" | "gemini" | "kimi";
@@ -594,6 +602,8 @@ export interface AgentProvider {
   efforts: string[];
   /** Choices besides the account's own default. */
   models: AgentModel[];
+  /** What the model is called that it takes by itself, where it says so. */
+  ownModel?: string | null;
   /** Connection state reported by the tool's own status command. */
   state?: ProviderConnectionState;
   /** Account or plan reported by the tool's own status command, never read from secret files. */
@@ -602,7 +612,7 @@ export interface AgentProvider {
   installed?: boolean;
   /** Official user-level installer command (no administrator rights), shown before running. */
   installCommand?: string | null;
-  /** Official sign-in command run inside Nagi's setup terminal. */
+  /** Official sign-in command. Its page opens in a window. */
   loginCommand?: string | null;
   /** Note about subscription vs separate API key billing. */
   billingNote?: string | null;
@@ -996,6 +1006,11 @@ export interface Commands
   ];
 
   notebook_list: [{ workspaceId: string }, Notebook[]];
+  notebook_set_hidden_from_ai: [{ workspaceId: string; id: string; hidden: boolean }, Notebook];
+  /** Every id that is of a notebook hidden from AI. */
+  ai_unseen: [undefined, string[]];
+  /** Fails, with what to do about it, when something hidden from AI is among these. */
+  ai_check: [{ context: ContextAttachment[] }, null];
   notebook_create: [
     {
       workspaceId: string;
@@ -1073,8 +1088,14 @@ export interface Commands
     number,
   ];
 
-  /** Reads a folder of Markdown files. The folder stays as it is. */
-  note_import: [{ workspaceId: string; directory: string }, Imported];
+  /**
+   * Reads a folder of Markdown files, or the zip that Notion exports. Both stay as they are.
+   * `hide` keeps the new notebooks from AI. `again` brings a second copy of pages that are here.
+   */
+  note_import: [
+    { workspaceId: string; directory: string; hide?: boolean; again?: boolean },
+    Imported,
+  ];
   /** Every page of a project, in the order of its notebook. */
   note_cards: [{ workspaceId: string }, PageCard[]];
   /** Links first, then pages that only have its name. */
@@ -1148,7 +1169,8 @@ export interface Commands
   /** Puts a temporary conversation into a project. */
   thread_move: [{ threadId: string; workspaceId: string }, Thread];
 
-  agent_providers: [undefined, AgentProvider[]];
+  /** `anew` when the person asks for it, and not what was known a moment ago. */
+  agent_providers: [{ anew: boolean } | undefined, AgentProvider[]];
   provider_setup_start: [
     { provider: string; action: "install" | "login"; cols: number; rows: number },
     { sessionId: string; command: string },
@@ -1156,7 +1178,8 @@ export interface Commands
   provider_setup_write: [{ sessionId: string; data: string }, null];
   provider_setup_resize: [{ sessionId: string; cols: number; rows: number }, null];
   provider_setup_cancel: [{ sessionId: string }, null];
-  provider_open_url: [{ provider: string; url: string }, null];
+  /** Brings the window of a sign-in to the front, or gives its page to the usual browser. */
+  provider_setup_page: [{ sessionId: string; outside: boolean }, null];
   /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
   run_rules: [
     {
@@ -1185,6 +1208,16 @@ export interface Commands
       target: NoteTarget | null;
     },
     string,
+  ];
+  agent_prompts: [
+    {
+      provider: AgentProvider["id"];
+      kind: "research" | "build";
+      words: string;
+      earlier: string[];
+      titles: string[];
+    },
+    { kind: "research" | "build"; title: string; prompt: string },
   ];
   agent_start: [
     {
@@ -1306,9 +1339,19 @@ export interface Events
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
   "provider-setup:data": { sessionId: string; data: string };
-  "provider-setup:url": { sessionId: string; url: string };
-  "provider-setup:exit": { sessionId: string; code: number | null; ok: boolean };
+  /** The sign-in page is there: `shown` in a window of its own. With `code` it gives a code. */
+  "provider-setup:page": { sessionId: string; shown: boolean; code: boolean };
+  /** `closed` when the person closed the window. `said` is the end of what the program wrote. */
+  "provider-setup:exit": {
+    sessionId: string;
+    code: number | null;
+    ok: boolean;
+    closed: boolean;
+    said: string;
+  };
   /** An agent that builds in this project wants something looked up. */
+  /** An assistant was signed in or out since the last look, or has other models. */
+  "agent:providers": null;
   "research:asked": { id: string; workspaceId: string; question: string };
   /** A run or helper was added, or a review was decided. Load the thread again. */
   "thread:changed": { workspaceId: string; threadId: string };

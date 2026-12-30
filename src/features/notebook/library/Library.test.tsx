@@ -195,6 +195,7 @@ describe("the books", () => {
       "Add to conversation",
       "Pin to front",
       "Edit title and cover",
+      "Hide from AI",
       "Move to another project…",
       "Copy to another project…",
       "Export pages…",

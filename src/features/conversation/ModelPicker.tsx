@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { AgentProvider } from "../../lib/contracts";
 import { Icon, IconButton, Popover } from "../../ui";
+import { calledIn, defaultOf, itsDefault } from "../providers/names";
 import { choosesPermission, PermissionChoice } from "./PermissionPicker";
 import { ProviderMark } from "./ProviderMark";
 import { saveAi } from "./read";
@@ -31,7 +32,7 @@ interface Row {
   name: string;
 }
 const rowsOf = (p: AgentProvider): Row[] => [
-  { key: p.id, provider: p, model: null, name: "Its own default model" },
+  { key: p.id, provider: p, model: null, name: itsDefault(p) },
   ...p.models.map((m) => ({ key: `${p.id}/${m.id}`, provider: p, model: m.id, name: m.name })),
 ];
 
@@ -43,11 +44,11 @@ export function ModelPicker(props: { onDone: () => void }) {
   const name = () => {
     const p = using();
     if (!p) return providers() ? "Choose who builds" : "Checking…";
-    return modelName(p.id, chosenModel()) ?? p.name;
+    return modelName(p.id, chosenModel()) ?? p.ownModel ?? calledIn(p, draft().mode);
   };
   const said = () => {
     const [p, effort] = [using(), chosenEffort()];
-    const who = p ? fullName(p, chosenModel()) : name();
+    const who = p ? fullName(p, chosenModel(), draft().mode) : name();
     const how = effort ? `${who}, ${EFFORT(effort)} effort` : who;
     return chosenFast() ? `${how}, fast` : how;
   };
@@ -101,7 +102,9 @@ function Sheet(props: { onDone: () => void }) {
   const rows = createMemo(() => {
     const usable = all().filter((r) => whyNot(r.provider, draft().mode) === null);
     if (words()) {
-      return usable.filter((r) => `${r.provider.name} ${r.name}`.toLowerCase().includes(words()));
+      return usable.filter((r) =>
+        `${calledIn(r.provider, draft().mode)} ${r.name}`.toLowerCase().includes(words()),
+      );
     }
     return usable.filter((r) =>
       shown() === FAVOURITES ? favourites().includes(r.key) : r.provider.id === shown(),
@@ -138,8 +141,8 @@ function Sheet(props: { onDone: () => void }) {
           {(p) => (
             <button
               type="button"
-              aria-label={p.name}
-              title={p.name}
+              aria-label={calledIn(p, draft().mode)}
+              title={calledIn(p, draft().mode)}
               data-off={whyNot(p, draft().mode) ? "" : undefined}
               aria-pressed={!words() && shown() === p.id}
               onClick={() => show(p.id)}
@@ -188,8 +191,8 @@ function Sheet(props: { onDone: () => void }) {
               >
                 <ProviderMark id={r.provider.id} />
                 <span>
-                  {shown() === FAVOURITES && r.model === null && !words()
-                    ? `${r.provider.name}, its own default`
+                  {r.model === null && (shown() === FAVOURITES || words())
+                    ? defaultOf(r.provider, draft().mode)
                     : r.name}
                 </span>
                 <Show when={chosen(r)}>
@@ -215,7 +218,11 @@ function Sheet(props: { onDone: () => void }) {
         <fieldset class="bc-efforts" aria-label="Effort">
           <p>
             Effort{" "}
-            <small>{modelName(chosenProvider()?.id ?? "claude", chosenModel()) ?? "Default"}</small>
+            <small>
+              {modelName(chosenProvider()?.id ?? "claude", chosenModel()) ??
+                chosenProvider()?.ownModel ??
+                "Default"}
+            </small>
           </p>
           <div>
             <For each={[null, ...efforts()]}>

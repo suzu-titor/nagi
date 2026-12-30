@@ -1,7 +1,10 @@
-//! Gets the database of Build ready before anybody waits for it. The first start after Nagi was
-//! installed or updated has to make or change it, which is most of what that start takes. So it is
-//! done once while the PC rests: by a command of the service that opens the database and ends. No
-//! server runs for it, no agent is looked for and nothing leaves the PC.
+//! Gets Build ready before anybody waits for it. The first start after Nagi was installed or updated
+//! has Windows check every file of it, and may have to change its database, which is most of what
+//! that start takes. So it is done once while the PC has little to do: by a command of the service
+//! that opens the database and ends. No server runs for it, no agent is looked for and nothing
+//! leaves the PC.
+//!
+//! For people who work with Build the server itself is started then, so that Build opens at once.
 use super::server::{self, Server};
 use crate::job;
 use std::{
@@ -12,16 +15,13 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 /// Nagi's own start comes first.
-const AFTER: Duration = Duration::from_secs(60);
-/// How long nobody has touched the PC by then.
-const RESTED: Duration = Duration::from_secs(30);
-/// The part of all processors' time that others may use for the PC to count as resting.
+const AFTER: Duration = Duration::from_secs(15);
+/// The part of all processors' time that others may use for the PC to have little to do. Somebody may
+/// well be at it: what runs here gives way to everything else.
 const BUSY: f64 = 0.25;
+/// Memory that has to be free before the server is started for somebody who has not asked yet.
+const ROOM: u64 = 3 << 30;
 const LONGEST: Duration = Duration::from_secs(300);
-
-fn resting(untouched: Duration, busy: f64) -> bool {
-    untouched >= RESTED && busy <= BUSY
-}
 
 /// Waits for a quiet moment and uses it. Ends without one when Build was started meanwhile.
 pub fn begin(app: &AppHandle) {
@@ -33,12 +33,20 @@ pub fn begin(app: &AppHandle) {
             .filter(|_| cfg!(debug_assertions));
         let given = given.and_then(|seconds| seconds.parse().ok());
         std::thread::sleep(given.map_or(AFTER, Duration::from_secs));
+        let quiet = || given.is_some() || busy(Duration::from_secs(3)) <= BUSY;
         while server::wants_preparing(&app) {
-            if given.is_some() || resting(untouched(), busy(Duration::from_secs(5))) {
+            if quiet() {
                 prepare(&app);
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(10));
+        }
+        while server::could_start(&app) && server::is_in_use(&app) && free_memory() >= ROOM {
+            if quiet() {
+                server::ensure(&app);
                 return;
             }
-            std::thread::sleep(Duration::from_secs(20));
+            std::thread::sleep(Duration::from_secs(10));
         }
     });
 }
@@ -100,28 +108,21 @@ fn slow_down(_: &Child) {}
 #[cfg(not(windows))]
 fn speed_up(_: &Child) {}
 
-/// Since when nobody has used the mouse or the keyboard.
 #[cfg(windows)]
-fn untouched() -> Duration {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetTickCount() -> u32;
-    }
-    let mut last = LASTINPUTINFO {
-        cbSize: size_of::<LASTINPUTINFO>() as u32,
-        dwTime: 0,
+fn free_memory() -> u64 {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut now = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
     };
-    if !unsafe { GetLastInputInfo(&raw mut last) }.as_bool() {
-        return Duration::ZERO;
+    match unsafe { GlobalMemoryStatusEx(&raw mut now) } {
+        Ok(()) => now.ullAvailPhys,
+        Err(_) => 0,
     }
-    // Both count milliseconds and start again at 0 every 49 days.
-    let now = unsafe { GetTickCount() };
-    Duration::from_millis(now.wrapping_sub(last.dwTime).into())
 }
 #[cfg(not(windows))]
-fn untouched() -> Duration {
-    RESTED
+fn free_memory() -> u64 {
+    0
 }
 
 /// The part of all processors' time that was used over a while.
@@ -154,19 +155,16 @@ fn busy(_: Duration) -> f64 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_a_pc_that_nobody_uses_is_resting() {
-        let [short, long] = [5, 45].map(Duration::from_secs);
-        assert!(resting(long, 0.05));
-        assert!(!resting(short, 0.05), "somebody works on it");
-        assert!(!resting(long, 0.6), "it works on something of its own");
-    }
-
     #[cfg(windows)]
     #[test]
     fn the_time_in_use_is_a_part_of_the_whole() {
         let used = busy(Duration::from_millis(200));
         assert!((0.0..=1.0).contains(&used), "{used}");
-        assert!(untouched() < Duration::from_secs(60 * 60 * 24 * 50));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_free_memory_is_known() {
+        assert!(free_memory() > 1 << 20);
     }
 }

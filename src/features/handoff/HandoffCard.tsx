@@ -9,6 +9,7 @@ import { Reply } from "../conversation/Reply";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
 import { listThreads, openPageOf } from "../t3";
+import { stopWriting } from "./prompts";
 import { many, saying, startingBuild } from "./words";
 import { writtenIn } from "./written";
 import "./handoff.css";
@@ -181,7 +182,7 @@ export function HandoffCard(props: { item: Handoff; onOpenUrl: (url: string) => 
   return (
     <article class="cv-run ho-run">
       <div class="cv-mine">
-        <p>{h().text}</p>
+        <p>{h().detail.original ?? h().text}</p>
       </div>
       <section
         class="ho-card"
@@ -193,7 +194,7 @@ export function HandoffCard(props: { item: Handoff; onOpenUrl: (url: string) => 
           <div>
             <h3 dir="auto">{h().detail.title}</h3>
             <p role="status">
-              {saying(h())}
+              {h().detail.writing ? "Writing the prompt" : saying(h())}
               <Show when={project()}>{(name) => `, in ${name()}`}</Show>
               <Show when={next()}>{(name) => `, then it is built in ${name()}`}</Show>
             </p>
@@ -214,7 +215,20 @@ export function HandoffCard(props: { item: Handoff; onOpenUrl: (url: string) => 
             </div>
           )}
         </Show>
-        <Show when={!startingBuild(h())}>
+        <Show
+          when={h().detail.writing}
+          fallback={
+            <details class="ho-exact">
+              <summary>What it was asked</summary>
+              <pre>{h().text}</pre>
+            </details>
+          }
+        >
+          <Button kind="quiet" onClick={() => stopWriting(h().id)}>
+            Stop
+          </Button>
+        </Show>
+        <Show when={!h().detail.writing && !startingBuild(h())}>
           <Actions item={h()} />
         </Show>
       </section>

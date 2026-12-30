@@ -21,6 +21,7 @@ import { attempt } from "./data";
 import { useSize } from "./parts";
 import { target } from "./places";
 import { keysOf, type ShortcutId } from "./shortcuts";
+import { useStripMotion } from "./strip-motion";
 import type { ShellActions } from "./types";
 import { enterMode } from "./way-back";
 
@@ -51,6 +52,10 @@ export function ModeStrip(props: { actions: ShellActions }) {
     return spaces().filter((s) => s.id === here()?.id || near.has(s.id));
   });
   const rest = () => spaces().filter((s) => !shown().includes(s));
+  useStripMotion(
+    () => root,
+    createMemo(() => [here()?.id, ...spaces().map((s) => s.id)].join(" ")),
+  );
 
   const menu = (at: HTMLElement | MouseEvent, space: Space) => {
     const open = space.id === here()?.id;

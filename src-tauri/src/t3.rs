@@ -3,6 +3,7 @@
 //! has no capability and reaches nothing of Nagi. `src/features/t3` is the other half.
 mod ahead;
 mod asks;
+mod assistants;
 mod keys;
 #[cfg_attr(feature = "cef", path = "cef/t3.rs")]
 mod native;
@@ -108,6 +109,9 @@ pub struct Look {
     modes: Vec<Mode>,
     /// Projects of another mode of Nagi than the one the person is in, by workspace.
     aside: Vec<String>,
+    /// What waits for the person in a new conversation, as in the settings.
+    #[serde(default)]
+    waits: Option<String>,
     /// The assistant that is usual in Nagi's settings, by Nagi's name for it.
     #[serde(default)]
     usual: Option<String>,
@@ -191,6 +195,9 @@ pub fn t3_start(
 }
 
 fn started(answer: &Value) -> Result<String> {
+    if let Some(problem) = assistants::not_ready(answer) {
+        return Err(problem);
+    }
     match (answer["threadId"].as_str(), answer["problem"].as_str()) {
         (Some(id), _) => Ok(id.to_owned()),
         (_, Some("no-agent")) => Err(AppError::Unavailable(
@@ -253,7 +260,7 @@ pub fn start_task(app: &AppHandle, task: &str, start: TaskStart) -> Result<()> {
             start.text,
             Vec::new(),
             Some(Model {
-                provider: agent_named(&start.provider).into(),
+                provider: assistants::agent_named(&start.provider).into(),
                 model: start.model,
             }),
             Some(start.permissions),
@@ -264,19 +271,13 @@ pub fn start_task(app: &AppHandle, task: &str, start: TaskStart) -> Result<()> {
     Ok(())
 }
 
-/// What Build calls an assistant of Nagi's. The same list is in `src/features/handoff/service.ts`.
-fn agent_named(provider: &str) -> &str {
-    match provider {
-        "claude" => "claudeAgent",
-        "gemini" => "antigravity",
-        other => other,
-    }
-}
-
 /// Acts in a conversation that is there.
 fn on_thread(app: &AppHandle, body: &Value) -> Result<()> {
     let live = server::reach(app)?;
     let answer = server::post(&live, "/api/nagi/thread", body)?;
+    if let Some(problem) = assistants::not_ready(&answer) {
+        return Err(problem);
+    }
     if answer["problem"] == "gone" {
         return Err(AppError::NotFound(
             "That conversation is no longer in Build.".into(),
@@ -350,6 +351,14 @@ pub fn t3_page(app: AppHandle, thread_id: String, path: String) -> Result<page::
     page::open(&app, &thread_id, &path)
 }
 
+/// Has Build show where an assistant is set up and signed in to.
+#[tauri::command(async)]
+pub fn t3_assistant(app: AppHandle, provider: String) -> Result<()> {
+    let at = assistants::settings_of(&provider)?;
+    view::go(&app, &json!({ "at": at }));
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub fn t3_show(app: AppHandle, window: tauri::Window, bounds: Bounds, under: bool) -> Result<bool> {
     view::show(&app, &window, bounds, under)
@@ -373,6 +382,11 @@ pub fn t3_sidebar(app: AppHandle) {
 #[tauri::command(async)]
 pub fn t3_snapshot(app: AppHandle) -> Result<Option<String>> {
     view::snapshot(&app)
+}
+
+#[tauri::command(async)]
+pub fn t3_keepsake(app: AppHandle) -> Result<Option<String>> {
+    view::keepsake(&app)
 }
 
 #[tauri::command(async)]

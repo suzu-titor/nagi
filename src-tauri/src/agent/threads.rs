@@ -430,6 +430,8 @@ pub struct ProviderInfo {
     /// How hard it can think when no model is chosen.
     pub efforts: &'static [&'static str],
     pub models: Vec<ModelInfo>,
+    /// What the model is called that it takes by itself, where it says so.
+    pub own_model: Option<String>,
     /// "connected" | "connect" | "setup_required" | "unavailable"
     pub state: &'static str,
     /// Account or plan reported by the tool's own status command.

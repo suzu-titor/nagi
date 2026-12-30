@@ -68,7 +68,7 @@ async function open(ai: typeof core.ai = {}) {
   for (const tab of core.tabs.filter((t) => t.workspaceId === harbour.id)) core.load(tab.id);
   fireEvent.click(button("Ask Nagi"));
   await screen.findByRole("textbox", { name: "Ask a question" });
-  await waitFor(() => expect(button(/Claude Code/)).toBeTruthy());
+  await waitFor(() => expect(button(/Claude/)).toBeTruthy());
 }
 
 beforeEach(() => {

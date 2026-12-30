@@ -13,13 +13,16 @@ pub mod grok;
 pub mod groups;
 mod handshake;
 pub mod history;
+pub mod known;
 pub mod limits;
 pub mod place;
 pub(crate) mod process;
+pub mod prompts;
 pub mod protocol;
 pub mod queue;
 pub mod quick;
 pub mod rail;
+mod reading;
 mod recover;
 pub(crate) mod review;
 mod runs;
@@ -27,6 +30,7 @@ pub mod schedule;
 mod sending;
 pub mod session;
 pub mod setup;
+pub mod signin;
 pub mod threads;
 pub mod timed;
 mod timeline;
@@ -49,6 +53,7 @@ use serde_json::json;
 #[cfg(test)]
 use std::sync::Arc;
 use std::{
+    cell::RefCell,
     ffi::OsString,
     io::Read,
     path::{Path, PathBuf},
@@ -108,8 +113,29 @@ fn find_program(name: &str, path: Option<OsString>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// Where its own installer puts it. A program that runs already does not hear that the PATH has
+/// a new folder, and Nagi may have installed it a moment ago.
+fn own_folder(provider: Provider) -> Option<PathBuf> {
+    // The tests bring a PATH of their own, and what is on this PC is not in it.
+    if std::env::var_os("NAGI_ONLY_PATH").is_some() {
+        return None;
+    }
+    let home = found::home()?;
+    Some(match provider {
+        Provider::Claude => home.join(".local").join("bin"),
+        Provider::Codex => PathBuf::from(std::env::var_os("APPDATA")?).join("npm"),
+        Provider::Grok => home.join(".grok").join("bin"),
+        Provider::Gemini => {
+            let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+            local.join("agy").join("bin")
+        }
+        Provider::Kimi => home.join(".kimi-code").join("bin"),
+    })
+}
+
 pub(crate) fn locate(provider: Provider) -> Option<PathBuf> {
-    find_program(provider.program(), std::env::var_os("PATH"))
+    let (name, path) = (provider.program(), std::env::var_os("PATH"));
+    find_program(name, path).or_else(|| find_program(name, Some(own_folder(provider)?.into())))
 }
 
 /// A quiet child process that does not believe it is nested in another agent
@@ -400,28 +426,55 @@ pub(crate) fn probe_both(
 }
 
 #[tauri::command(async)]
-pub fn agent_providers() -> Vec<ProviderInfo> {
+pub fn agent_providers(app: AppHandle, anew: Option<bool>) -> Vec<ProviderInfo> {
+    if anew == Some(true) {
+        known::forget(&app);
+    }
     let check = |p: Provider| {
+        // What it said about its models, when that was asked for the sign-in already.
+        let said = RefCell::new(None::<String>);
         let info = |installed: bool,
                     state: &'static str,
                     account: Option<String>,
                     version: Option<String>,
                     reason: Option<String>| {
+            let mut own_model = None;
             let mut models = match (locate(p), &version, state) {
-                (Some(program), Some(version), "connected") => models_of(p, &program, version),
-                _ if p == Provider::Claude => ask::claude_models(),
+                (Some(program), Some(version), "connected") => match (p, &*said.borrow()) {
+                    (Provider::Claude, _) => {
+                        let said = known::claude(&app, &program, version).unwrap_or_default();
+                        let (own, models) = ask::claude_models(&said);
+                        own_model = own;
+                        if models.is_empty() {
+                            ask::claude_names()
+                        } else {
+                            models
+                        }
+                    }
+                    (Provider::Grok, Some(said)) => {
+                        own_model = ask::grok_default(said);
+                        ask::grok_models(said)
+                    }
+                    (Provider::Gemini, Some(said)) => ask::gemini_models(said),
+                    (Provider::Kimi, Some(said)) => ask::kimi_models(said),
+                    _ => models_of(p, &program, version),
+                },
+                _ if p == Provider::Claude => ask::claude_names(),
                 _ => Vec::new(),
             };
-            // The person can change this in Codex at any time, so it is not kept with the list.
-            if p == Provider::Codex && codex_is_fast() {
-                for fast in models.iter_mut().filter_map(|m| m.fast.as_mut()) {
-                    fast.usual = true;
+            // The person can change these in Codex at any time, so they are not kept with the list.
+            if p == Provider::Codex {
+                let set = codex_settings();
+                if ask::codex_is_fast(&set) {
+                    for fast in models.iter_mut().filter_map(|m| m.fast.as_mut()) {
+                        fast.usual = true;
+                    }
                 }
+                own_model = ask::codex_default(&set, &models);
             }
             let reading_reason = match p {
-                Provider::Claude | Provider::Grok => reason.clone(),
-                Provider::Codex => Some(ask::CODEX_READING_REASON.into()),
                 Provider::Gemini => Some(ask::GEMINI_READING_REASON.into()),
+                _ => reason.clone(),
             };
             ProviderInfo {
                 id: p.id(),
@@ -434,6 +487,7 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 asks_edits: true,
                 efforts: ask::efforts(p, None),
                 models,
+                own_model,
                 state,
                 account,
                 installed,
@@ -467,7 +521,18 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
                 );
             }
         };
-        match setup::check_auth(p, &program, PROBE_TIMEOUT) {
+        let auth = match p {
+            Provider::Grok | Provider::Gemini | Provider::Kimi => {
+                let Some((auth, words)) = known::ask(&app, p, &program, &version) else {
+                    let reason = format!("{} has not answered yet.", p.name());
+                    return info(true, "checking", None, Some(version), Some(reason));
+                };
+                said.replace(Some(words));
+                auth
+            }
+            _ => setup::look(p, &program, PROBE_TIMEOUT).0,
+        };
+        match auth {
             setup::AuthCheck::Connected(account) => {
                 info(true, "connected", account, Some(version), None)
             }
@@ -488,24 +553,20 @@ pub fn agent_providers() -> Vec<ProviderInfo> {
             ),
         }
     };
-    let mut found: Vec<ProviderInfo> = std::thread::scope(|s| {
+    std::thread::scope(|s| {
         Provider::ALL
             .map(|p| s.spawn(move || check(p)))
             .into_iter()
             .filter_map(|t| t.join().ok())
             .collect()
-    });
-    found.push(kimi(
-        find_program("kimi", std::env::var_os("PATH")).is_some(),
-    ));
-    found
+    })
 }
 
-fn codex_is_fast() -> bool {
+fn codex_settings() -> String {
     let folder = std::env::var_os("CODEX_HOME").map(PathBuf::from);
     let folder = folder.or_else(|| found::home().map(|h| h.join(".codex")));
     let said = folder.and_then(|f| std::fs::read_to_string(f.join("config.toml")).ok());
-    said.is_some_and(|said| ask::codex_is_fast(&said))
+    said.unwrap_or_default()
 }
 
 /// The models a provider's own program lists. That can take it seconds, so a list is read once
@@ -525,9 +586,11 @@ fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo
         read(&said)
     };
     let found = match provider {
-        Provider::Claude => return ask::claude_models(),
+        Provider::Claude => return ask::claude_names(),
         Provider::Grok => ask(&["models"], ask::grok_models),
         Provider::Gemini => ask(&["models"], ask::gemini_models),
+        // They come with the look for the sign-in.
+        Provider::Kimi => return Vec::new(),
         Provider::Codex => std::thread::scope(|s| {
             // The list for this account, or else the one that came with the program.
             let own = s.spawn(|| ask(&["debug", "models"], ask::codex_models));
@@ -544,33 +607,6 @@ fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo
         KNOWN.lock().unwrap().push((key, found.clone()));
     }
     found
-}
-
-/// Listed so that nobody wonders where it is. Nagi never starts it.
-fn kimi(installed: bool) -> ProviderInfo {
-    let reason = if installed {
-        "Kimi Code isn't supported in Nagi yet."
-    } else {
-        "Kimi Code is not installed on this computer."
-    };
-    ProviderInfo {
-        id: "kimi",
-        name: "Kimi Code",
-        available: false,
-        version: None,
-        reason: Some(reason.into()),
-        reading_reason: Some(reason.into()),
-        helpers_reason: None,
-        asks_edits: false,
-        efforts: &[],
-        models: Vec::new(),
-        state: "unavailable",
-        account: None,
-        installed,
-        install_command: None,
-        login_command: None,
-        billing_note: None,
-    }
 }
 
 /// The same texts that the agents are given before a message.

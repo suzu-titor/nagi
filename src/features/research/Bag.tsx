@@ -18,6 +18,7 @@ import { handoffs } from "../handoff/state";
 import { saying } from "../handoff/words";
 import {
   bookMenu,
+  HiddenMark,
   MiniCover,
   NotebookCover,
   PageOut,
@@ -430,6 +431,7 @@ export function Bag(props: { onReload?: () => void }) {
                 </span>
               </Show>
               <span>{nameOf(b())}</span>
+              <HiddenMark book={b()} />
             </strong>
             <Show when={written()}>{(line) => <span class="bag-excerpt">{line()}</span>}</Show>
             <small class="bag-counts">
@@ -484,6 +486,7 @@ export function Bag(props: { onReload?: () => void }) {
                 </span>
               </Show>
               <span>{nameOf(b())}</span>
+              <HiddenMark book={b()} />
             </strong>
             <Show when={written()}>{(line) => <span class="bag-row-excerpt">{line()}</span>}</Show>
           </span>

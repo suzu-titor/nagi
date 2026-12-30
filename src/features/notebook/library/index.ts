@@ -8,6 +8,7 @@ export {
 export { Cover, NotebookCover } from "./Cover";
 export { CoverFields, type CoverLook, changedCover, lookOf } from "./CoverFields";
 export { freshCover } from "./choices";
+export { HiddenMark } from "./HiddenMark";
 export { Library } from "./Library";
 export { MiniCover } from "./MiniCover";
 export { PageOut } from "./PageOut";

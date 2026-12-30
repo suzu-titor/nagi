@@ -4,10 +4,12 @@ export { type Command, CommandPalette } from "./CommandPalette";
 export { Dialog } from "./Dialog";
 export { Icon, type IconName } from "./Icon";
 export { closeMenu, MenuHost, type MenuItem, openMenu } from "./Menu";
+export type { GlideStart } from "./motion";
 export {
   after,
   appear,
   crossfade,
+  glide,
   leave,
   panelMotion,
   play,

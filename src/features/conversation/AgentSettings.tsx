@@ -3,6 +3,7 @@ import { settings } from "../../lib/app-state";
 import type { RunMode } from "../../lib/contracts";
 import { AI, type Ai, HELPER_LIMITS, MOST_BUILDS } from "../../lib/prefs/ai";
 import { ProvidersList } from "../providers";
+import { calledIn, defaultOf } from "../providers/names";
 import { Choice, Group, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
 import { PLACES, placeWords } from "./place";
@@ -36,8 +37,8 @@ function Who(props: {
     const list = (providers() ?? [])
       .filter((p) => whyNot(p, props.mode) === null)
       .flatMap((p) => [
-        { value: key(p.id, null), label: p.name },
-        ...p.models.map((m) => ({ value: key(p.id, m.id), label: fullName(p, m.id) })),
+        { value: key(p.id, null), label: defaultOf(p, props.mode) },
+        ...p.models.map((m) => ({ value: key(p.id, m.id), label: fullName(p, m.id, props.mode) })),
       ]);
     const now = key(props.provider, props.model);
     // A choice that can't be used right now stays visible, so it is clear what is wrong.
@@ -47,7 +48,10 @@ function Who(props: {
         : [{ value: now, label: `${nameOf(props.provider)}, not available now` }];
     return [{ value: "", label: "The first that is ready" }, ...list, ...kept];
   };
-  const nameOf = (id: string | null) => providers()?.find((p) => p.id === id)?.name ?? id ?? "";
+  const nameOf = (id: string | null) => {
+    const p = providers()?.find((one) => one.id === id);
+    return p ? calledIn(p, props.mode) : (id ?? "");
+  };
   return (
     <Choice
       label={props.label}

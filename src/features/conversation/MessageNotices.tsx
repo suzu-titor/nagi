@@ -1,7 +1,8 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import { Button } from "../../ui";
+import { calledIn } from "../providers/names";
 import { type Blocked, leaveEarlier } from "./message";
-import { addContext, type newRecipient, notice, setNotice, share } from "./state";
+import { addContext, draft, type newRecipient, notice, setNotice, share } from "./state";
 
 /** What the person should know before this message goes, above the box it stands in. */
 export function MessageNotices(props: {
@@ -62,7 +63,8 @@ export function MessageNotices(props: {
         {(next) => (
           <div class="cv-notice" role="alert">
             <span>
-              {next().provider.name} has not seen all of this conversation. Sending shares{" "}
+              {calledIn(next().provider, draft().mode)} has not seen all of this conversation.
+              Sending shares{" "}
               {next().keys.length === 1 ? "1 earlier item" : `${next().keys.length} earlier items`}{" "}
               with it.
             </span>
@@ -71,7 +73,7 @@ export function MessageNotices(props: {
               class="cv-link"
               onClick={() => share(next().provider.id, next().keys)}
             >
-              Share with {next().provider.name}
+              Share with {calledIn(next().provider, draft().mode)}
             </button>
             <button type="button" class="cv-link" onClick={leaveEarlier}>
               Leave earlier messages out

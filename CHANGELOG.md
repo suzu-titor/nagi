@@ -10,12 +10,15 @@ sentence that stands for the rest.
 - Begin with what you are here for. The start screen has Internet for just browsing, Study, Work, and any mode you make, with its own name, icon and colour.
 - Each mode keeps its own tabs, notes and conversations, and holds projects. Those you have now are in Work.
 - One press to another mode. They stand at the top of the sidebar, Ctrl+Shift with a number opens one, and it comes back as you left it.
+- Modes glide. The colour, the name and the projects move over together, and not at all if you prefer less motion.
 - Projects are containers in the sidebar. Fold them, drag tabs from one to another, and see where an agent is at work.
 - Agents go on while you are elsewhere. The corner says who needs you, lets you answer, and leads there and back.
 - Put a mode or a project away, and bring it back. Removing a mode never deletes a project, and can be undone for 30 days.
 - You Time is now part of modes. Its tabs and notes are in Internet.
 
 ### 🧵 From reading to building
+
+- Ask for a build and a separate research in one message. Each gets its own prompt and progress card. Read or change the prompts before sending, or go back to your own words.
 
 - Just ask. When your question is about the page beside it, the page goes along by itself, and the line above the message says so.
 - Ask for research and read the answer right there, with its sources. The conversation knows it from then on.
@@ -26,6 +29,8 @@ sentence that stands for the rest.
 
 ### 🎒 The Bag
 
+- Bring everything along on the first start. Browsers, T3 Code threads, Obsidian vaults, a Notion export and your password manager are all on one page. Vaults are found by themselves, and one press brings them over.
+- Hide a notebook from AI. Right-click it and choose Hide from AI: no assistant reads its pages, sources or highlights from then on, not in Ask, Research or Build. What you sent before stays in those conversations.
 - Every project has one Bag for its notebooks. Notebooks hold your pages, your research and their sources.
 - Pin, reorder, archive, copy or move a notebook, also to another project or mode.
 - Drag a notebook, a page or a source into a conversation, and it goes along.
@@ -34,6 +39,8 @@ sentence that stands for the rest.
 
 - Build is now T3 Code, the open source workspace for coding agents, built into Nagi. Its conversations are part of your projects.
 - See what a turn changed, keep it, or undo only its files. Your conversation stays, and so do lines you changed since.
+- Build comes in smoothly. It fades in as you left it, and nothing is empty in between.
+- Build starts sooner. Nagi gets it ready while your PC has little to do, and has it running already if you used it in the last week.
 - A page a build made keeps its address. Its tab works after a restart, remembers what you ticked, and shows an undo at once.
 - Fewer questions. A build you start from Browse changes the files of its own project by itself, and asks before it runs anything.
 - Folders without Git work too. There is nothing to set up and no first commit to make.
@@ -44,11 +51,14 @@ sentence that stands for the rest.
 ### 🎵 Play and keep at hand
 
 - A player in the sidebar. It shows what plays in a tab you are not looking at: pause it, skip, move along, change the volume, or let the video float over everything.
-- Your sites as tiles. Right-click a tab, choose Add site as a tile, and it stays at the top of the sidebar.
+- Your sites as tiles. Right-click a tab, choose Pin tab, and it becomes a tile at the top of the sidebar.
 
 ### 🛠️ More for Build
 
 - Builds on a schedule. Say what should be done and when, and Nagi does it while it is open.
+- Sign in like anywhere else. Press Connect, the company's own page opens in a window, and Nagi notices when you are done. One sign-in counts for Browse, Research and Build.
+- ChatGPT and Kimi answer in Browse and Research too, beside Claude and Grok. Their tools are off there, and Nagi checks that first.
+- See which version answers, such as Opus 5.6, and choose an earlier one.
 - Each assistant wears its real logo. Claude, OpenAI, Grok, Gemini and Kimi are told apart at a glance.
 - Usage at a glance. See how much of each plan is used and when it starts anew.
 - Tools for your builds. Give them servers of your own, and type $ for skills.
@@ -63,6 +73,10 @@ sentence that stands for the rest.
 - Password managers see the page in front of you, so 1Password can fill it. Their window opens at once the second time.
 - 1Password, Bitwarden and Proton Pass also work in the pages that open with Nagi. They were started twice and lost the pages in between.
 - Nagi no longer freezes for good when a page moves on in the very moment it is being read.
+- Grok works in Build with the sign-in it has. Gemini is there too, and Nagi leads you to the one sign-in it needs.
+- Your assistants are found sooner. Nagi no longer waits for the slowest one before you can ask.
+- The assistant you chose is the one that answers. Another one never takes its place without a word.
+- A build that takes long to begin is never started twice, and a message that could not go is put back beside what you wrote since.
 - An answer you wrote to a build arrives also when another request comes at that moment.
 - An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
 

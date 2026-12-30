@@ -7,7 +7,9 @@ import { createSignal, For, onMount, Show } from "solid-js";
 import type { AgentProvider } from "../../lib/contracts";
 import { Button } from "../../ui";
 import { ProviderMark } from "../conversation/ProviderMark";
+import { accountName } from "./names";
 import { SetupTerminal } from "./SetupTerminal";
+import { SignIn } from "./SignIn";
 import {
   capabilitiesSummary,
   connectedProviders,
@@ -35,14 +37,14 @@ export function ProvidersList(props: {
 }) {
   /** Provider whose official installer command is being reviewed before running. */
   const [confirmInstall, setConfirmInstall] = createSignal<AgentProvider["id"] | null>(null);
-  /** Provider currently running an official install or sign-in in Nagi's setup terminal. */
+  /** The one that is being installed or signed in to. */
   const [active, setActive] = createSignal<ActiveSetup | null>(null);
 
   onMount(() => {
     if (!providers()) void loadProviders().catch(() => {});
   });
 
-  const checkAgain = () => void loadProviders().catch(() => {});
+  const checkAgain = () => void loadProviders(true).catch(() => {});
   const connected = () => connectedProviders();
   const usual = () => usualProviderId();
 
@@ -51,19 +53,23 @@ export function ProvidersList(props: {
     setActive({ id: provider.id, action });
   };
 
-  const finishSetup = (provider: AgentProvider, action: "install" | "login", ok: boolean) => {
-    void loadProviders()
-      .then((list) => {
-        const updated = list.find((p) => p.id === provider.id);
-        if (!updated) return;
-        const st = providerState(updated);
-        if (action === "login" && st === "connected") {
-          setActive(null);
-        } else if (action === "install" && ok && (st === "connect" || st === "connected")) {
-          setActive(null);
-        }
-      })
-      .catch(() => {});
+  const lookAgain = async (id: AgentProvider["id"]) => {
+    const list = await loadProviders(true).catch(() => []);
+    const now = list.find((p) => p.id === id);
+    return now && providerState(now);
+  };
+  /** Installing it is only half of the way, so the sign-in follows by itself. */
+  const installed = async (id: AgentProvider["id"], ok: boolean) => {
+    if (!ok) return;
+    const state = await lookAgain(id);
+    if (active()?.id !== id || state === "setup_required" || state === "unavailable") return;
+    setActive(state === "connect" ? { id, action: "login" } : null);
+  };
+  const signedIn = async (id: AgentProvider["id"]) => {
+    const state = await lookAgain(id);
+    const connected = state === "connected" || state === "checking";
+    if (connected && active()?.id === id) setActive(null);
+    return connected;
   };
 
   const detail = (p: AgentProvider) => {
@@ -102,38 +108,40 @@ export function ProvidersList(props: {
       >
         {(list) => (
           <ul class="pr-rows" aria-label="AI assistants">
-            <For each={list()}>
-              {(p) => {
-                const st = () => providerState(p);
-                const isUsual = () => st() === "connected" && usual() === p.id;
-                const confirming = () => confirmInstall() === p.id;
-                const running = () => active()?.id === p.id;
+            {/* By name: a row keeps its sign-in while Nagi looks at them all again. */}
+            <For each={list().map((one) => one.id)}>
+              {(id) => {
+                const p = () => list().find((one) => one.id === id) as AgentProvider;
+                const st = () => providerState(p());
+                const isUsual = () => st() === "connected" && usual() === p().id;
+                const confirming = () => confirmInstall() === p().id;
+                const running = () => active()?.id === p().id;
 
                 return (
-                  <li class="pr-row" data-provider={p.id} data-state={st()}>
+                  <li class="pr-row" data-provider={p().id} data-state={st()}>
                     <div class="pr-row-main">
                       <div class="pr-mark">
-                        <ProviderMark id={p.id} />
+                        <ProviderMark id={p().id} />
                       </div>
                       <div class="pr-info">
                         <div class="pr-title">
-                          <span class="pr-name">{p.name}</span>
+                          <span class="pr-name">{accountName(p())}</span>
                           <span class="pr-badge" data-state={st()}>
                             <span class="pr-dot" aria-hidden="true" />
                             {stateLabel(st())}
                           </span>
-                          <Show when={p.version}>
+                          <Show when={p().version}>
                             {(ver) => <span class="pr-ver">{ver()}</span>}
                           </Show>
                         </div>
-                        <p class="pr-detail">{detail(p)}</p>
+                        <p class="pr-detail">{detail(p())}</p>
                       </div>
                       <div class="pr-actions">
                         <Show when={st() === "connected" && connected().length > 1}>
                           <Button
                             kind={isUsual() ? "plain" : "quiet"}
                             aria-pressed={isUsual()}
-                            onClick={() => void setUsualProvider(p)}
+                            onClick={() => void setUsualProvider(p())}
                           >
                             {isUsual() ? "Default" : "Set as default"}
                           </Button>
@@ -141,20 +149,20 @@ export function ProvidersList(props: {
                         <Show when={st() === "connected" && connected().length === 1}>
                           <span class="pr-usual-tag">Default</span>
                         </Show>
-                        <Show when={st() === "connect" && p.loginCommand}>
+                        <Show when={st() === "connect" && p().loginCommand}>
                           <Button
                             kind="primary"
                             disabled={running()}
-                            onClick={() => startSetup(p, "login")}
+                            onClick={() => startSetup(p(), "login")}
                           >
                             Connect
                           </Button>
                         </Show>
-                        <Show when={st() === "setup_required" && p.installCommand}>
+                        <Show when={st() === "setup_required" && p().installCommand}>
                           <Button
                             disabled={running()}
                             aria-expanded={confirming()}
-                            onClick={() => setConfirmInstall(confirming() ? null : p.id)}
+                            onClick={() => setConfirmInstall(confirming() ? null : p().id)}
                           >
                             Install
                           </Button>
@@ -162,19 +170,19 @@ export function ProvidersList(props: {
                       </div>
                     </div>
 
-                    <Show when={confirming() && p.installCommand}>
+                    <Show when={confirming() && p().installCommand}>
                       {(cmd) => (
-                        <section class="pr-confirm" aria-label={`Install ${p.name}`}>
+                        <section class="pr-confirm" aria-label={`Install ${p().name}`}>
                           <p>
-                            Nagi will run {p.name}'s official installer for your user account,
+                            Nagi will run {p().name}'s official installer for your user account,
                             without administrator rights:
                           </p>
                           <code class="pr-cmd">{cmd()}</code>
-                          <Show when={p.billingNote}>
+                          <Show when={p().billingNote}>
                             {(note) => <p class="pr-bill">{note()}</p>}
                           </Show>
                           <div class="pr-confirm-buttons">
-                            <Button kind="primary" onClick={() => startSetup(p, "install")}>
+                            <Button kind="primary" onClick={() => startSetup(p(), "install")}>
                               Run installer
                             </Button>
                             <Button kind="quiet" onClick={() => setConfirmInstall(null)}>
@@ -187,12 +195,22 @@ export function ProvidersList(props: {
 
                     <Show when={running() && active()}>
                       {(setup) => (
-                        <SetupTerminal
-                          provider={p}
-                          action={setup().action}
-                          onDone={(ok) => finishSetup(p, setup().action, ok)}
-                          onClose={() => setActive(null)}
-                        />
+                        <Show
+                          when={setup().action === "login"}
+                          fallback={
+                            <SetupTerminal
+                              provider={p()}
+                              onDone={(ok) => void installed(p().id, ok)}
+                              onClose={() => setActive(null)}
+                            />
+                          }
+                        >
+                          <SignIn
+                            provider={p()}
+                            onDone={() => signedIn(p().id)}
+                            onClose={() => setActive(null)}
+                          />
+                        </Show>
                       )}
                     </Show>
                   </li>
@@ -211,8 +229,8 @@ export function ProvidersList(props: {
           </p>
         </Show>
         <p class="pr-privacy-note">
-          Sign-in runs through each provider's own official tool. Nagi never asks for third-party
-          passwords or reads cookies. Separate API keys are billed directly by their provider.
+          You sign in on each company's own page. Nagi never sees your password or reads that page,
+          and uses the subscription you already have.
         </p>
         <div class="pr-foot-bar">
           <Button kind="quiet" disabled={providersLoading()} onClick={checkAgain}>

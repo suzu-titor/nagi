@@ -210,18 +210,31 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
    );
  }
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..449724cae8d76ad9fe57871b7aa9a92dc01653f4 100644
+index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..cf9b5d45a9889fcae9d8b65648e8fba0bbc8fe37 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -264,6 +264,7 @@ import {
+@@ -264,6 +264,8 @@ import {
    threadHandoffSendBlockReason,
    useThreadHandoffBannerItem,
  } from "./chat/ThreadHandoffBanner";
 +import { useReviewBanner } from "../nagi/review";
++import { nagiWaits } from "../nagi/usual";
  import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
  import { ComposerContextPermissions } from "./ComposerContextPermissions";
  import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
-@@ -2158,7 +2159,9 @@ export default function ChatView(props: ChatViewProps) {
+@@ -1220,8 +1222,9 @@ export default function ChatView(props: ChatViewProps) {
+   const [, setThreadErrorBannerDismissTick] = useState(0);
+   const threadErrorIsServerRuntimeError =
+     localServerError === null && visibleThreadError === serverRuntime?.lastError;
+-  const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
+-    .settings.defaultRuntimeMode;
++  const defaultRuntimeMode = nagiWaits.or(
++    resolveProjectSettings(settings, activeThread?.projectId ?? null).settings.defaultRuntimeMode,
++  );
+   const runtimeMode =
+     composerRuntimeMode ??
+     (isServerThread ? activeThread?.runtimeMode : undefined) ??
+@@ -2158,7 +2161,9 @@ export default function ChatView(props: ChatViewProps) {
    const diffAvailable =
      isGitRepo ||
      (activeProject?.trackedFolders?.length ?? 0) > 0 ||
@@ -232,7 +245,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..449724cae8d76ad9fe57871b7aa9a92d
    // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
    const showProviderSubagentBar = isProviderSubagent;
    const composerMounted = !showProviderSubagentBar;
-@@ -3211,8 +3214,17 @@ export default function ChatView(props: ChatViewProps) {
+@@ -3211,8 +3216,17 @@ export default function ChatView(props: ChatViewProps) {
      messages,
    );
    const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
@@ -251,7 +264,7 @@ index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..449724cae8d76ad9fe57871b7aa9a92d
      const fallbackSelection = draftFallback?.selection;
      const defaultSelection =
        draftDefaultModelSelection ??
-@@ -4253,6 +4265,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4253,6 +4267,7 @@ export default function ChatView(props: ChatViewProps) {
                originThreadEnvironmentId={originRef?.environmentId}
                originThreadId={originRef?.threadId}
                rightPanelOpen={inlineRightPanelOwnsTitleBar}
@@ -629,6 +642,31 @@ index c5ed19bce0f0c20dfd506c2cfc9f68d2f7cb2b54..04fc879aab704ebf04a4a131a6628c35
          ...(secretAvailable
            ? ([
                {
+diff --git a/apps/web/src/components/chat/usePullRequestDraftThread.ts b/apps/web/src/components/chat/usePullRequestDraftThread.ts
+index 3990e070f604000e0aab82707588159d3b24cc5a..9a0fa2b23ac10cfc57606681e43a5e35e1909da4 100644
+--- a/apps/web/src/components/chat/usePullRequestDraftThread.ts
++++ b/apps/web/src/components/chat/usePullRequestDraftThread.ts
+@@ -20,6 +20,7 @@ import {
+   DraftId,
+ } from "../../composerDraftStore";
+ import { openPullRequestThreadDialog } from "./ChatOverlayHosts";
++import { nagiWaits } from "../../nagi/usual";
+ interface PullRequestDraftThreadInput {
+   readonly routeKind: "server" | "draft";
+   readonly draftId: DraftId | null;
+@@ -119,8 +120,10 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
+     setLogicalProjectDraftThreadId(logicalProjectKey, activeProjectRef, nextDraftId, {
+       threadId: nextThreadId,
+       createdAt: new Date().toISOString(),
+-      runtimeMode: resolveProjectSettings(settings, activeProject.id, activeProject).settings
+-        .defaultRuntimeMode,
++      runtimeMode: nagiWaits.or(
++        resolveProjectSettings(settings, activeProject.id, activeProject).settings
++          .defaultRuntimeMode,
++      ),
+       interactionMode: DEFAULT_INTERACTION_MODE,
+       ...input,
+     });
 diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
 index d231164a8ae9c4f69138adad79f132d2591e6dc3..e6ca1bdc64b2c27ea614cf9b2ddbc6b71fb00f9c 100644
 --- a/apps/web/src/components/files/FilePreviewPanel.tsx
@@ -828,6 +866,37 @@ index 5f0f1b5f39ccc338bf5c878ab293c9b813efc22e..979257290fc1e7586f69572bd77c8975
          />
        }
      >
+diff --git a/apps/web/src/components/settings/ProviderInstanceParts.tsx b/apps/web/src/components/settings/ProviderInstanceParts.tsx
+index 3b3372bf2baae08c02faaf0ba60fa91b40adb95f..1c5279f508bef4454b750104ae3151200f8269d1 100644
+--- a/apps/web/src/components/settings/ProviderInstanceParts.tsx
++++ b/apps/web/src/components/settings/ProviderInstanceParts.tsx
+@@ -33,6 +33,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { Spinner } from "../ui/spinner";
+ import { Switch } from "../ui/switch";
+ import { SettingResetButton } from "./settingsLayout";
++import { hasOfficialLogo } from "../../nagi/OfficialLogo";
+ 
+ export interface ProjectOverrideControl {
+   readonly overridden: boolean;
+@@ -80,6 +81,7 @@ export function providerInstanceView(
+ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderInstanceConfig }) {
+   const accentColor = normalizeProviderAccentColor(instance.accentColor);
+   const local = readProviderConfigText(instance.config, "source") === "local";
++  const icon = readProviderConfigText(instance.config, "registryIconUrl");
+   return (
+     <ProviderInstanceIcon
+       driverKind={instance.driver}
+@@ -89,9 +91,7 @@ export function ProviderTitleIcon({ instance }: { readonly instance: ProviderIns
+         local ? undefined : (readProviderConfigText(instance.config, "agentId") ?? undefined)
+       }
+       acpRegistryIconUrl={
+-        local
+-          ? undefined
+-          : (readProviderConfigText(instance.config, "registryIconUrl") ?? undefined)
++        local && hasOfficialLogo(icon ?? null) === null ? undefined : (icon ?? undefined)
+       }
+       showBadge={Boolean(accentColor)}
+       className="h-5 min-w-5"
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
 index 7cb7dc2b2e2abb8acacf48bc73791315e9331c24..bf619e6370c6d541c9be77900a07c4f90bd95a5f 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
@@ -1272,6 +1341,27 @@ index 987c4c09a91156d50d6cf1396f20cfc88adf4ad3..901ba6ef9633ed6946aefe52f17eee30
          </span>
          {context ? <span className="text-sm">{context}</span> : null}
        </div>
+diff --git a/apps/web/src/hooks/useHandleNewThread.ts b/apps/web/src/hooks/useHandleNewThread.ts
+index 47717dff7eb9a89547e74b11ded01ca36481f3a0..2318b44d756c25125ad348d54d7f32251682388c 100644
+--- a/apps/web/src/hooks/useHandleNewThread.ts
++++ b/apps/web/src/hooks/useHandleNewThread.ts
+@@ -60,6 +60,7 @@ import { useThreadRouteTarget } from "./useThreadRouteTarget";
+ import { readUnloadedThreadCount } from "../state/olderSettledShelf";
+ import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
+ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
++import { nagiWaits } from "../nagi/usual";
+ 
+ export const LAST_USED_PROJECT_STORAGE_KEY = "t3code:last-used-project:v1";
+ export const lastUsedProjectKeySchema = Schema.NullOr(Schema.String);
+@@ -205,7 +206,7 @@ export function createNewThreadHandler(router: AnyRouter) {
+     const projectDefaultModelSelection = fallbackResolution.fallback
+       ? fallbackResolution.selection
+       : configuredDefaultModelSelection;
+-    const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
++    const defaultRuntimeMode = nagiWaits.or(projectSettings.settings.defaultRuntimeMode);
+     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>
+       resolveNewThreadModelSelectionOverride({
+         projectDefaultSelection: projectDefaultModelSelection ?? null,
 diff --git a/apps/web/src/i18n/runtime.ts b/apps/web/src/i18n/runtime.ts
 index 533c493d90349873ac6dd4ce46d5658444d450e8..4e765fe73771901f1d73af4bed66b54d0feafcc4 100644
 --- a/apps/web/src/i18n/runtime.ts
@@ -1691,10 +1781,10 @@ index 0000000000000000000000000000000000000000..91895000b384914b36ed50546658829c
 +}
 diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ad6f736f56d305756b1759c8228202edb7f6e208
+index 0000000000000000000000000000000000000000..7829113e1d846b9cfea236c0d6ef3954fbf36145
 --- /dev/null
 +++ b/apps/web/src/nagi/elsewhere.ts
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,55 @@
 +import type { SettingsPath } from "../components/settings/settingsSearch";
 +
 +/**
@@ -1715,6 +1805,8 @@ index 0000000000000000000000000000000000000000..ad6f736f56d305756b1759c8228202ed
 +
 +/** Single settings of the same kind on pages that stay. */
 +const SETTINGS: ReadonlySet<string> = new Set([
++  // "Wait for you before" in Nagi's settings decides it.
++  "default-permissions",
 +  "telemetry",
 +  "app-version",
 +  "update-track",
@@ -1761,16 +1853,20 @@ index 0000000000000000000000000000000000000000..3314aa171d13b8890b74e7c97cf815d6
 +}
 diff --git a/apps/web/src/nagi/usual.test.ts b/apps/web/src/nagi/usual.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..dfc1a49820fd9b79bddd592b3df5d411e9be3fd4
+index 0000000000000000000000000000000000000000..144e57e2362f9ac7f85b407fabc492ae76c6ce70
 --- /dev/null
 +++ b/apps/web/src/nagi/usual.test.ts
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,63 @@
 +import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import type { ServerProvider } from "@t3tools/contracts/server";
 +import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 +import { afterEach, expect, it } from "vite-plus/test";
 +
-+import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
++import {
++  providerInstanceEntriesFor,
++  resolveProjectDefaultProviderModelSelection,
++  shouldShowInstanceBadge,
++} from "../providerInstances";
 +import { nagiUsual } from "./usual";
 +
 +const assistant = (name: string, status: ServerProvider["status"] = "ready"): ServerProvider => ({
@@ -1804,12 +1900,34 @@ index 0000000000000000000000000000000000000000..dfc1a49820fd9b79bddd592b3df5d411
 +  nagiUsual.set("kimi");
 +  expect(chosen(assistant("codex"))).toBe("codex");
 +});
++
++it("shows the logo of a Grok that Nagi added, and no letters beside it", () => {
++  const icon = "https://cdn.agentclientprotocol.com/registry/v1/latest/grok-build.svg";
++  const local = (name: string, more: object) => ({
++    ...assistant(name),
++    driver: ProviderDriverKind.make("acpRegistry"),
++    config: { source: "local", ...more },
++  });
++  const all = [local("grok", { registryIconUrl: icon }), local("other", {})];
++  const settings = {
++    ...DEFAULT_SERVER_SETTINGS,
++    providerInstances: Object.fromEntries(
++      all.map(({ instanceId, driver, config }) => [instanceId, { driver, enabled: true, config }]),
++    ),
++  } as typeof DEFAULT_SERVER_SETTINGS;
++  const entries = providerInstanceEntriesFor(all, settings, null);
++  const grok = entries.find((one) => one.instanceId === "grok")!;
++  expect(grok.acpRegistryIconUrl).toBe(icon);
++  expect(entries.filter((one) => shouldShowInstanceBadge(one, entries))).toEqual([]);
++});
 diff --git a/apps/web/src/nagi/usual.ts b/apps/web/src/nagi/usual.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..a58572ac1353589062b9a90bc4a81db0ebceffd7
+index 0000000000000000000000000000000000000000..bc2b636128cb7c9c867b8e1cf71a16ca895166da
 --- /dev/null
 +++ b/apps/web/src/nagi/usual.ts
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,25 @@
++import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
++
 +/** The kind of assistant that is usual in Nagi's own settings. On its own, since stores need it. */
 +let usual: string | null = null;
 +export const nagiUsual = {
@@ -1817,6 +1935,21 @@ index 0000000000000000000000000000000000000000..a58572ac1353589062b9a90bc4a81db0
 +  set: (next: string | null) => {
 +    usual = next;
 +  },
++};
++
++/** What Nagi waits for the person before, which is a setting of Nagi's and has none here. */
++let waits: RuntimeMode | null = null;
++const MODES: Readonly<Record<string, RuntimeMode>> = {
++  all: "approval-required",
++  edits: "auto-accept-edits",
++  auto: "full-access",
++};
++export const nagiWaits = {
++  set: (next: string | null) => {
++    waits = next === null ? null : (MODES[next] ?? null);
++  },
++  /** What a new conversation starts with. */
++  or: (otherwise: RuntimeMode): RuntimeMode => waits ?? otherwise,
 +};
 diff --git a/apps/web/src/projectIconColors.ts b/apps/web/src/projectIconColors.ts
 index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3f7fb1370 100644
@@ -1832,18 +1965,35 @@ index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3
      tintClassName: "before:bg-gray-500/8 dark:before:bg-gray-400/10",
    },
 diff --git a/apps/web/src/providerInstances.ts b/apps/web/src/providerInstances.ts
-index be7dacecc42c77f67bca2ec643785b9e55ab58c7..ce99c665fefb816214585588b5f26d3f7f5b15fd 100644
+index be7dacecc42c77f67bca2ec643785b9e55ab58c7..af1ca4c76aa7e8eacf9154a26ec62ac4be53cf48 100644
 --- a/apps/web/src/providerInstances.ts
 +++ b/apps/web/src/providerInstances.ts
-@@ -21,6 +21,7 @@ import {
+@@ -21,6 +21,8 @@ import {
    resolveProviderInstanceInitials,
    shouldShowInstanceBadge,
  } from "@t3tools/client-runtime/state/provider-instance-display";
++import { hasOfficialLogo } from "./nagi/OfficialLogo";
 +import { nagiUsual } from "./nagi/usual";
  
  export { normalizeProviderAccentColor, resolveProviderInstanceInitials, shouldShowInstanceBadge };
  
-@@ -275,7 +276,13 @@ export function resolveProjectDefaultProviderModelSelection(
+@@ -160,7 +162,14 @@ function applyProviderInstanceBranding(
+       ? (explicitInstance.config as Readonly<Record<string, unknown>>)
+       : null;
+   if (config?.source === "local") {
+-    return { ...entry, acpRegistryAgentId: undefined, acpRegistryIconUrl: undefined };
++    // One that Nagi added is a known one, and has its maker's logo.
++    const icon = typeof config.registryIconUrl === "string" ? config.registryIconUrl : null;
++    const logo = hasOfficialLogo(icon);
++    return {
++      ...entry,
++      acpRegistryAgentId: logo ?? undefined,
++      acpRegistryIconUrl: logo === null ? undefined : (icon ?? undefined),
++    };
+   }
+   const agentId = config?.agentId;
+   const iconUrl = config?.registryIconUrl;
+@@ -275,7 +284,13 @@ export function resolveProjectDefaultProviderModelSelection(
  ): ModelSelection | null {
    const entries = providerInstanceEntriesFor(providers, settings, projectId);
    // Matches resolveComposerProviderSelection: the first driver group wins before any other.
@@ -2034,6 +2184,32 @@ index 24e687f4ae2bcb4b179c091d9b068e7bb49e9e55..204b2b9377f47bd8d2418ce701e7fb64
    `### Visuals and preview
  
  - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
+diff --git a/packages/provider-cursor/src/server/status.test.ts b/packages/provider-cursor/src/server/status.test.ts
+index fc29daad555bec95528617094ee44fef0094dbc2..98f2096fb56710352b549700f300a35a84ac137d 100644
+--- a/packages/provider-cursor/src/server/status.test.ts
++++ b/packages/provider-cursor/src/server/status.test.ts
+@@ -307,7 +307,7 @@ describe("checkCursorProviderStatus", () => {
+         installed: true,
+         status: "error",
+         auth: { status: "unauthenticated" },
+-        message: "Sign in with Grok Build or add CURSOR_API_KEY in provider settings.",
++        message: "Sign in to Grok Build. It has an account of its own, apart from the Grok program on this PC.",
+       });
+     }),
+   );
+diff --git a/packages/provider-cursor/src/server/status.ts b/packages/provider-cursor/src/server/status.ts
+index c21cfadd741cd67cac88f5acfab1fe4b4c098eee..cdecff9727cc1a5353a758088cf0429d160e7571 100644
+--- a/packages/provider-cursor/src/server/status.ts
++++ b/packages/provider-cursor/src/server/status.ts
+@@ -236,7 +236,7 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
+         version: null,
+         status: "error",
+         auth: { status: "unauthenticated" },
+-        message: "Sign in with Grok Build or add CURSOR_API_KEY in provider settings.",
++        message: "Sign in to Grok Build. It has an account of its own, apart from the Grok program on this PC.",
+       },
+     });
+   }
 diff --git a/packages/shared/src/git.ts b/packages/shared/src/git.ts
 index 7418893bd56976539108291f4a70a9ef2e0f522c..b5ff8cf44d194233990babe0725debd0c5a33e67 100644
 --- a/packages/shared/src/git.ts

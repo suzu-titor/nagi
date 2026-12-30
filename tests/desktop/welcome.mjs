@@ -1,4 +1,4 @@
-// A first start: the 5-step welcome, living demo, detected browsers + More, modes,
+// A first start: the 5-step welcome, living demo, what there is to bring, modes,
 // sample project without Git, Ask discovery hint, narrow Settings, and replay.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -110,37 +110,39 @@ part("welcome", async ({ run, docs, ui, step }) => {
     await title("Bring things along").waitFor();
   });
 
-  await step("detected browsers import cleanly and More holds passwords and files", async () => {
-    assert.equal(await box(/Chrome/).isChecked(), true, "the one with the most in it");
-    assert.equal(await box(/Firefox/).isChecked(), false);
-    await page().getByText("3 bookmarks").waitFor();
-    await box(/Firefox/).check();
-    await run.shot("welcome-step3-bring");
-    await ui.button("Bring them over").click();
-    await page()
-      .getByText("4 bookmarks and 1 page of history are in Nagi now.", { exact: false })
-      .waitFor();
-    const marks = await run.app.invoke("bookmark_list", { workspaceId: null });
-    const folder = (name) => marks.find((m) => m.title === name)?.folder;
-    assert.deepEqual(folder("Lemon tart"), ["Kitchen"]);
-    assert.deepEqual(folder("Fox tracks"), ["Firefox"]);
-    assert.equal(folder("A script"), undefined, "an address that is no web page");
-    const history = await run.app.invoke("history_list", {});
-    assert.deepEqual(
-      history.entries.map((e) => e.title),
-      ["Sourdough, slowly"],
-      "only as far back as Nagi keeps its own",
-    );
+  await step(
+    "detected browsers import cleanly, and notes and passwords are in the open",
+    async () => {
+      assert.equal(await box(/Chrome/).isChecked(), true, "the one with the most in it");
+      assert.equal(await box(/Firefox/).isChecked(), false);
+      await page().getByText("3 bookmarks").waitFor();
+      await box(/Firefox/).check();
+      await run.shot("welcome-step3-bring");
+      await ui.button("Bring browser data").click();
+      await page()
+        .getByText("4 bookmarks and 1 page of history are in Nagi now.", { exact: false })
+        .waitFor();
+      const marks = await run.app.invoke("bookmark_list", { workspaceId: null });
+      const folder = (name) => marks.find((m) => m.title === name)?.folder;
+      assert.deepEqual(folder("Lemon tart"), ["Kitchen"]);
+      assert.deepEqual(folder("Fox tracks"), ["Firefox"]);
+      assert.equal(folder("A script"), undefined, "an address that is no web page");
+      const history = await run.app.invoke("history_list", {});
+      assert.deepEqual(
+        history.entries.map((e) => e.title),
+        ["Sourdough, slowly"],
+        "only as far back as Nagi keeps its own",
+      );
 
-    // Open More and choose Nagi for passwords.
-    await page().locator(".wl-more-toggle").click();
-    await page().getByRole("radio", { name: /^Nagi/ }).check();
-    await until(
-      async () => (await run.app.invoke("settings_load")).privacy?.passwords === "nagi",
-      "password choice saved",
-    );
-    await ui.button("Continue").click();
-  });
+      await ui.button(/: Notion$/).waitFor();
+      await page().getByRole("radio", { name: /^Nagi/ }).check();
+      await until(
+        async () => (await run.app.invoke("settings_load")).privacy?.passwords === "nagi",
+        "password choice saved",
+      );
+      await ui.button("Continue").click();
+    },
+  );
 
   await step("modes step creates a custom mode and persists across restart", async () => {
     await title("Your modes").waitFor();
