@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { setOverlays, setRuntime } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { panelMotion } from "../../ui/motion";
-import { BrowserPane } from "./BrowserPane";
+import { BrowserPane, type Surface } from "./BrowserPane";
 import { isUp, markUp } from "./places";
 
 vi.mock("../../lib/ipc", () => ({
@@ -254,5 +254,72 @@ it("keeps a page where it is until a closing panel has gone, then moves it once"
     mounted.unmount();
     box.mockRestore();
     delete (Element.prototype as Partial<Element>).animate;
+  }
+});
+
+it("fades a mode in from its last picture, and lets it go on for whoever comes back", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  const fades: (() => void)[] = [];
+  document.documentElement.style.setProperty("--t-tab", "200ms");
+  HTMLElement.prototype.animate = () =>
+    ({
+      finished: new Promise<void>((done) => fades.push(done)),
+      effect: { getTiming: () => ({ duration: 200 }) },
+    }) as unknown as Animation;
+  const said: string[] = [];
+  let scene = "harbour";
+  const build: Surface = {
+    show: async () => void said.push("show"),
+    move: async () => {},
+    hide: async () => void said.push("hide"),
+    snapshot: async () => void said.push("large picture") as never,
+    keepsake: async () => {
+      said.push("picture");
+      return "data:image/jpeg;base64,AA==";
+    },
+    reload: async () => {},
+    page: () => ({ url: "", ready: true, drawn: true }),
+    ...{ scene: () => scene, fades: true, lingers: 60_000 },
+  };
+  const [open, setOpen] = createSignal(true);
+  vi.mocked(call).mockClear();
+  const mounted = render(() => (
+    <Show when={open()}>
+      <BrowserPane tabId="build" surface={build}>
+        <p>frame</p>
+      </BrowserPane>
+    </Show>
+  ));
+  const picture = () => mounted.container.querySelector("img");
+  try {
+    await waitFor(() => expect(isUp("build")).toBe(true));
+    // The first time there is no picture to fade in, only the frame.
+    expect(fades).toHaveLength(0);
+    setOpen(false);
+    await waitFor(() => expect(said).toEqual(["show", "picture", "picture"]));
+    setOpen(true);
+    expect(picture()?.src).toMatch(/jpeg/);
+    expect(mounted.container.textContent).toBe("frame");
+    await waitFor(() => expect(said.slice(3)).toEqual(["show", "picture"]));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(isUp("build")).toBe(false);
+    fades[0]?.();
+    await waitFor(() => expect(isUp("build")).toBe(true));
+
+    // In another project the picture would be of the wrong one.
+    setOpen(false);
+    await waitFor(() => expect(said).toHaveLength(6));
+    scene = "lights";
+    setOpen(true);
+    expect(picture()).toBeNull();
+    await waitFor(() => expect(isUp("build")).toBe(true));
+    expect(said).not.toContain("hide");
+    expect(said).not.toContain("large picture");
+  } finally {
+    mounted.unmount();
+    Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    rect.mockRestore();
   }
 });

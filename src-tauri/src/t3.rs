@@ -383,6 +383,11 @@ pub fn t3_snapshot(app: AppHandle) -> Result<Option<String>> {
 }
 
 #[tauri::command(async)]
+pub fn t3_keepsake(app: AppHandle) -> Result<Option<String>> {
+    view::keepsake(&app)
+}
+
+#[tauri::command(async)]
 pub fn t3_reload(app: AppHandle) -> Result<()> {
     view::reload(&app)
 }

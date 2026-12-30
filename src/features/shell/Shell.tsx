@@ -57,7 +57,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
    * what is written on them is new. The switch between them glides by itself.
    */
   const SHEETS = ".sheet > *";
-  const AROUND = ".sb > :not(.sb-foot), .sh-address, .bw-name, .bw-tools, .sh-strip-scroll";
+  const AROUND =
+    ".sb > :not(.sb-foot), .sh-address, .bw-name, .bw-tools, .sh-strip-scroll, .t3 > .bw-head > *, .t3-wait";
   const arrive = (parts: string) => {
     // A workspace that was never open is made in this same turn, just after this.
     queueMicrotask(() => {

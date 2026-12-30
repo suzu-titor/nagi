@@ -6,7 +6,7 @@
  *
  * Needs git. The Node and pnpm of source.json are fetched next to the work folder and checked,
  * unless `--node <node.exe>` and `--pnpm <pnpm.mjs>`, or NAGI_NODE and NAGI_PNPM, say where they
- * are. See README.md.
+ * are. See README.md. On Linux, for a look at the service there, say `--node` and `--out`.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -21,7 +21,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rename } from "./names.mjs";
 
@@ -61,7 +61,7 @@ function run(program, args, cwd, env = {}) {
     env: {
       ...process.env,
       // Its scripts start `node` by name: this one, not whichever is installed.
-      PATH: `${dirname(node)};${process.env.PATH}`,
+      PATH: `${dirname(node)}${delimiter}${process.env.PATH}`,
       NODE_OPTIONS: memory,
       CI: "1",
       ...env,
@@ -137,7 +137,8 @@ const steps = {
       throw new Error(`needs Node ${source.node.version}, this is ${version}`);
     }
     const wanted = ["t3...", "@t3tools/web...", "@t3tools/monorepo", "@t3tools/scripts..."];
-    const args = ["install", "--frozen-lockfile", "--ignore-scripts", "--os=win32", "--cpu=x64"];
+    const args = ["install", "--frozen-lockfile", "--ignore-scripts"];
+    args.push(`--os=${process.platform}`, "--cpu=x64");
     // A store of its own, so that nothing of the person's is used or changed.
     const store = process.env.NAGI_PNPM_STORE ?? join(tools, "store");
     args.push(`--store-dir=${store}`);
@@ -235,7 +236,10 @@ function locate(name, from) {
 function copyPackage(name, from) {
   const skip =
     /(?:^|[\\/])(?:node_modules|src|test|tests|docs|doc|examples|deps|third_party|\.github)(?:[\\/]|$)|\.(?:map|md|markdown|ts|cts|mts|pdb|lib|exp|obj|c|cc|cpp|h|hpp|gyp|gypi)$/i;
-  const other = /(?:darwin|linux|freebsd|openbsd|android|musl|win32[-_](?:arm64|ia32))/i;
+  const other =
+    process.platform === "win32"
+      ? /(?:darwin|linux|freebsd|openbsd|android|musl|win32[-_](?:arm64|ia32))/i
+      : /(?:darwin|win32|freebsd|openbsd|android|musl|linux[-_](?:arm|ia32))/i;
   cpSync(from, join(out, "node_modules", name), {
     recursive: true,
     dereference: true,

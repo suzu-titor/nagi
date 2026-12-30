@@ -347,6 +347,15 @@ pub fn snapshot(app: &AppHandle) -> Result<Option<String>> {
     }
 }
 
+/// A smaller picture, for while the page comes back.
+pub fn keepsake(app: &AppHandle) -> Result<Option<String>> {
+    let ready = lock(&app.state::<View>().inner).ready;
+    match page(app) {
+        Some(w) if ready => browser::keepsake(&w),
+        _ => Ok(None),
+    }
+}
+
 pub fn reload(app: &AppHandle) -> Result<()> {
     let live = server::reach(app)?;
     server_started(app, &live);

@@ -151,6 +151,8 @@ export interface T3Commands {
   /** Opens or closes its sidebar. */
   t3_sidebar: [undefined, null];
   t3_snapshot: [undefined, string | null];
+  /** A smaller one, to keep for when the person comes back. */
+  t3_keepsake: [undefined, string | null];
   t3_reload: [undefined, null];
   t3_focus: [undefined, null];
 }

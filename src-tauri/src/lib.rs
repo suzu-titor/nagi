@@ -623,6 +623,7 @@ pub fn run() {
             t3::t3_hide,
             t3::t3_sidebar,
             t3::t3_snapshot,
+            t3::t3_keepsake,
             t3::t3_reload,
             t3::t3_focus,
             t3::t3_look,

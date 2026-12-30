@@ -46,6 +46,9 @@
   color: var(--ink-2);
   text-align: center;
 }
+.t3-wait[hidden] {
+  display: none;
+}
 .t3-wait p {
   max-width: 44ch;
   margin: 0;
