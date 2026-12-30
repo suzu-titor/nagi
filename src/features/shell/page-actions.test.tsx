@@ -86,7 +86,7 @@ describe("asking about the page on screen", () => {
     await waitFor(() => expect(document.activeElement).toBe(send()));
     expect(box().value).toBe("Summarize this page");
     expect(along()).toEqual(["How tide predictions work: Whole page, 7 words"]);
-    expect(button(/Claude Code/)).toBeTruthy();
+    expect(button(/Claude/)).toBeTruthy();
     expect(sent()).toEqual([]);
 
     fireEvent.click(send());
@@ -368,7 +368,7 @@ describe("what a page can do to a message", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     core.answer(sent()[0]?.threadId as string, "Tides add up [S1.p1].");
     await screen.findByText(/Tides add up/);
-    fireEvent.click(button(/Claude Code/));
+    fireEvent.click(button(/Claude/));
     fireEvent.click((await screen.findAllByRole("menuitemradio")).at(-1) as HTMLElement);
     setSession("activeTabId", "sill");
     await command("Summarize this page");
@@ -376,8 +376,8 @@ describe("what a page can do to a message", () => {
     await settle();
     expect(send().disabled).toBe(true);
     expect(document.activeElement).not.toBe(send());
-    expect(screen.getByText(/Codex has not seen all of this conversation/)).toBeTruthy();
-    fireEvent.click(button("Share with Codex"));
+    expect(screen.getByText(/ChatGPT has not seen all of this conversation/)).toBeTruthy();
+    fireEvent.click(button("Share with ChatGPT"));
     await waitFor(() => expect(send().disabled).toBe(false));
     expect(sent()).toHaveLength(1);
   });

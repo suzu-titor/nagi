@@ -38,6 +38,7 @@
 //
 // A gate is opened by creating the file "gate-<name>" beside the stop file.
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   appendFileSync,
   existsSync,
@@ -80,6 +81,28 @@ if (args[0] === "auth" && args[1] === "status") {
       subscriptionType: "simulated",
     }),
   );
+  process.exit(0);
+}
+
+/** Nagi greets it to hear which versions its models have, and says nothing else. */
+if (args.includes("--input-format") && args[args.indexOf("--tools") + 1] === "") {
+  const [line] = await once(createInterface({ input: process.stdin }), "line");
+  const { request, request_id } = JSON.parse(line);
+  if (request?.subtype !== "initialize") throw new Error(`${SAYS} expected a greeting.`);
+  record({ event: "greeting", pid: process.pid });
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  const model = (value, displayName, resolvedModel) => ({
+    ...{ value, displayName, resolvedModel, supportedEffortLevels: levels },
+  });
+  const models = [
+    { ...model("default", "Default", "claude-opus-5-6"), description: "Opus 5.6 · For work" },
+    model("opus", "Opus 5.6", "claude-opus-5-6"),
+    model("sonnet", "Sonnet 5.6", "claude-sonnet-5-6"),
+    model("haiku", "Haiku 5.5", "claude-haiku-5-5"),
+    model("claude-opus-5-5", "Opus 5.5", "claude-opus-5-5"),
+  ];
+  const response = { subtype: "success", request_id, response: { models } };
+  process.stdout.write(`${JSON.stringify({ type: "control_response", response })}\n`);
   process.exit(0);
 }
 

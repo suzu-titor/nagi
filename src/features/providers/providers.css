@@ -184,67 +184,84 @@
   padding-top: 2px;
 }
 
-/* Embedded terminal view for official CLI sign-in / installation. */
-.pr-term {
-  margin-top: 10px;
-  margin-left: 40px;
-  padding: 10px 12px;
-  border-radius: var(--radius-m);
-  background: var(--field);
+/* A sign-in or an install on its way: one line, and what can be done about it. */
+.pr-sign {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  margin-top: 10px;
+  margin-left: 40px;
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  background: var(--field);
 }
-.pr-term-head {
+.pr-sign-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
+  gap: 9px;
 }
-.pr-term-status {
-  color: var(--ink-2);
-  font-size: var(--text-s);
-  font-weight: 500;
-}
-.pr-cmd-inline {
-  font: 400 11px / 1.4 var(--font-code);
-  color: var(--ink-3);
-}
-.pr-term-url {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--radius-s);
-  background: var(--surface);
-  font-size: var(--text-s);
-  color: var(--ink-2);
-}
-.pr-term-host {
-  height: 168px;
-  border-radius: var(--radius-s);
-  overflow: hidden;
-  padding: 4px;
-  background: var(--surface);
-}
-.pr-term-plain {
+.pr-sign-line p {
   margin: 0;
-  max-height: 168px;
+  color: var(--ink);
+  font-size: var(--text-s);
+  line-height: 1.45;
+}
+.pr-wait {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--track);
+  border-top-color: var(--ink-2);
+  border-radius: 50%;
+  animation: pr-turn 900ms linear infinite;
+}
+@keyframes pr-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+.pr-sign-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pr-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
+}
+.pr-code label {
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.pr-code .ui-field {
+  background: var(--surface);
+}
+.pr-why {
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+.pr-why pre {
+  margin: 6px 0 0;
+  max-height: 140px;
   overflow: auto;
   padding: 8px 10px;
   border-radius: var(--radius-s);
   background: var(--surface);
-  color: var(--ink);
   font: 400 12px / 1.45 var(--font-code);
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
-.pr-term-actions {
-  display: flex;
-  justify-content: flex-end;
+.pr-term-host {
+  height: 168px;
+  overflow: hidden;
+  padding: 4px;
+  border-radius: var(--radius-s);
+  background: var(--surface);
+}
+.pr-term-host[hidden] {
+  display: none;
 }
 
 .pr-foot {
@@ -284,7 +301,7 @@
     padding-left: 40px;
   }
   .pr-confirm,
-  .pr-term {
+  .pr-sign {
     margin-left: 0;
   }
 }
@@ -292,7 +309,7 @@
 @media (forced-colors: active) {
   .pr-badge,
   .pr-confirm,
-  .pr-term {
+  .pr-sign {
     border: 1px solid CanvasText;
   }
 }

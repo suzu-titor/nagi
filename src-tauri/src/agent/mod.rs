@@ -438,21 +438,39 @@ pub fn agent_providers(app: AppHandle, anew: Option<bool>) -> Vec<ProviderInfo> 
                     account: Option<String>,
                     version: Option<String>,
                     reason: Option<String>| {
+            let mut own_model = None;
             let mut models = match (locate(p), &version, state) {
                 (Some(program), Some(version), "connected") => match (p, &*said.borrow()) {
-                    (Provider::Grok, Some(said)) => ask::grok_models(said),
+                    (Provider::Claude, _) => {
+                        let said = known::claude(&app, &program, version).unwrap_or_default();
+                        let (own, models) = ask::claude_models(&said);
+                        own_model = own;
+                        if models.is_empty() {
+                            ask::claude_names()
+                        } else {
+                            models
+                        }
+                    }
+                    (Provider::Grok, Some(said)) => {
+                        own_model = ask::grok_default(said);
+                        ask::grok_models(said)
+                    }
                     (Provider::Gemini, Some(said)) => ask::gemini_models(said),
                     (Provider::Kimi, Some(said)) => ask::kimi_models(said),
                     _ => models_of(p, &program, version),
                 },
-                _ if p == Provider::Claude => ask::claude_models(),
+                _ if p == Provider::Claude => ask::claude_names(),
                 _ => Vec::new(),
             };
-            // The person can change this in Codex at any time, so it is not kept with the list.
-            if p == Provider::Codex && codex_is_fast() {
-                for fast in models.iter_mut().filter_map(|m| m.fast.as_mut()) {
-                    fast.usual = true;
+            // The person can change these in Codex at any time, so they are not kept with the list.
+            if p == Provider::Codex {
+                let set = codex_settings();
+                if ask::codex_is_fast(&set) {
+                    for fast in models.iter_mut().filter_map(|m| m.fast.as_mut()) {
+                        fast.usual = true;
+                    }
                 }
+                own_model = ask::codex_default(&set, &models);
             }
             let reading_reason = match p {
                 Provider::Gemini => Some(ask::GEMINI_READING_REASON.into()),
@@ -469,6 +487,7 @@ pub fn agent_providers(app: AppHandle, anew: Option<bool>) -> Vec<ProviderInfo> 
                 asks_edits: true,
                 efforts: ask::efforts(p, None),
                 models,
+                own_model,
                 state,
                 account,
                 installed,
@@ -543,11 +562,11 @@ pub fn agent_providers(app: AppHandle, anew: Option<bool>) -> Vec<ProviderInfo> 
     })
 }
 
-fn codex_is_fast() -> bool {
+fn codex_settings() -> String {
     let folder = std::env::var_os("CODEX_HOME").map(PathBuf::from);
     let folder = folder.or_else(|| found::home().map(|h| h.join(".codex")));
     let said = folder.and_then(|f| std::fs::read_to_string(f.join("config.toml")).ok());
-    said.is_some_and(|said| ask::codex_is_fast(&said))
+    said.unwrap_or_default()
 }
 
 /// The models a provider's own program lists. That can take it seconds, so a list is read once
@@ -567,7 +586,7 @@ fn models_of(provider: Provider, program: &Path, version: &str) -> Vec<ModelInfo
         read(&said)
     };
     let found = match provider {
-        Provider::Claude => return ask::claude_models(),
+        Provider::Claude => return ask::claude_names(),
         Provider::Grok => ask(&["models"], ask::grok_models),
         Provider::Gemini => ask(&["models"], ask::gemini_models),
         // They come with the look for the sign-in.

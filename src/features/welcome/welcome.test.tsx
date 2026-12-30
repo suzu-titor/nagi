@@ -213,7 +213,7 @@ describe("the welcome", () => {
     t3Here = false;
     open();
     press("Begin");
-    await screen.findByText("Claude Code");
+    await screen.findByText("Claude");
     press("Continue");
     expect(title()).toBe("Bring things along");
     await screen.findByText(/No other browsers or T3 Code were found/);
@@ -227,7 +227,7 @@ describe("the welcome", () => {
     refuse = true;
     open();
     press("Begin");
-    await screen.findByText("Claude Code");
+    await screen.findByText("Claude");
     press("Continue");
     await screen.findByRole("checkbox", { name: /Firefox/ });
     press("Bring them over");
@@ -248,7 +248,7 @@ describe("the welcome", () => {
       vi.setSystemTime(new Date(2026, 5, 15, 23, 0, 0));
       open();
       press("Begin");
-      await screen.findByText("Claude Code");
+      await screen.findByText("Claude");
       press("Continue");
       await waitFor(() => expect(title()).toBe("Bring things along"));
       await screen.findByRole("checkbox", { name: /Firefox/ });

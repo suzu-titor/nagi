@@ -74,7 +74,7 @@ function environment(path, extra = {}) {
   for (const [name, value] of Object.entries(process.env)) {
     if (!/^(path$|claude|nagi_|webview2_|simulated_)/i.test(name)) env[name] = value;
   }
-  return { ...env, Path: path, NAGI_PLAIN_SAMPLE: "1", ...extra };
+  return { ...env, Path: path, NAGI_PLAIN_SAMPLE: "1", NAGI_ONLY_PATH: "1", ...extra };
 }
 
 /** Every app this process started and has not seen exit. */

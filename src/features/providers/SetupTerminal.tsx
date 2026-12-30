@@ -1,104 +1,35 @@
 /**
- * Compact embedded terminal view for running an official provider's sign-in or
- * user-level installer inside Nagi, then automatically re-checking readiness.
+ * Runs the official installer of a provider. One line says how it goes. What the installer itself
+ * writes is behind "Details", where it can also be answered, should it ask something.
  */
 import "@xterm/xterm/css/xterm.css";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import type { AgentProvider } from "../../lib/contracts";
-import { AppError, call, on } from "../../lib/ipc";
 import { Button, reducedMotion } from "../../ui";
+import { useSetup } from "./setup-session";
 
 export function SetupTerminal(props: {
   provider: AgentProvider;
-  action: "install" | "login";
   onDone: (ok: boolean) => void;
   onClose: () => void;
 }) {
   let host!: HTMLDivElement;
-  const [sessionId, setSessionId] = createSignal<string | null>(null);
-  const [command, setCommand] = createSignal("");
-  const [url, setUrl] = createSignal<string | null>(null);
-  const [running, setRunning] = createSignal(true);
-  const [status, setStatus] = createSignal<string>(
-    props.action === "install"
-      ? `Installing ${props.provider.name}…`
-      : `Signing in to ${props.provider.name}…`,
-  );
-  const [plainOutput, setPlainOutput] = createSignal("");
-  const [fallback, setFallback] = createSignal(false);
-
+  const id = createUniqueId();
+  const [stage, setStage] = createSignal<"running" | "done" | "failed">("running");
+  const [why, setWhy] = createSignal("");
+  const [details, setDetails] = createSignal(false);
   let term: Terminal | null = null;
-  let fit: FitAddon | null = null;
   let observer: ResizeObserver | null = null;
-  let stops: (() => void)[] = [];
-  let disposed = false;
 
-  onCleanup(() => {
-    disposed = true;
-    observer?.disconnect();
-    for (const off of stops) off();
-    const id = sessionId();
-    if (id && running()) {
-      void call("provider_setup_cancel", { sessionId: id }).catch(() => {});
-    }
-    term?.dispose();
-  });
-
-  const stop = () => {
-    const id = sessionId();
-    if (id && running()) {
-      void call("provider_setup_cancel", { sessionId: id }).catch(() => {});
-    }
-    props.onClose();
-  };
-
-  const openPage = () => {
-    const link = url();
-    if (!link) return;
-    void call("provider_open_url", { provider: props.provider.id, url: link }).catch(() => {});
-  };
-
-  onMount(async () => {
-    stops = await Promise.all([
-      on("provider-setup:data", (e) => {
-        if (e.sessionId !== sessionId()) return;
-        if (term && !fallback()) term.write(e.data);
-        else setPlainOutput((prev) => (prev + e.data).slice(-12_000));
-      }),
-      on("provider-setup:url", (e) => {
-        if (e.sessionId !== sessionId()) return;
-        setUrl(e.url);
-      }),
-      on("provider-setup:exit", (e) => {
-        if (e.sessionId !== sessionId()) return;
-        setRunning(false);
-        setStatus(
-          e.ok
-            ? props.action === "install"
-              ? `${props.provider.name} finished installing. Checking status…`
-              : "Sign-in finished. Checking status…"
-            : `Stopped with exit code ${e.code ?? "unknown"}.`,
-        );
-        props.onDone(e.ok);
-      }),
-    ]);
-
-    if (disposed) {
-      for (const off of stops) off();
-      stops = [];
-      return;
-    }
-
-    let cols = 72;
-    let rows = 10;
+  onMount(() => {
+    const css = getComputedStyle(document.documentElement);
+    const get = (name: string) => css.getPropertyValue(name).trim();
     try {
-      const css = getComputedStyle(document.documentElement);
-      const get = (name: string) => css.getPropertyValue(name).trim();
-      term = new Terminal({
-        cols,
-        rows,
+      const made = new Terminal({
+        cols: 72,
+        rows: 10,
         minimumContrastRatio: 4.5,
         fontFamily: '"JetBrains Mono Variable", Consolas, monospace',
         fontSize: 12,
@@ -111,85 +42,61 @@ export function SetupTerminal(props: {
           selectionBackground: get("--selection") || "rgba(24,24,24,0.16)",
         },
       });
-      fit = new FitAddon();
-      term.loadAddon(fit);
-      term.open(host);
-      fit.fit();
-      cols = Math.max(40, term.cols || cols);
-      rows = Math.max(6, term.rows || rows);
-      term.onData((data) => {
-        const id = sessionId();
-        if (id && running())
-          void call("provider_setup_write", { sessionId: id, data }).catch(() => {});
-      });
+      const fit = new FitAddon();
+      made.loadAddon(fit);
+      made.open(host);
+      made.onData((data) => session.write(data));
+      // It has a size only while its details are open.
       observer = new ResizeObserver(() => {
-        if (disposed || !fit || !term || host.clientWidth < 40) return;
+        if (host.clientWidth < 40) return;
         fit.fit();
-        const id = sessionId();
-        if (id && running()) {
-          void call("provider_setup_resize", {
-            sessionId: id,
-            cols: term.cols,
-            rows: term.rows,
-          }).catch(() => {});
-        }
+        session.resize(made.cols, made.rows);
       });
       observer.observe(host);
+      term = made;
     } catch {
-      setFallback(true);
-    }
-
-    try {
-      const started = await call("provider_setup_start", {
-        provider: props.provider.id,
-        action: props.action,
-        cols,
-        rows,
-      });
-      if (disposed) {
-        void call("provider_setup_cancel", { sessionId: started.sessionId }).catch(() => {});
-        return;
-      }
-      setSessionId(started.sessionId);
-      setCommand(started.command);
-    } catch (cause) {
-      setRunning(false);
-      setStatus(
-        cause instanceof AppError
-          ? cause.message
-          : `Could not start ${props.action === "install" ? "installer" : "sign-in"}.`,
-      );
+      term = null;
     }
   });
+  onCleanup(() => {
+    observer?.disconnect();
+    term?.dispose();
+  });
+
+  const session = useSetup(props.provider, "install", {
+    data: (words) => term?.write(words),
+    exit: (e) => {
+      setStage(e.ok ? "done" : "failed");
+      // What went wrong is in there.
+      if (!e.ok) setDetails(true);
+      props.onDone(e.ok);
+    },
+    failed: (words) => {
+      setWhy(words);
+      setStage("failed");
+    },
+  });
+  const said = () => {
+    if (stage() === "running") return `Installing ${props.provider.name}. This can take a minute.`;
+    if (stage() === "done") return `${props.provider.name} is installed. Looking for it…`;
+    return why() || `${props.provider.name} could not be installed.`;
+  };
 
   return (
-    <section class="pr-term" aria-label={`${props.provider.name} setup`}>
-      <div class="pr-term-head">
-        <span class="pr-term-status" role="status">
-          {status()}
-        </span>
-        <Show when={command()}>
-          <code class="pr-cmd-inline">{command()}</code>
+    <section class="pr-sign" aria-label={`Install ${props.provider.name}`}>
+      <div class="pr-sign-line">
+        <Show when={stage() !== "failed"}>
+          <span class="pr-wait" aria-hidden="true" />
         </Show>
+        <p role="status">{said()}</p>
       </div>
-      <Show when={url()}>
-        {(link) => (
-          <div class="pr-term-url">
-            <span>Complete sign-in in the official browser page, then return here.</span>
-            <Button kind="primary" onClick={openPage}>
-              Open sign-in page
-            </Button>
-            <span class="ui-hidden">{link()}</span>
-          </div>
-        )}
-      </Show>
-      <div ref={host} class="pr-term-host" hidden={fallback()} />
-      <Show when={fallback()}>
-        <pre class="pr-term-plain">{plainOutput() || "Waiting for output…"}</pre>
-      </Show>
-      <div class="pr-term-actions">
-        <Button kind="quiet" onClick={stop}>
-          {running() ? "Cancel" : "Close"}
+      <div ref={host} id={id} class="pr-term-host" hidden={!details()} />
+      <div class="pr-sign-actions">
+        <Button aria-expanded={details()} aria-controls={id} onClick={() => setDetails((v) => !v)}>
+          {details() ? "Hide details" : "Details"}
+        </Button>
+        <Button kind="quiet" onClick={props.onClose}>
+          {stage() === "running" ? "Cancel" : "Close"}
         </Button>
       </div>
     </section>

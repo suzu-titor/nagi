@@ -12,62 +12,95 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const ADDED: [Provider; 2] = [Provider::Gemini, Provider::Grok];
+/// One that speaks the open protocol, with the sign-in that its program has. So the person signs
+/// in to it once, in Nagi, and not a second time for Build.
+struct Speaks {
+    provider: Provider,
+    /// What Build calls it, in its settings and in what is asked of it.
+    id: &'static str,
+    /// Its name in the list of the protocol, whose logo Build shows.
+    agent: &'static str,
+    args: &'static [&'static str],
+}
 
-const GROK: [&str; 2] = ["agent", "stdio"];
+const ADDED: [Speaks; 3] = [
+    Speaks {
+        provider: Provider::Gemini,
+        id: "gemini",
+        agent: "gemini",
+        args: &["acp", "--stdio"],
+    },
+    Speaks {
+        provider: Provider::Grok,
+        id: "grok",
+        agent: "grok-build",
+        args: &["agent", "stdio"],
+    },
+    Speaks {
+        provider: Provider::Kimi,
+        id: "kimi",
+        agent: "kimi-code",
+        args: &["acp"],
+    },
+];
 
-/// How Build starts Grok. It takes no batch file, which is what an install with npm leaves.
-fn grok(program: &Path) -> (String, Vec<String>) {
+fn speaks(provider: Provider) -> Option<&'static Speaks> {
+    ADDED.iter().find(|s| s.provider == provider)
+}
+
+/// The entry of an earlier version of Nagi, for which Gemini needed a second sign-in.
+const EARLIER: &str = "antigravity";
+fn earlier() -> Value {
+    json!({ "driver": EARLIER, "displayName": "Gemini", "enabled": true, "config": {} })
+}
+
+/// How Build starts it. It takes no batch file, which is what an install with npm leaves.
+fn start(speaks: &Speaks, program: &Path) -> (String, Vec<String>) {
     let path = program.to_string_lossy().into_owned();
+    let own = speaks.args.iter().map(ToString::to_string);
     let batch = program
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
     if !batch {
-        return (path, GROK.map(Into::into).into());
+        return (path, own.collect());
     }
     let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let mut args = vec!["/d".into(), "/c".into(), path];
-    args.extend(GROK.map(String::from));
-    (format!(r"{system}\System32\cmd.exe"), args)
+    let args = ["/d".into(), "/c".into(), path].into_iter().chain(own);
+    (format!(r"{system}\System32\cmd.exe"), args.collect())
 }
 
 /// The program that such settings start, if they are as Nagi writes them.
-fn grok_in(entry: &Value) -> Option<&str> {
+fn program_in<'a>(speaks: &Speaks, entry: &'a Value) -> Option<&'a str> {
     let config = &entry["config"];
-    if entry["driver"] != "acpRegistry" || config["agentId"] != "grok" {
+    if entry["driver"] != "acpRegistry" || config["agentId"] != speaks.id {
         return None;
     }
     let args = config["commandArgs"].as_array()?;
-    let ours = args.len() >= 2 && args[args.len() - 2..] == GROK.map(Value::from);
-    match (ours, args.len()) {
-        (true, 2) => config["commandPath"].as_str(),
-        (true, 5) if args[0] == "/d" && args[1] == "/c" => args[2].as_str(),
+    let front = args.len().checked_sub(speaks.args.len())?;
+    if args[front..].iter().ne(speaks.args.iter()) {
+        return None;
+    }
+    match front {
+        0 => config["commandPath"].as_str(),
+        3 if args[0] == "/d" && args[1] == "/c" => args[2].as_str(),
         _ => None,
     }
 }
 
-/// The name Build has for it, and what its settings say about it.
-fn entry(provider: Provider, program: &Path) -> (&'static str, Value) {
-    match provider {
-        // Build signs in to it on its own and keeps that apart from the program's.
-        Provider::Gemini => (
-            "antigravity",
-            json!({ "driver": "antigravity", "displayName": "Gemini", "enabled": true, "config": {} }),
-        ),
-        // The program speaks the open protocol, with the sign-in it has.
-        _ => {
-            let (command, args) = grok(program);
-            let entry = json!({
-                "driver": "acpRegistry", "displayName": "Grok", "enabled": true,
-                "config": {
-                    "source": "local", "agentId": "grok",
-                    "registryIconUrl": "https://cdn.agentclientprotocol.com/registry/v1/latest/grok-build.svg",
-                    "commandPath": command, "commandArgs": args,
-                },
-            });
-            ("grok", entry)
-        }
-    }
+/// What Build's settings say about it.
+fn entry(speaks: &Speaks, program: &Path) -> Value {
+    let (command, args) = start(speaks, program);
+    let icon = format!(
+        "https://cdn.agentclientprotocol.com/registry/v1/latest/{}.svg",
+        speaks.agent
+    );
+    json!({
+        "driver": "acpRegistry", "displayName": speaks.provider.name(), "enabled": true,
+        "config": {
+            "source": "local", "agentId": speaks.id, "registryIconUrl": icon,
+            "commandPath": command, "commandArgs": args,
+        },
+    })
 }
 
 /// True when the settings changed. `known` are those that were added at some time.
@@ -83,20 +116,30 @@ fn add_to(
         return false;
     };
     let mut changed = false;
-    for (provider, program) in found {
-        let (name, entry) = entry(*provider, program);
+    let has = found.iter().any(|(p, _)| *p == Provider::Gemini);
+    if has && known.contains(EARLIER) && !known.contains("gemini") {
+        if all.get(EARLIER) == Some(&earlier()) {
+            all.remove(EARLIER);
+            changed = true;
+        } else {
+            // Taken out or changed by the person, who wants no other one in its place.
+            known.insert("gemini".into());
+        }
+    }
+    for (speaks, program) in found.iter().filter_map(|(p, at)| Some((speaks(*p)?, at))) {
+        let name = speaks.id;
         match all.get_mut(name) {
             None if known.insert(name.into()) => {
-                all.insert(name.into(), entry);
+                all.insert(name.into(), entry(speaks, program));
                 changed = true;
             }
             // The person's own, from before Nagi looked.
             Some(_) if !known.contains(name) => {}
             // It has moved, as with an update.
             Some(there) => {
-                let gone = grok_in(there).is_some_and(|at| !Path::new(at).exists());
+                let gone = program_in(speaks, there).is_some_and(|at| !Path::new(at).exists());
                 if gone {
-                    let (command, args) = grok(program);
+                    let (command, args) = start(speaks, program);
                     there["config"]["commandPath"] = json!(command);
                     there["config"]["commandArgs"] = json!(args);
                     changed = true;
@@ -112,7 +155,7 @@ fn add_to(
 pub fn add(home: &Path, known: &mut BTreeSet<String>) {
     let found: Vec<_> = ADDED
         .into_iter()
-        .filter_map(|provider| Some((provider, locate(provider)?)))
+        .filter_map(|speaks| Some((speaks.provider, locate(speaks.provider)?)))
         .collect();
     let folder = home.join("userdata");
     let path = folder.join("settings.json");
@@ -138,7 +181,6 @@ pub fn add(home: &Path, known: &mut BTreeSet<String>) {
 pub fn agent_named(provider: &str) -> &str {
     match provider {
         "claude" => "claudeAgent",
-        "gemini" => "antigravity",
         other => other,
     }
 }
@@ -188,8 +230,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("grok.exe");
         fs::write(&program, "").unwrap();
+        for name in ["agy.exe", "kimi.exe"] {
+            fs::write(dir.path().join(name), "").unwrap();
+        }
         let found = [
             (Provider::Gemini, dir.path().join("agy.exe")),
+            (Provider::Kimi, dir.path().join("kimi.exe")),
             (Provider::Grok, program.clone()),
         ];
         let (mut settings, mut known) = (Map::new(), BTreeSet::new());
@@ -197,12 +243,35 @@ mod tests {
         assert!(add_to(&mut settings, &mut known, &found));
         assert_eq!(settings["kept"], 1);
         let all = &settings["providerInstances"];
-        assert_eq!(all["antigravity"]["driver"], "antigravity");
+        assert_eq!(
+            all["gemini"]["config"]["commandArgs"],
+            json!(["acp", "--stdio"])
+        );
+        assert_eq!(all["kimi"]["displayName"], "Kimi Code");
         assert_eq!(all["grok"]["config"]["commandPath"], json!(program));
         assert!(!add_to(&mut settings, &mut known, &found));
         settings["providerInstances"] = json!({});
         assert!(!add_to(&mut settings, &mut known, &found), "stays removed");
         assert_eq!(settings["providerInstances"], json!({}));
+    }
+
+    #[test]
+    fn gemini_needs_no_second_sign_in_any_more() {
+        let found = [(Provider::Gemini, PathBuf::from("agy.exe"))];
+        let with = |there: Value| {
+            let mut settings = Map::new();
+            settings.insert("providerInstances".into(), there);
+            let mut known = BTreeSet::from([EARLIER.to_owned()]);
+            let changed = add_to(&mut settings, &mut known, &found);
+            (changed, settings["providerInstances"].clone())
+        };
+        let (changed, now) = with(json!({ "antigravity": earlier() }));
+        assert!(changed && now.get(EARLIER).is_none() && now["gemini"].is_object());
+        assert_eq!(with(json!({})), (false, json!({})), "stays removed");
+        let mut own = earlier();
+        own["enabled"] = json!(false);
+        let own = json!({ "antigravity": own });
+        assert_eq!(with(own.clone()), (false, own), "the person's own");
     }
 
     #[test]
@@ -230,13 +299,14 @@ mod tests {
 
     #[test]
     fn starts_a_batch_file_through_windows_and_finds_it_again() {
-        let (command, args) = grok(Path::new(r"C:\npm files\grok.cmd"));
+        let grok = speaks(Provider::Grok).unwrap();
+        let (command, args) = start(grok, Path::new(r"C:\npm files\grok.cmd"));
         assert!(command.ends_with("cmd.exe"));
         assert_eq!(args[2..], [r"C:\npm files\grok.cmd", "agent", "stdio"]);
         let of = |command: &str, args: &[String]| json!({ "driver": "acpRegistry", "config": { "agentId": "grok", "commandPath": command, "commandArgs": args } });
         let ours = of(&command, &args);
-        assert_eq!(grok_in(&ours), Some(r"C:\npm files\grok.cmd"));
-        assert_eq!(grok_in(&of("x", &["acp".into()])), None);
+        assert_eq!(program_in(grok, &ours), Some(r"C:\npm files\grok.cmd"));
+        assert_eq!(program_in(grok, &of("x", &["acp".into()])), None);
     }
 
     #[test]
@@ -246,14 +316,14 @@ mod tests {
             not_ready(&answer).unwrap().to_string()
         };
         assert_eq!(
-            said("antigravity", "sign-in"),
+            said("gemini", "sign-in"),
             "Gemini has to sign in once for Build."
         );
         assert!(said("grok", "missing").starts_with("Grok isn't set up"));
         assert!(not_ready(&json!({ "threadId": "a" })).is_none());
         assert_eq!(
             settings_of("gemini").unwrap(),
-            "/settings/providers?instanceId=antigravity"
+            "/settings/providers?instanceId=gemini"
         );
         assert!(settings_of("x&y=/../").is_err());
     }

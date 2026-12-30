@@ -32,7 +32,10 @@ fn parse(kind: Kind, answer: &str) -> Result<Brief> {
     if answer.len() > 4_000 {
         return Err(invalid());
     }
-    let mut brief: Brief = serde_json::from_str(answer).map_err(|_| invalid())?;
+    // Many put it in a code block, whatever they are told.
+    let bare = answer.trim().trim_start_matches("```json");
+    let bare = bare.trim_matches(|c: char| c == '`' || c.is_whitespace());
+    let mut brief: Brief = serde_json::from_str(bare).map_err(|_| invalid())?;
     brief.title = brief.title.trim().to_owned();
     brief.prompt = brief.prompt.trim().to_owned();
     if brief.kind != kind
@@ -89,6 +92,8 @@ mod tests {
     fn only_a_complete_brief_for_the_requested_kind() {
         let good = r#"{"kind":"research","title":"Frogs","prompt":"I want to learn about frogs."}"#;
         assert_eq!(parse(Kind::Research, good).unwrap().title, "Frogs");
+        let fenced = format!("```json\n{good}\n```\n");
+        assert_eq!(parse(Kind::Research, &fenced).unwrap().title, "Frogs");
         assert!(parse(Kind::Build, good).is_err());
         for bad in [
             format!("{good} trailing"),

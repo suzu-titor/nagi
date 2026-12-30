@@ -26,7 +26,7 @@ const MOST_NAME = 60;
 const AGENTS: Record<Request["who"]["provider"], string> = {
   claude: "claudeAgent",
   codex: "codex",
-  gemini: "antigravity",
+  gemini: "gemini",
   grok: "grok",
   kimi: "kimi",
 };

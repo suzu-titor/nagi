@@ -596,6 +596,8 @@ export interface AgentProvider {
   efforts: string[];
   /** Choices besides the account's own default. */
   models: AgentModel[];
+  /** What the model is called that it takes by itself, where it says so. */
+  ownModel?: string | null;
   /** Connection state reported by the tool's own status command. */
   state?: ProviderConnectionState;
   /** Account or plan reported by the tool's own status command, never read from secret files. */
@@ -604,7 +606,7 @@ export interface AgentProvider {
   installed?: boolean;
   /** Official user-level installer command (no administrator rights), shown before running. */
   installCommand?: string | null;
-  /** Official sign-in command run inside Nagi's setup terminal. */
+  /** Official sign-in command. Its page opens in a window. */
   loginCommand?: string | null;
   /** Note about subscription vs separate API key billing. */
   billingNote?: string | null;
@@ -1159,7 +1161,8 @@ export interface Commands
   provider_setup_write: [{ sessionId: string; data: string }, null];
   provider_setup_resize: [{ sessionId: string; cols: number; rows: number }, null];
   provider_setup_cancel: [{ sessionId: string }, null];
-  provider_open_url: [{ provider: string; url: string }, null];
+  /** Brings the window of a sign-in to the front, or gives its page to the usual browser. */
+  provider_setup_page: [{ sessionId: string; outside: boolean }, null];
   /** The fixed instructions Nagi sends with every message like this, for showing to the person. */
   run_rules: [
     {
@@ -1319,8 +1322,16 @@ export interface Events
   "terminal:exit": { id: string; code: number | null };
   "agent:event": AgentEvent;
   "provider-setup:data": { sessionId: string; data: string };
-  "provider-setup:url": { sessionId: string; url: string };
-  "provider-setup:exit": { sessionId: string; code: number | null; ok: boolean };
+  /** The sign-in page is there: `shown` in a window of its own. With `code` it gives a code. */
+  "provider-setup:page": { sessionId: string; shown: boolean; code: boolean };
+  /** `closed` when the person closed the window. `said` is the end of what the program wrote. */
+  "provider-setup:exit": {
+    sessionId: string;
+    code: number | null;
+    ok: boolean;
+    closed: boolean;
+    said: string;
+  };
   /** An agent that builds in this project wants something looked up. */
   /** An assistant was signed in or out since the last look, or has other models. */
   "agent:providers": null;

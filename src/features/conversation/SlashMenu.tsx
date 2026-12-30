@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web";
 import { session } from "../../lib/app-state";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
+import { calledIn, defaultOf } from "../providers/names";
 import { write } from "../tasks/state";
 import { OfferedRows, useOffered } from "./Offered";
 import { asks, PERMISSIONS } from "./permission";
@@ -85,8 +86,8 @@ function commandsNow(typed: string): SlashCommand[] {
           .filter((p) => canUse(p, draft().mode))
           .flatMap((p) =>
             [null, ...p.models.map((m) => m.id)].map((model) => ({
-              word: `${p.name} ${model ?? "default"}`,
-              label: model ? fullName(p, model) : `${p.name}, its own default`,
+              word: `${calledIn(p, draft().mode)} ${model ?? "default"}`,
+              label: model ? fullName(p, model, draft().mode) : defaultOf(p, draft().mode),
               checked: using?.id === p.id && chosenModel() === model,
               run: () => choose({ provider: p.id, model }),
             })),

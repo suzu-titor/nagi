@@ -67,7 +67,7 @@ export type T3Attachment = { name: string; mime: string } & ({ text: string } | 
 
 export interface T3Model {
   /**
-   * "claudeAgent", "codex", "antigravity", "grok" and so on. When it is not there or not signed
+   * "claudeAgent", "codex", "gemini", "grok" and so on. When it is not there or not signed
    * in, nothing starts, with the code "assistant_not_ready".
    */
   provider: string;

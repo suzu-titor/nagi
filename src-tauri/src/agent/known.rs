@@ -3,10 +3,14 @@
 //! should wait for. A yes from before counts at once and is looked at again behind it. Without
 //! one Nagi waits for a moment, goes on, and says when the answer has come.
 use super::{
+    ask,
     protocol::Provider,
+    quiet,
+    session::Pipe,
     setup::{self, AuthCheck},
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -87,17 +91,28 @@ impl Known {
             AuthCheck::Unknown | AuthCheck::TimedOut => false,
         };
         if news {
-            if let Ok(text) = serde_json::to_vec(&inner.said) {
-                let _ = fs::write(&self.path, text);
-            }
+            self.write(&inner);
         }
         news || promised
+    }
+
+    fn keep(&self, id: &str, said: Said) {
+        let mut inner = self.lock();
+        inner.said.insert(id.to_owned(), said);
+        self.write(&inner);
+    }
+
+    fn write(&self, inner: &Inner) {
+        if let Ok(text) = serde_json::to_vec(&inner.said) {
+            let _ = fs::write(&self.path, text);
+        }
     }
 
     /// For somebody who asks again on purpose, such as after signing in or out.
     fn forget(&self) {
         let mut inner = self.lock();
-        inner.said.clear();
+        inner.said.retain(|id, _| id == CLAUDE);
+        inner.looking.remove(CLAUDE);
         inner.looked.clear();
     }
 
@@ -116,6 +131,71 @@ impl Known {
             .get(provider.id())
             .is_some_and(|(at, _)| at.elapsed() < AGAIN_AFTER);
         !lately && inner.looking.insert(provider.id())
+    }
+}
+
+/// Where the list of Claude Code's models is kept. It is no answer about the sign-in.
+const CLAUDE: &str = "claude-models";
+
+/// Which models Claude Code has, with their versions, as it said it last. Only its own greeting
+/// tells them, which takes a few seconds, so this is looked at behind it once in a while.
+pub fn claude(app: &AppHandle, program: &Path, version: &str) -> Option<String> {
+    let known = app.state::<Known>().inner().clone();
+    let kept = {
+        let mut inner = known.lock();
+        let kept = inner.said.get(CLAUDE).cloned();
+        let kept = kept.filter(|said| said.version == version);
+        if !inner.looking.insert(CLAUDE) {
+            return kept.map(|said| said.words);
+        }
+        kept
+    };
+    let before = kept.as_ref().map(|said| said.words.clone());
+    let (app, program, version) = (app.clone(), program.to_owned(), version.to_owned());
+    std::thread::spawn(move || {
+        // It stays marked as looked for, so that this happens once for each start of Nagi.
+        let Some(words) = greeting(&program).as_ref().and_then(ask::claude_said) else {
+            return;
+        };
+        let now = Said { version, words };
+        if kept.as_ref() == Some(&now) {
+            return;
+        }
+        known.keep(CLAUDE, now);
+        let _ = app.emit("agent:providers", ());
+    });
+    before
+}
+
+/// What Claude Code answers when it is greeted. No question is asked, so it costs nothing.
+fn greeting(program: &Path) -> Option<Value> {
+    let mut command = quiet(program);
+    command.args([
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--restricted",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--tools",
+        "",
+    ]);
+    let pipe = Pipe::start(command, &std::env::temp_dir()).ok()?;
+    let hello = json!({"subtype":"initialize"});
+    let hello = json!({"type":"control_request","request_id":"models","request":hello});
+    pipe.send(hello).ok()?;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let wait = end.saturating_duration_since(Instant::now());
+        let line = pipe.next_within(wait)?.ok()?;
+        let frame: Value = serde_json::from_str(&line).unwrap_or_default();
+        if frame["type"] == "control_response" {
+            pipe.tree.kill();
+            return Some(frame["response"]["response"].clone());
+        }
     }
 }
 
@@ -212,8 +292,11 @@ mod tests {
         known.learn(Provider::Gemini, "1", &AuthCheck::TimedOut, String::new());
         assert!(!known.may_look(Provider::Gemini));
         assert!(known.lately(Provider::Gemini) == Some(AuthCheck::TimedOut));
+        let (version, words) = ("1".into(), "\tOpus 5.6\t".into());
+        known.keep(CLAUDE, Said { version, words });
         known.forget();
         assert!(known.lately(Provider::Gemini).is_none());
+        assert!(known.lock().said.contains_key(CLAUDE));
     }
 
     #[test]

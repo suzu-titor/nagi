@@ -68,10 +68,13 @@ pub(super) fn reply(
     if !started(pipe.tree.clone()) {
         return Err(stopped());
     }
-    match q.provider {
+    let replied = match q.provider {
         Provider::Codex => ask_codex(q, &pipe, hear),
         _ => ask_kimi(q, &pipe, hear),
-    }
+    };
+    // Whatever it was about to do, it does no more.
+    pipe.tree.kill();
+    replied
 }
 
 fn not_off(provider: Provider) -> AppError {
@@ -284,6 +287,7 @@ fn tools_told(program: &Path, folder: &Path) -> Result<usize> {
     let left = end.saturating_duration_since(Instant::now());
     let told = hear.recv_timeout(left).ok().flatten();
     drop(over);
+    pipe.tree.kill();
     told.ok_or_else(|| AppError::Unavailable("It did not ask its model.".into()))
 }
 

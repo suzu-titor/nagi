@@ -90,7 +90,7 @@ describe("Build beside Ask, in Browse", () => {
     await pick("Model 1");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(starts()).toHaveLength(1));
-    expect(JSON.stringify(starts()[0])).toContain('"provider":"antigravity","model":"m1"');
+    expect(JSON.stringify(starts()[0])).toContain('"provider":"gemini","model":"m1"');
     expect(JSON.stringify(starts()[0])).toContain('"permissions":"edits"');
     // Never the earlier Build, which works in a copy.
     expect(core.calls.some(([name]) => name === "agent_start")).toBe(false);

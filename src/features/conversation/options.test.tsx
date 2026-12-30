@@ -307,7 +307,7 @@ describe("the settings for assistants", () => {
     render(() => <AgentSettings />);
     const options = [...(screen.getByLabelText("Builds go to") as HTMLSelectElement).options];
     expect(options.map((o) => o.text)).toEqual([
-      ...["The first that is ready", "Claude", "Claude, Big", "Claude, Small"],
+      ...["The first that is ready", "Claude, its default", "Claude, Big", "Claude, Small"],
     ]);
     expect(screen.getByText("Kimi Code is not installed.")).toBeTruthy();
     expect(screen.getByText(/Codex can't ask before it changes a file/)).toBeTruthy();

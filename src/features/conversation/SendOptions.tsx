@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import { session, settings } from "../../lib/app-state";
 import type { AgentProvider } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
+import { calledIn, itsDefault } from "../providers/names";
 import { newBuild } from "../t3";
 import {
   type Choice,
@@ -49,12 +50,13 @@ export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuIt
       checked: current && chosenModel(at.from) === model,
       onSelect: () => at.choose({ provider: p.id, model }),
     });
-    if (why) return [{ heading: p.name }, { label: why, disabled: true, onSelect: () => {} }];
+    const called = calledIn(p, at.from.mode);
+    if (why) return [{ heading: called }, { label: why, disabled: true, onSelect: () => {} }];
     const models = p.models.map((m) => item(m.name, m.id));
     const picked = models.find((m) => m.checked)?.label;
     return [
-      { heading: p.name },
-      item("Its own default model", null),
+      { heading: called },
+      item(itsDefault(p), null),
       ...(models.length > MOST_MODELS
         ? [{ label: "Another model", checked: !!picked, hint: picked, items: models }]
         : models),
@@ -85,7 +87,7 @@ export function ProviderPicker(props: { at?: Elsewhere }) {
       >
         <span>
           {using()
-            ? fullName(using() as AgentProvider, chosenModel(at().from))
+            ? fullName(using() as AgentProvider, chosenModel(at().from), at().from.mode)
             : providers()
               ? "Provider"
               : providersError()

@@ -465,10 +465,16 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
           asksEdits: true,
           efforts: ["low", "medium", "high", "xhigh", "max"],
           models: [
-            { id: "opus", name: "Opus", efforts: ["low", "medium", "high", "xhigh", "max"] },
-            { id: "sonnet", name: "Sonnet", efforts: ["low", "medium", "high", "xhigh", "max"] },
-            { id: "haiku", name: "Haiku", efforts: [] },
+            { id: "opus", name: "Opus 5.6", efforts: ["low", "medium", "high", "xhigh", "max"] },
+            {
+              id: "sonnet",
+              name: "Sonnet 5.6",
+              efforts: ["low", "medium", "high", "xhigh", "max"],
+            },
+            { id: "haiku", name: "Haiku 5.5", efforts: ["low", "medium", "high"] },
+            { id: "claude-opus-5-5", name: "Opus 5.5", efforts: ["low", "medium", "high"] },
           ],
+          ownModel: "Opus 5.6",
           state: none ? "setup_required" : "connected",
           account: none ? null : "alex@example.org, Claude Pro",
           installed: !none,
@@ -487,8 +493,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
             : mixed
               ? "Codex is installed, but not signed in yet."
               : null,
-          readingReason:
-            "Codex can't turn off its tools, so Nagi uses it only for building. Choose Claude Code to ask questions.",
+          readingReason: none || mixed ? "Codex is not ready." : null,
           helpersReason: "Only Claude Code can start helpers by itself for now.",
           asksEdits: false,
           efforts: [],
@@ -520,7 +525,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
           state: mixed || none ? "setup_required" : "connected",
           account: mixed || none ? null : "grok.com",
           installed: !(mixed || none),
-          installCommand: "npm install -g @xai-org/grok-cli",
+          installCommand: "irm https://x.ai/cli/install.ps1 | iex",
           loginCommand: "grok login",
           billingNote:
             "Uses your SuperGrok subscription. If you configure an xAI API key in Grok, API usage is billed separately.",
@@ -535,7 +540,8 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
             : mixed
               ? "Gemini did not respond in time."
               : null,
-          readingReason: "Nagi can't turn off Gemini's tools yet, so it is only used to build.",
+          readingReason:
+            "Gemini can't be asked with its tools off yet, so Nagi only uses it to build.",
           helpersReason: "Only Claude Code can start helpers by itself for now.",
           asksEdits: true,
           efforts: ["low", "medium", "high", "xhigh"],
@@ -549,7 +555,7 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
           state: none ? "setup_required" : mixed ? "unavailable" : "connected",
           account: !mixed && !none ? "dev@example.org" : null,
           installed: !none,
-          installCommand: "npm install -g @google/gemini-cli",
+          installCommand: "irm https://antigravity.google/cli/install.ps1 | iex",
           loginCommand: "agy auth login",
           billingNote:
             "Uses your Google account sign-in. If you configure a Gemini API key, API usage is billed separately.",
@@ -560,16 +566,16 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
           available: false,
           version: null,
           reason: "Kimi Code is not installed on this computer.",
-          readingReason: null,
+          readingReason: "Kimi Code is not installed on this computer.",
           helpersReason: "Only Claude Code can start helpers by itself for now.",
           asksEdits: false,
           efforts: [],
           models: [],
-          state: "unavailable",
+          state: "setup_required",
           account: null,
           installed: false,
-          installCommand: null,
-          loginCommand: null,
+          installCommand: "irm https://code.kimi.com/kimi-code/install.ps1 | iex",
+          loginCommand: "kimi login",
           billingNote: null,
         },
       ];
@@ -582,15 +588,17 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
           data: `Running ${provider} ${action}...\r\n`,
         });
       }, 150);
+      const end = { sessionId, code: 0, ok: true, closed: false, said: "" };
       setTimeout(() => {
-        void emit("provider-setup:exit", { sessionId, code: 0, ok: true });
+        if (action === "install") void emit("provider-setup:exit", end);
+        else void emit("provider-setup:page", { sessionId, shown: true, code: false });
       }, 800);
       return { sessionId, command: `${provider} ${action}` };
     },
     provider_setup_write: () => null,
     provider_setup_resize: () => null,
     provider_setup_cancel: () => null,
-    provider_open_url: () => null,
+    provider_setup_page: () => null,
     run_rules: ({ mode, helpers }) => {
       if (mode === "ask") {
         return "Answer from the attached sources and cite them. You have no tools. (Mock text.)";

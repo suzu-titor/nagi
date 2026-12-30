@@ -7,6 +7,7 @@ import { setSettings, settings } from "../../lib/app-state";
 import type { AgentProvider, ProviderConnectionState } from "../../lib/contracts";
 import { AppError, call, on } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
+import { calledIn } from "./names";
 
 export const [providers, setProviders] = createSignal<AgentProvider[] | null>(null);
 export const [providersLoading, setProvidersLoading] = createSignal(false);
@@ -126,12 +127,11 @@ export function stateLabel(state: ProviderConnectionState): string {
 
 /** Short human description of what an assistant can do once connected. */
 export function capabilitiesSummary(provider: AgentProvider): string {
-  if (provider.id === "kimi") {
-    return provider.reason ?? "Not supported in Nagi yet.";
+  if (provider.readingReason !== null) {
+    return `Only in Build. ${provider.readingReason}`;
   }
-  const canAsk = provider.readingReason === null;
-  const canHelp = provider.helpersReason === null;
-  if (canAsk && canHelp) return "Ask, Research, Build and helpers.";
-  if (canAsk) return "Ask, Research and Build.";
-  return "Build in projects. Use Claude Code or Grok for Ask and Research.";
+  const [talks, builds] = [calledIn(provider, "ask"), calledIn(provider, "build")];
+  return talks === builds
+    ? "In Browse, Research and Build."
+    : `${talks} in Browse and Research, ${builds} in Build.`;
 }

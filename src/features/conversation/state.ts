@@ -32,6 +32,7 @@ import { AppError, call, on } from "../../lib/ipc";
 import { AI, accessFor, chosenSite, HELPER_LIMITS } from "../../lib/prefs/ai";
 import { say } from "../../lib/windows";
 import { writerOf, writtenFor } from "../handoff/written";
+import { calledIn } from "../providers/names";
 import { loadProviders, providers, providersError, setProviders } from "../providers/state";
 import { withAttachment } from "./attachments";
 import { applyBuild, endBuild } from "./build-events";
@@ -619,7 +620,7 @@ export function addCapture(capture: PageCapture): boolean {
 
 /** Why this provider can't do this now, or null when it can. */
 export function whyNot(p: AgentProvider, mode: RunMode): string | null {
-  if (!p.available) return p.reason ?? `${p.name} is not ready.`;
+  if (!p.available) return p.reason ?? `${calledIn(p, mode)} is not ready.`;
   if (mode === "ask") return p.readingReason;
   return permission() === "all" && !p.asksEdits
     ? `${p.name} can't ask before it changes a file, and this build is set to ask for everything.`
@@ -701,10 +702,11 @@ export const modelName = (provider: AgentProvider["id"], model: string | null): 
     model);
 
 /** A provider and its model, without saying "Grok, Grok 4.5". */
-export function fullName(p: AgentProvider, model: string | null): string {
-  const name = modelName(p.id, model);
-  if (!name) return p.name;
-  return name.startsWith(p.name) ? name : `${p.name}, ${name}`;
+export function fullName(p: AgentProvider, model: string | null, mode: RunMode = "build"): string {
+  const called = calledIn(p, mode);
+  const name = modelName(p.id, model) ?? p.ownModel;
+  if (!name) return called;
+  return name.startsWith(called) ? name : `${called}, ${name}`;
 }
 
 /** Null is what the model does by itself. */

@@ -12,6 +12,7 @@ import { PLACES, placeWords } from "../conversation/place";
 import { projectDefaults } from "../conversation/project-defaults";
 import { effortsOf, fastOf, fullName, loadProviders, providers } from "../conversation/state";
 import { EFFORT, firstLine } from "../conversation/words";
+import { defaultOf } from "../providers/names";
 import { editing, loadTasks, projects, setEditing } from "./state";
 import { WhenChoice } from "./WhenChoice";
 import { dayAndTime, nextOf } from "./when";
@@ -77,7 +78,7 @@ function Form(props: { plan: TaskPlan }) {
     const list = (providers() ?? [])
       .filter((p) => p.available)
       .flatMap((p) => [
-        { value: `${p.id}/`, label: p.name },
+        { value: `${p.id}/`, label: defaultOf(p, "build") },
         ...p.models.map((m) => ({ value: `${p.id}/${m.id}`, label: fullName(p, m.id) })),
       ]);
     const now = `${plan().provider}/${plan().model ?? ""}`;
