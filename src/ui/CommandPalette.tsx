@@ -20,6 +20,8 @@ export interface Command {
   detail?: string;
   keys?: string;
   run: () => void;
+  /** What a right-click offers, once the list is closed. */
+  menu?: (at: MouseEvent) => void;
 }
 
 const MOST = 40;
@@ -148,6 +150,12 @@ function Surface(props: PaletteProps) {
                   aria-selected={i() === at()}
                   onPointerMove={() => setAt(i())}
                   onClick={() => run(command)}
+                  onContextMenu={(e) => {
+                    if (!command.menu) return;
+                    e.preventDefault();
+                    close();
+                    command.menu(e);
+                  }}
                 >
                   <Icon name={command.icon ?? "right"} />
                   <span class="ui-palette-label">{command.label}</span>

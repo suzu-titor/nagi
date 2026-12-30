@@ -27,6 +27,11 @@ pub struct Imported {
     pub left_out: Vec<String>,
     /// The first notebook, to open.
     pub notebook_id: Option<String>,
+    /// Pages of this import that are in Nagi already. When there are any and a second copy was
+    /// not asked for, nothing was brought over.
+    pub had: usize,
+    /// Tables (CSV files) whose rows have no pages, so they were left where they are.
+    pub tables: usize,
 }
 
 struct Found {
@@ -36,6 +41,8 @@ struct Found {
     title: String,
     body: String,
     front: BTreeMap<String, Front>,
+    /// The id that Notion ends the name of the page with.
+    notion: Option<String>,
     created_at: i64,
     updated_at: i64,
 }
@@ -46,7 +53,12 @@ enum Front {
     Many(Vec<String>),
 }
 
-fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
+fn collect(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<PathBuf>,
+    tables: &mut Vec<PathBuf>,
+) -> Result<()> {
     if depth > DEEPEST {
         return Ok(());
     }
@@ -69,12 +81,17 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
         }
         let path = entry.path();
         if kind.is_dir() {
-            collect(&path, depth + 1, out)?;
+            collect(&path, depth + 1, out, tables)?;
         } else if path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
         {
             out.push(path);
+        } else if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+        {
+            tables.push(path);
         }
         if out.len() > MOST_PAGES {
             return Err(AppError::Invalid(
@@ -91,6 +108,53 @@ fn without_notion_id(name: &str) -> &str {
         Some((title, id)) if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) => title,
         _ => name,
     }
+}
+
+/// Whether a link goes to something of an export from Notion: a page or table that did not come
+/// along, or a picture beside one.
+fn leads_into_notion(path: &str) -> bool {
+    path.split('/').any(|part| {
+        let stem = part.rsplit_once('.').map_or(part, |(stem, _)| stem);
+        let stem = stem.strip_suffix("_all").unwrap_or(stem);
+        without_notion_id(stem).len() < stem.len()
+    })
+}
+
+/// How many tables have no pages of their own for their rows. Notion writes one table twice,
+/// and puts the pages of its rows in a folder of the same name.
+fn tables_left(tables: &[PathBuf], pages: &[PathBuf]) -> usize {
+    let mut names: Vec<PathBuf> = tables
+        .iter()
+        .filter_map(|table| {
+            let stem = table.file_stem()?.to_string_lossy();
+            let stem = stem.strip_suffix("_all").unwrap_or(&stem);
+            Some(table.with_file_name(stem))
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+        .iter()
+        .filter(|name| !pages.iter().any(|page| page.starts_with(name)))
+        .count()
+}
+
+/// How a folder is written in `brought_from`.
+fn folder_source(root: &Path) -> String {
+    let whole = fs::canonicalize(root).unwrap_or_else(|_| root.into());
+    let text = whole.to_string_lossy().replace('\\', "/").to_lowercase();
+    format!("md:{}/", text.trim_end_matches('/'))
+}
+
+/// Whether pages from this folder are in Nagi.
+pub fn brought_from_folder(store: &Store, folder: &Path) -> Result<bool> {
+    let source = folder_source(folder);
+    Ok(store.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM notes
+         WHERE deleted_at IS NULL AND substr(brought_from, 1, length(?1)) = ?1)",
+        [source],
+        |r| r.get(0),
+    )?)
 }
 
 fn unquoted(text: &str) -> String {
@@ -310,6 +374,7 @@ fn read_page(path: &Path, root: &Path, now: i64) -> Option<Found> {
         title,
         body,
         front,
+        notion: notion.then(|| stem[stem.len() - 32..].to_ascii_lowercase()),
         created_at: millis(meta.created(), updated_at).min(updated_at),
         updated_at,
     })
@@ -469,7 +534,15 @@ fn relink(
                 }
                 None => {
                     n.files += usize::from(shows && near);
-                    out.push_str(&rest[..whole]);
+                    if near && leads_into_notion(&path) {
+                        // It would only show the long ids, and lead nowhere.
+                        if shows {
+                            out.pop();
+                        }
+                        out.push_str(words);
+                    } else {
+                        out.push_str(&rest[..whole]);
+                    }
                 }
             }
             rest = &rest[whole..];
@@ -634,22 +707,47 @@ fn tag_line(front: &BTreeMap<String, Front>) -> String {
     tags.join(" ")
 }
 
-pub fn import(store: &Store, workspace_id: &str, directory: &str) -> Result<Imported> {
-    let root = PathBuf::from(directory);
-    if !root.is_absolute() || !root.is_dir() {
+/// `from` is a folder, or the zip that Notion exports. Both are only read. `hide` keeps the new
+/// notebooks from AI, and `again` brings a second copy of pages that are here already.
+pub fn import(
+    store: &Store,
+    workspace_id: &str,
+    from: &str,
+    hide: bool,
+    again: bool,
+) -> Result<Imported> {
+    let chosen = PathBuf::from(from);
+    let zip = chosen
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        && chosen.is_file();
+    if !chosen.is_absolute() || !(zip || chosen.is_dir()) {
         return Err(AppError::Invalid(
-            "Choose a folder with the folder picker.".into(),
+            "Choose a folder or a zip with the picker.".into(),
         ));
     }
-    let mut files = Vec::new();
-    collect(&root, 0, &mut files)?;
+    let unpacked = if zip {
+        Some(super::unpack::unpack(&chosen)?)
+    } else {
+        None
+    };
+    let root = unpacked
+        .as_ref()
+        .map_or_else(|| chosen.clone(), |u| u.root());
+    let (mut files, mut tables) = (Vec::new(), Vec::new());
+    collect(&root, 0, &mut files, &mut tables)?;
+    let tables = tables_left(&tables, &files);
     if files.is_empty() {
-        return Err(AppError::NotFound(
-            "There are no Markdown files in that folder. If it is an export from Notion, unpack it first.".into(),
-        ));
+        return Err(AppError::NotFound(if tables > 0 {
+            "There are only tables (CSV files) in that export, and Nagi can't bring those over yet. Export it from Notion as Markdown and CSV, with its pages.".into()
+        } else {
+            "There are no Markdown pages in there. In Notion, export as Markdown and CSV.".into()
+        }));
     }
     let now = now_ms();
-    let mut left_out = Vec::new();
+    let mut left_out = unpacked
+        .as_ref()
+        .map_or_else(Vec::new, |u| u.left_out.clone());
     let mut pages = Vec::new();
     for file in &files {
         match read_page(file, &root, now) {
@@ -691,13 +789,55 @@ pub fn import(store: &Store, workspace_id: &str, directory: &str) -> Result<Impo
             "That folder has more than 300 folders with pages. Choose a folder inside it.".into(),
         ));
     }
-    let vault = root.file_name().map_or("Imported pages".into(), |n| {
-        n.to_string_lossy().into_owned()
-    });
+    let vault = if zip {
+        "Notion".into()
+    } else {
+        root.file_name().map_or("Imported pages".into(), |n| {
+            n.to_string_lossy().into_owned()
+        })
+    };
+    // A page of Notion is known by its id, wherever the export lies. Another one by its file.
+    let base = match (&unpacked, chosen.file_name()) {
+        (Some(_), Some(name)) => format!("zip:{}/", name.to_string_lossy().to_lowercase()),
+        _ => folder_source(&root),
+    };
+    let sources: Vec<String> = pages
+        .iter()
+        .map(|page| match &page.notion {
+            Some(id) => format!("notion:{id}"),
+            None => format!("{base}{}", page.path.to_lowercase()),
+        })
+        .collect();
 
     let mut conn = store.conn();
     require_workspace(&conn, workspace_id)?;
     let tx = conn.transaction()?;
+    let mut had = 0;
+    let mut there = None;
+    {
+        let mut find = tx.prepare(
+            "SELECT notebook_id FROM notes WHERE brought_from = ?1 AND deleted_at IS NULL LIMIT 1",
+        )?;
+        for source in &sources {
+            let book: Option<Option<String>> = find.query_row([source], |r| r.get(0)).optional()?;
+            if let Some(book) = book {
+                had += 1;
+                there = there.or(book);
+            }
+        }
+    }
+    if had > 0 && !again {
+        return Ok(Imported {
+            pages: 0,
+            notebooks: 0,
+            links: 0,
+            files: 0,
+            left_out,
+            notebook_id: there,
+            had,
+            tables,
+        });
+    }
     let mut first = None;
     for (n, (folder, list)) in folders.iter().enumerate() {
         let title = match folder.is_empty() {
@@ -716,6 +856,12 @@ pub fn import(store: &Store, workspace_id: &str, directory: &str) -> Result<Impo
         );
         // The list shows the notebook changed last first, so the first folder is the newest.
         let book = insert_notebook(&tx, workspace_id, &title, cover, now - n as i64)?;
+        if hide {
+            tx.execute(
+                "UPDATE notebooks SET hidden_from_ai = 1 WHERE id = ?1",
+                [&book.id],
+            )?;
+        }
         let inside: Vec<&Found> = list.iter().map(|at| &pages[*at]).collect();
         let fields = fields_of(&inside);
         if !fields.is_empty() {
@@ -729,8 +875,8 @@ pub fn import(store: &Store, workspace_id: &str, directory: &str) -> Result<Impo
             let page = &pages[*at];
             tx.execute(
                 "INSERT INTO notes (id, workspace_id, notebook_id, title, body, position,
-                   created_at, updated_at, deleted_at, props)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+                   created_at, updated_at, deleted_at, props, brought_from)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?10)",
                 params![
                     page.id,
                     workspace_id,
@@ -741,6 +887,7 @@ pub fn import(store: &Store, workspace_id: &str, directory: &str) -> Result<Impo
                     page.created_at,
                     page.updated_at,
                     props_of(page, &fields).to_string(),
+                    sources[*at],
                 ],
             )?;
         }
@@ -754,6 +901,8 @@ pub fn import(store: &Store, workspace_id: &str, directory: &str) -> Result<Impo
         files: counts.files,
         left_out,
         notebook_id: first,
+        had,
+        tables,
     })
 }
 
@@ -762,6 +911,14 @@ pub fn note_import(
     store: State<'_, Store>,
     workspace_id: String,
     directory: String,
+    hide: Option<bool>,
+    again: Option<bool>,
 ) -> Result<Imported> {
-    import(&store, &workspace_id, &directory)
+    import(
+        &store,
+        &workspace_id,
+        &directory,
+        hide.unwrap_or(false),
+        again.unwrap_or(false),
+    )
 }

@@ -37,6 +37,7 @@ import {
   whyNot,
 } from "../conversation/state";
 import { contextKey, isSource, replyText } from "../conversation/turn";
+import { isUnseen } from "../conversation/unseen";
 import { firstLine } from "../conversation/words";
 import { MAX_ATTACHMENTS } from "../notebook/limits";
 import { aimOf } from "../research/aim";
@@ -93,11 +94,16 @@ function cameBefore(
     .flatMap((r) => r.context)
     .filter(isSource)
     .reverse()
-    .filter((a) => !known.has(contextKey(a)) && !urls.has(a.source.url) && urls.add(a.source.url));
+    .filter((a) => !known.has(contextKey(a)) && !urls.has(a.source.url) && urls.add(a.source.url))
+    // Hidden from AI since they were read: not sent along again.
+    .filter((a) => !isUnseen(a));
   const note = talkNote(threadId, title, said);
   const found = structuredClone(writtenFor(threadId).map((a) => unwrap(a)));
   return {
-    talk: [...(note ? [note] : []), ...found.filter((a) => !known.has(contextKey(a)))],
+    talk: [
+      ...(note ? [note] : []),
+      ...found.filter((a) => !known.has(contextKey(a)) && !isUnseen(a)),
+    ],
     pages,
   };
 }

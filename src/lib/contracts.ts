@@ -301,6 +301,8 @@ export interface Notebook {
   arrangement: Arrangement;
   /** The one that holds the page of each day. */
   daily: boolean;
+  /** No assistant is given anything of it. */
+  hiddenFromAi?: boolean;
 }
 
 export interface Choice {
@@ -373,6 +375,10 @@ export interface Imported {
   files: number;
   leftOut: string[];
   notebookId: string | null;
+  /** Pages of this import that were here already. With any, nothing is brought unless asked again. */
+  had: number;
+  /** Tables (CSV files) whose rows have no pages, so they stayed where they are. */
+  tables: number;
 }
 
 /** The start of the page of a notebook that changed last, as Markdown. */
@@ -1000,6 +1006,11 @@ export interface Commands
   ];
 
   notebook_list: [{ workspaceId: string }, Notebook[]];
+  notebook_set_hidden_from_ai: [{ workspaceId: string; id: string; hidden: boolean }, Notebook];
+  /** Every id that is of a notebook hidden from AI. */
+  ai_unseen: [undefined, string[]];
+  /** Fails, with what to do about it, when something hidden from AI is among these. */
+  ai_check: [{ context: ContextAttachment[] }, null];
   notebook_create: [
     {
       workspaceId: string;
@@ -1077,8 +1088,14 @@ export interface Commands
     number,
   ];
 
-  /** Reads a folder of Markdown files. The folder stays as it is. */
-  note_import: [{ workspaceId: string; directory: string }, Imported];
+  /**
+   * Reads a folder of Markdown files, or the zip that Notion exports. Both stay as they are.
+   * `hide` keeps the new notebooks from AI. `again` brings a second copy of pages that are here.
+   */
+  note_import: [
+    { workspaceId: string; directory: string; hide?: boolean; again?: boolean },
+    Imported,
+  ];
   /** Every page of a project, in the order of its notebook. */
   note_cards: [{ workspaceId: string }, PageCard[]];
   /** Links first, then pages that only have its name. */

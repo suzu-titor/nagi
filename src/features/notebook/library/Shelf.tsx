@@ -2,9 +2,10 @@ import { createSignal, For, Show } from "solid-js";
 import type { Notebook } from "../../../lib/contracts";
 import { IconButton, type MenuItem, openMenu } from "../../../ui";
 import { archiveNotebook, attachNotebookToConversation, nameOf, pinNotebook } from "../pages";
-import { setTransferringBook } from "./BookDialogs";
+import { setTransferringBook, unseenItem } from "./BookDialogs";
 import { NotebookCover } from "./Cover";
 import { count, day } from "./dates";
+import { HiddenMark } from "./HiddenMark";
 import { MiniCover } from "./MiniCover";
 
 /** Where an arrow key goes from place `at` in a grid of `total`, `columns` wide. */
@@ -69,6 +70,7 @@ export function Shelf(props: {
         hint: "F2",
         onSelect: () => props.onEdit(book),
       },
+      unseenItem(book),
       {
         label: "Move to another project…",
         icon: "folder",
@@ -154,7 +156,10 @@ export function Shelf(props: {
                     onClick={() => props.onOpen(book)}
                   >
                     <MiniCover notebook={book} width={28} />
-                    <strong>{nameOf(book)}</strong>
+                    <strong>
+                      {nameOf(book)}
+                      <HiddenMark book={book} />
+                    </strong>
                     <span>{count(book.pages)}</span>
                     <span class="lib-day">{day(book.updatedAt)}</span>
                   </button>
@@ -175,6 +180,7 @@ export function Shelf(props: {
               </button>
               <div class="lib-under">
                 <span aria-hidden="true">{count(book.pages)}</span>
+                <HiddenMark book={book} />
                 <More book={book} />
               </div>
             </Show>

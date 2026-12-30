@@ -48,6 +48,7 @@ import {
   nextTurn,
   OFF,
 } from "./turn";
+import { isUnseen, loadUnseen } from "./unseen";
 
 const DRAFT_DELAY = 400;
 const RELOAD_DELAY = 30;
@@ -174,6 +175,7 @@ export const turn = createRoot(() =>
     nextTurn(runs(), draft(), {
       continues: draft().mode === "build" ? (continuedRun()?.id ?? null) : null,
       reports: reports(),
+      unseen: isUnseen,
       // Only a site's own choice: with pages off everywhere, one added by hand still counts.
       off: (url) => {
         const ai = settings()?.ai ?? AI;
@@ -887,6 +889,7 @@ export async function send(after = ""): Promise<string | null> {
 }
 
 async function sendNow(after: string): Promise<string | null> {
+  await loadUnseen();
   const { mode } = conversation;
   const using = chosenProvider();
   const next = turn();

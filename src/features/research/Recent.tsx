@@ -39,7 +39,7 @@ export function openLibrary(words = ""): void {
   showPanel("notebook");
   saveSession();
 }
-function openBeside(id: string): void {
+export function openBeside(id: string): void {
   if (session.openNotebookId !== id) openPage(id, previewOf(id)?.noteId ?? null);
   uncoverPage();
   showPanel("notebook");

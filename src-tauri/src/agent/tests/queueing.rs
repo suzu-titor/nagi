@@ -33,3 +33,33 @@ fn queue_cannot_turn_a_reading_conversation_into_a_build() {
     let t = threads::create_thread(&w.store, &w.project, Origin::Browse).unwrap();
     assert!(queue::add(&w.store, &t.id, "build", &[], "build").is_err());
 }
+
+#[test]
+fn a_hidden_page_neither_waits_nor_is_asked_about() {
+    use crate::notes;
+    let w = World::new();
+    let thread = w.thread();
+    let page = notes::create(&w.store, &w.project, None, "Secret", "a secret", vec![]).unwrap();
+    notes::set_hidden(&w.store, &w.project, &page.notebook_id, true).unwrap();
+    let context = [ContextAttachment::Note {
+        id: page.id.clone(),
+        title: page.title.clone(),
+        content: page.body.clone(),
+        sources: vec![],
+        part: None,
+    }];
+    let refused = |e: AppError| assert!(e.to_string().contains("Let AI see it"), "{e}");
+    refused(queue::add(&w.store, &thread, "Look", &context, "build").unwrap_err());
+    let mut request = w.ask(&w.thread(), w.script(&[]));
+    request.message.context = context.to_vec();
+    refused(start_ask(&w.core, request).unwrap_err());
+    // A question that would write into it is one about it.
+    let mut request = w.ask(&w.thread(), w.script(&[]));
+    request.target = Some(NoteTarget {
+        note_id: page.id,
+        original: String::new(),
+        action: "ask".into(),
+        outcome: "open".into(),
+    });
+    refused(start_ask(&w.core, request).unwrap_err());
+}

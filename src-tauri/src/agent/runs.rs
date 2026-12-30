@@ -686,6 +686,13 @@ pub(crate) fn start_ask(core: &Core, mut req: AskRequest) -> Result<String> {
     check_message(&req.message, req.provider, "Write a question first.")?;
     if let Some(target) = &req.target {
         threads::validate_note_target(target)?;
+        core.store.with(|s| {
+            let hidden = crate::notes::unseen::unseen(&s.conn(), &target.note_id)?;
+            match hidden {
+                true => Err(crate::notes::unseen::refusal("That page")),
+                false => Ok(()),
+            }
+        })?;
     }
     core.store.with(|s| sending::check_ask(s, &req.message))?;
     settle_wording(&mut req.message, req.provider);

@@ -7,6 +7,7 @@ mod firefox;
 mod icon;
 mod page;
 pub mod t3;
+pub mod vaults;
 
 use crate::{
     error::{AppError, Result},

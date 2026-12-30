@@ -267,12 +267,27 @@ fn question_of(input: &Value) -> Result<String> {
     }
 }
 
-/// Only what is of this project.
+/// Only what is of this project, and nothing of a notebook that is hidden from AI.
 fn item_of(store: &Store, project: &str, id: &str) -> Result<Handoff> {
-    research::handed_on(store)?
+    let item = research::handed_on(store)?
         .into_iter()
         .find(|h| h.id == id && h.workspace_id == project && h.kind == "research")
-        .ok_or_else(|| AppError::NotFound("There is no such research in this project.".into()))
+        .ok_or_else(|| AppError::NotFound("There is no such research in this project.".into()))?;
+    let page = item.detail["noteId"].as_str();
+    for id in [item.research_id.as_deref(), page].into_iter().flatten() {
+        unhidden(store, id)?;
+    }
+    Ok(item)
+}
+
+/// Asked again whenever something is read, since it can be hidden while an agent waits.
+fn unhidden(store: &Store, id: &str) -> Result<()> {
+    match notes::unseen::unseen(&store.conn(), id)? {
+        true => Err(invalid(
+            "The person hid that notebook from AI. Go on without it, and say so. They can change it by right-clicking the notebook and choosing \"Let AI see it\".",
+        )),
+        false => Ok(()),
+    }
 }
 
 /// How far it is, or everything that was found.
@@ -290,7 +305,12 @@ fn told(store: &Store, item: &Handoff) -> Result<String> {
             };
             format!("Still working: {doing}. Call wait_for_research again.")
         }
-        "done" => report(store, item)?,
+        "done" => {
+            if let Some(page) = item.detail["noteId"].as_str() {
+                unhidden(store, page)?;
+            }
+            report(store, item)?
+        }
         state => {
             let why = detail["problem"].as_str().unwrap_or("The person ended it.");
             format!("The research {state}. {why} Go on without it, and say so at the end.")
@@ -315,6 +335,13 @@ fn report(store: &Store, item: &Handoff) -> Result<String> {
     let sources = sources_of(store, item)?;
     let mut body = page.body;
     for cited in &page.sources {
+        let hidden = sources
+            .iter()
+            .any(|s| s.url.as_deref() == Some(&cited.url) && unhidden(store, &s.id).is_err());
+        if hidden {
+            body = body.replace(&format!("[^{}]", cited.id), "");
+            continue;
+        }
         let known = sources
             .iter()
             .position(|s| s.url.as_deref() == Some(&cited.url));
@@ -327,6 +354,11 @@ fn report(store: &Store, item: &Handoff) -> Result<String> {
         body.trim()
     );
     for (at, source) in sources.iter().enumerate() {
+        // It keeps its number, and nothing else of it is told.
+        if unhidden(store, &source.id).is_err() {
+            let _ = write!(text, "\n{}. (hidden from AI)", at + 1);
+            continue;
+        }
         let place = source.url.as_deref().or(source.path.as_deref());
         let _ = write!(text, "\n{}. {}", at + 1, source.title);
         let _ = place.map(|p| write!(text, ", {p}"));
@@ -347,6 +379,7 @@ fn source_text(store: &Store, item: &Handoff, number: usize, offset: usize) -> R
             sources.len()
         ))
     })?;
+    unhidden(store, &source.id)?;
     let blocks = research::text(store, &item.workspace_id, &source.id, false)?;
     Ok(part_of(&source.title, &blocks, offset))
 }
@@ -570,6 +603,28 @@ mod tests {
         assert_eq!(ask("build").unwrap(), "research \"x\" f Some(\"t\")");
         assert!(ask("wrong").is_err());
         assert!(ask("").is_err());
+    }
+
+    #[test]
+    fn an_agent_is_told_nothing_of_a_hidden_notebook() {
+        let store = Store::in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = workspace::open(&store, dir.path(), true).unwrap().id;
+        let cover = notes::Cover::cloth("teal", "wave");
+        let made = research::create(&store, &project, "Tides", "", cover).unwrap();
+        let book = made.notebook_id.clone().unwrap();
+        let page = notes::create(&store, &project, Some(&book), "Found", "secret", vec![]).unwrap();
+        let item: Handoff = serde_json::from_value(json!({
+            "id": "h", "kind": "research", "fromThreadId": null, "workspaceId": project,
+            "threadId": null, "researchId": made.id, "text": "t", "state": "done",
+            "detail": { "noteId": page.id }, "createdAt": 1, "updatedAt": 1,
+        }))
+        .unwrap();
+        assert!(told(&store, &item).unwrap().contains("secret"));
+        notes::set_hidden(&store, &project, &book, true).unwrap();
+        assert!(told(&store, &item).is_err());
+        assert!(unhidden(&store, &made.id).is_err());
+        assert!(source_text(&store, &item, 1, 0).is_err());
     }
 
     #[test]

@@ -19,6 +19,7 @@ import { onFlush } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { addContext, focusComposer, notebookToAttachment, setNotice } from "../conversation";
+import { loadUnseen } from "../conversation/unseen";
 import { showPanel } from "../shell/view";
 import { type AutosaveStatus, createNoteAutosave } from "./autosave";
 import { cardsSoon, clearCards, isTemplate, loadCards } from "./cards";
@@ -425,6 +426,23 @@ export async function pinNotebook(
     showToast(pinned ? `Pinned “${nameOf(book)}”` : `Unpinned “${nameOf(book)}”`);
   } catch (cause) {
     tell(cause, "The notebook could not be pinned.");
+  }
+}
+
+export async function hideNotebook(book: Notebook, hidden: boolean): Promise<void> {
+  const { id, workspaceId } = book;
+  try {
+    const saved = await call("notebook_set_hidden_from_ai", { workspaceId, id, hidden });
+    setNotebooks((b) => b.id === id, saved);
+    await loadUnseen();
+    showToast(
+      hidden
+        ? `“${nameOf(book)}” is hidden from AI. What was sent before stays in those conversations.`
+        : `AI can see “${nameOf(book)}” again`,
+      { key: "unseen-book" },
+    );
+  } catch (cause) {
+    tell(cause, "The notebook could not be changed.");
   }
 }
 

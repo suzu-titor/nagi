@@ -7,6 +7,8 @@ mod import;
 mod linked;
 mod previews;
 mod sticky;
+mod unpack;
+pub(crate) mod unseen;
 mod url;
 
 pub use bag::*;
@@ -16,6 +18,7 @@ pub use import::*;
 pub use linked::*;
 pub use previews::*;
 pub use sticky::*;
+pub use unseen::*;
 pub use url::{clean_kept_url, clean_source_url, drop_secrets};
 
 use crate::{
@@ -100,6 +103,8 @@ pub struct Notebook {
     pub arrangement: serde_json::Value,
     /// The one that holds the page of each day.
     pub daily: bool,
+    /// No assistant is given anything of it.
+    pub hidden_from_ai: bool,
 }
 
 /// What a cover is made of, apart from its picture.
@@ -255,6 +260,7 @@ fn read_notebook(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notebook> {
         position: row.get(16)?,
         sources: row.get(17)?,
         research_count: row.get(18)?,
+        hidden_from_ai: row.get(19)?,
     })
 }
 
@@ -277,7 +283,8 @@ const NOTEBOOK_SELECT: &str =
                 AND rs.url = ns.url
             )),
         (SELECT COUNT(*) FROM research r
-          WHERE r.notebook_id = n.id AND r.deleted_at IS NULL)
+          WHERE r.notebook_id = n.id AND r.deleted_at IS NULL),
+        n.hidden_from_ai
      FROM notebooks n";
 
 pub(crate) fn load_notebook(
@@ -716,6 +723,7 @@ pub(crate) fn insert_notebook(
         fields: Vec::new(),
         arrangement: serde_json::json!({}),
         daily: false,
+        hidden_from_ai: false,
     };
     conn.execute(
         "INSERT INTO notebooks (id, workspace_id, title, color, symbol, texture, created_at, updated_at)

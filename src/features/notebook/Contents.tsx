@@ -4,7 +4,7 @@ import { Icon, type MenuItem, openMenu } from "../../ui";
 import { addContext, focusComposer, noteToAttachment, writeAttachmentDrag } from "../conversation";
 import { showPanel } from "../shell/view";
 import { isTemplate } from "./cards";
-import { MiniCover } from "./library";
+import { HiddenMark, MiniCover } from "./library";
 import { ALL_PAGES, placePage, plainPages, templatePages, templatesIn } from "./linked";
 import { pageMenu } from "./page-menu";
 import { nameOf, pages } from "./pages";
@@ -156,7 +156,10 @@ export function Contents(props: {
         </button>
       </Show>
       <MiniCover notebook={props.book} width={56} />
-      <h2>{nameOf(props.book)}</h2>
+      <h2>
+        {nameOf(props.book)}
+        <HiddenMark book={props.book} />
+      </h2>
       <button
         type="button"
         class="nb-row nb-all"

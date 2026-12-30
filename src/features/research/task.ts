@@ -3,6 +3,7 @@ import type { Highlight, Research, ResearchSource } from "../../lib/commands/res
 import type { ContextAttachment, Note, PageBlock, PageSource } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { sourceId } from "../conversation/citations";
+import { isUnseenId, loadUnseen } from "../conversation/unseen";
 import { passageToMarkdown } from "../notebook/keep-selection";
 
 /** In the order the source reads. Those whose words are gone come last. */
@@ -477,12 +478,20 @@ export async function briefFor(talk: {
   const { id, workspaceId } = talk;
   const research = (await call("research_list", { workspaceId })).find((r) => r.threadId === id);
   if (!research) return null;
+  // Nobody asked for it by name, so what is hidden from AI is left out without a word.
+  await loadUnseen();
+  if (isUnseenId(research.id)) return null;
   const within = { workspaceId, researchId: research.id };
   const [sources, highlights, report] = await Promise.all([
     call("research_source_list", within),
     call("research_highlight_list", within),
     loadReport(workspaceId, research),
   ]);
-  const texts = await loadSourceTexts(workspaceId, sources);
-  return briefOf(research, sources, highlights, { report, texts });
+  const seen = sources.filter((s) => !isUnseenId(s.id));
+  const marked = highlights.filter((h) => !isUnseenId(h.id));
+  const texts = await loadSourceTexts(workspaceId, seen);
+  return briefOf(research, seen, marked, {
+    report: report && !isUnseenId(report.id) ? report : null,
+    texts,
+  });
 }

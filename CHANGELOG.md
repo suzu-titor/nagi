@@ -29,6 +29,7 @@ sentence that stands for the rest.
 
 ### 🎒 The Bag
 
+- Hide a notebook from AI. Right-click it and choose Hide from AI: no assistant reads its pages, sources or highlights from then on, not in Ask, Research or Build. What you sent before stays in those conversations.
 - Every project has one Bag for its notebooks. Notebooks hold your pages, your research and their sources.
 - Pin, reorder, archive, copy or move a notebook, also to another project or mode.
 - Drag a notebook, a page or a source into a conversation, and it goes along.

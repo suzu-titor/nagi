@@ -62,6 +62,8 @@ Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a 
 
 In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
 
+To keep a notebook to yourself, right-click it and choose **Hide from AI**. From then on no assistant reads it: its pages, sources and highlights are not attached, searched or handed to Build, and Nagi says so when you try. You can still save an answer into it. What you sent before stays in those conversations, so delete them if they should not keep it. **Let AI see it** turns this off again.
+
 ## Write a sticky note
 
 **Ctrl+Shift+J**, or the note button in the bar, puts a sticky note over the page or over your work in Build. What is under it goes on. Write, and it is kept as you type. Drag it by its top edge and stretch it by its corner. **Escape** puts it away, and the same keys bring it back. The note remembers the page or the project it was written on. To take words from a page, select them, right-click and choose **Add to note**.

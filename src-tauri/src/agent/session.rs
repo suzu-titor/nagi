@@ -99,6 +99,7 @@ pub(super) fn steer(
     text: &str,
     context: &[ContextAttachment],
 ) -> Result<()> {
+    crate::notes::unseen::check_context(store, context)?;
     let kept = sending::added(store, context)?;
     let message = prompt(text, context)? + &sending::note(&kept);
     let pictures = sending::pictures(&kept);
