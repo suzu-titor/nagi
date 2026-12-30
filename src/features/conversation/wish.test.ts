@@ -82,10 +82,17 @@ describe("a research that is built from afterwards", () => {
     ["research which herbs grow indoors and make a website about it", "herbs grow indoors"],
     ["research herbs. After that build something to track them", "herbs"],
     ["research herbs and build it", "herbs"],
+    ["research herbs and also build a game from the findings", "herbs"],
   ])("%s", (text, topic) => {
     const wish = wishIn(text);
     expect(wish).toMatchObject({ kind: "research", topic });
     expect(wish?.next).toMatch(/^(?:build|make) /);
+  });
+  it("keeps an explicit build session after a research in sequence", () => {
+    expect(wishIn("research frogs, then start a build from it")).toMatchObject({
+      beforeNext: "research frogs",
+      next: "start a build from it",
+    });
   });
   it.each([
     "research how people plan and build a house",
@@ -93,6 +100,49 @@ describe("a research that is built from afterwards", () => {
     "research herbs and then make a list of the hardiest",
     "research quiet dishwashers",
   ])("not: %s", (text) => expect(wishIn(text)).toMatchObject({ kind: "research", next: null }));
+});
+
+describe("two independent requests", () => {
+  it.each([
+    [
+      "hey start a build where its like a test html file",
+      " and also ",
+      "start a small research on frogs",
+    ],
+    ["build a timer", " and ", "research frogs"],
+    ["start a build", ",while you're at it, ", "start a resaerch on frogs"],
+    ["build this", " and while youre at it ", "reserch frogs"],
+    ["build a clock", ". Also ", "look this up online"],
+    ["start a build for cats", " & ", "do a deep dive on frogs"],
+    ["build a game", "\n", "research frogs"],
+    ["research frogs", ", and also ", "build a timer"],
+    ["research frogs", " while you’re at it ", "make a website"],
+    ["start a resarch on frogs", " and ", "start a build for a timer"],
+    ["research frogs", ". Separately, ", "build an app"],
+    ["research frogs", " + ", "build a game"],
+  ])("%s%s%s", (left, join, right) => {
+    const [build, research] = /^(?:research|start a resarch)/.test(left)
+      ? [right, left]
+      : [left, right];
+    expect(wishIn(left + join + right)).toMatchObject({
+      next: null,
+      parallel: { build, research },
+    });
+  });
+  it.each([
+    "build a game about research on frogs",
+    "build a game and research papers should appear in it",
+    "build a website and explain how to start a research",
+    "research how to design and build a house",
+    "research frogs, then build a game from it",
+    "research frogs and build a game about them",
+    "research frogs and also build a game from the findings",
+    "research frogs and do not build a game",
+    'build a website called "cats and research frogs"',
+    "build a website and `research frogs`",
+    "build a website and start a research server",
+    "research frogs and start a build script",
+  ])("keeps one request for %s", (words) => expect(wishIn(words)?.parallel).toBeUndefined());
 });
 
 describe("anything else", () => {

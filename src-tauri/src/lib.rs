@@ -394,6 +394,7 @@ pub fn run() {
             agent::run_rules,
             agent::run_prompt,
             agent::ask_start,
+            agent::prompts::agent_prompts,
             agent::agent_start,
             agent::agent_delegate,
             agent::agent_cancel,

@@ -17,6 +17,8 @@ sentence that stands for the rest.
 
 ### 🧵 From reading to building
 
+- Ask for a build and a separate research in one message. Each gets its own prompt and progress card. Read or change the prompts before sending, or go back to your own words.
+
 - Just ask. When your question is about the page beside it, the page goes along by itself, and the line above the message says so.
 - Ask for research and read the answer right there, with its sources. The conversation knows it from then on.
 - Then say "build me…". What you read, asked and found goes along, and you can look at it and change it first.

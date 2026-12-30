@@ -43,6 +43,7 @@ import { aimOf } from "../research/aim";
 import { current } from "../research/state";
 import { takeIn } from "../spaces/state";
 import { setLooking } from "./looking";
+import { preparePrompts, writingCards } from "./prompts";
 import { from, handoffOf } from "./state";
 import { loadWritten, writtenFor } from "./written";
 
@@ -133,10 +134,18 @@ export async function researchThis(run: AgentRun): Promise<void> {
 }
 
 /** What is started, once everything about it is settled. */
-export interface Chosen {
-  kind: "research" | "build";
+export interface Brief {
   text: string;
   topic: string;
+  original?: string;
+  title?: string;
+}
+export interface Chosen extends Brief {
+  kind: "research" | "build";
+  parallel?: Brief;
+  nextTitle?: string;
+  nextOriginal?: string;
+  beside?: boolean;
   items: ContextAttachment[];
   /** What to build when the research is written, or null. */
   next: string | null;
@@ -186,6 +195,8 @@ async function begin(
   asks: Handoff["detail"]["who"] | null,
   helpers: boolean,
   picked: Handoff["detail"]["who"] | null = null,
+  here = workspace()?.id,
+  into: ReturnType<typeof goesOnIn> = undefined,
 ): Promise<string> {
   const { kind, text, topic, items, next } = chosen;
   const builds = kind === "build" || next !== null ? (picked ?? whoBuilds()) : null;
@@ -193,20 +204,49 @@ async function begin(
     const { startBuild } = await import("./build");
     const workspaceId = placeFor(chosen);
     const who = builds as Handoff["detail"]["who"];
-    return startBuild({ from, workspaceId, text, topic, items, who, helpers });
+    return startBuild({
+      from,
+      workspaceId,
+      text,
+      topic,
+      items,
+      who,
+      helpers,
+      original: chosen.original,
+      title: chosen.title,
+      beside: chosen.beside,
+    });
   }
   if (!asks) throw new AppError("unavailable", unready("ask"));
-  const into = goesOnIn();
   // The research and the build that follows are of one project.
   const project = next === null ? null : await placeFor(chosen);
-  const workspaceId = into?.workspaceId ?? project ?? workspace()?.id;
+  const workspaceId = into?.workspaceId ?? project ?? here;
   if (!workspaceId) throw new AppError("not_found", "Open a project first.");
   const { startInquiry } = await import("./inquiry");
   return startInquiry({
-    ...{ from, workspaceId, text, topic, items, who: asks },
+    ...{
+      from,
+      workspaceId,
+      text,
+      topic,
+      items,
+      who: asks,
+      original: chosen.original,
+      title: chosen.title,
+    },
     ...(into ? { into: { ...into } } : {}),
     ...(next !== null && project && builds
-      ? { next: { text: next, workspaceId: project, who: builds, helpers, startedId: null } }
+      ? {
+          next: {
+            text: next,
+            title: chosen.nextTitle,
+            original: chosen.nextOriginal,
+            workspaceId: project,
+            who: builds,
+            helpers,
+            startedId: null,
+          },
+        }
       : {}),
   });
 }
@@ -236,26 +276,28 @@ function chosenNow(threadId: string, sent: ThreadDraft, talk: AgentRun[] | null)
   const wish = handing();
   if (!wish) return null;
   const title = conversation.open?.thread.title ?? "";
-  const text = sent.text.trim();
+  const text = wish.parallel?.research ?? wish.beforeNext ?? sent.text.trim();
   const on = wish.kind === "research" && !!goesOnIn();
   const items = along(threadId, title, sent, talk, on);
   const next = buildsNext();
   return {
     ...{ kind: wish.kind, text, topic: wish.topic, items, next },
+    ...(wish.parallel
+      ? { parallel: { text: wish.parallel.build, topic: wish.parallel.buildTopic } }
+      : {}),
     into: buildsIn()?.id ?? null,
-    name: newName(next ?? text, items.find((i) => !i.id.startsWith("talk:"))?.title ?? title),
+    name: newName(
+      wish.parallel?.build ?? next ?? text,
+      items.find((i) => !i.id.startsWith("talk:"))?.title ?? title,
+    ),
   };
 }
 
-const JOINS = /[\s,;]*(?:\b(?:and|then|after (?:that|this)|afterwards)\b[\s,]*)*$/i;
-/** Shows what goes along with the message in the box. It starts from there, or stays in the box. */
+/** Editing a brief never sends it through the writer a second time. */
 export function lookOver(): void {
   const now = chosenNow(threadIdNow(), structuredClone(unwrap(draft())), talkNow());
   if (!now) return;
-  // What to build has a place of its own there.
-  const at = now.next === null ? -1 : now.text.lastIndexOf(now.next);
-  const text = at > 0 ? now.text.slice(0, at).replace(JOINS, "") : now.text;
-  setLooking({ ...now, text, inConversation: true, start: handOver });
+  setLooking({ ...now, writing: preparePrompts(now), inConversation: true, start: handOver });
 }
 
 /** Opens the same sheet for something that is not a message, such as a research or a page. */
@@ -313,21 +355,22 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
   }
   if (!handing() || !workspace()) return false;
   const asks = whoAsks();
-  const talk = talkNow();
+  const here = workspace()?.id;
+  const into = goesOnIn();
   const using = builder();
   setNotice(null);
+  const planned = changed ?? chosenNow(threadIdNow(), structuredClone(unwrap(draft())), talkNow());
+  if (!planned) return false;
   // The box forgets who was picked for a build once the message has left it.
   let picked: Handoff["detail"]["who"] | null = null;
   try {
-    if (draft().mode === "build") picked = whoBuilds();
+    if (planned.kind === "build" || planned.parallel || planned.next) picked = whoBuilds();
   } catch (cause) {
     if (changed) throw cause;
     setNotice(saidOf(cause, "That could not be started. Try again."));
     return false;
   }
-  // What the words mean is asked before they leave the box.
-  const planned = changed ?? chosenNow(threadIdNow(), structuredClone(unwrap(draft())), talk);
-  if (!planned) return false;
+  const write = changed ? null : preparePrompts(planned);
   const sent = await takeMessage().catch((cause) => {
     if (changed) throw cause;
     setNotice(saidOf(cause, "The conversation could not be saved. Try again."));
@@ -339,19 +382,60 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
   if (picked && using && !canUse(using, "ask") && conversation.open?.thread.id === threadId) {
     patchDraft({ provider: null, model: null, effort: null, fast: null });
   }
+  let back = message;
+  let partial = false;
   try {
     if (!runs().length && conversation.open?.thread.id === threadId) {
       // Without a message of its own it would have no name in the list.
       const named = firstLine(message.text, 60);
-      await call("thread_rename", { threadId, title: named })
+      void call("thread_rename", { threadId, title: named })
         .then(filed)
         .catch(() => {});
       void refreshList().catch(() => {});
     }
-    await begin(threadId, planned, asks, message.helpers && using?.helpersReason === null, picked);
+    const cards = write && writingCards(threadId, planned, asks, picked);
+    const ready = write ? await write(cards) : planned;
+    const stopped = cards?.finish() ?? new Set<string>();
+    const jobs: Chosen[] = [];
+    if (!stopped.has(ready.kind)) jobs.push(ready);
+    if (ready.parallel && !stopped.has("build")) {
+      jobs.push({
+        ...ready,
+        ...ready.parallel,
+        title: ready.parallel.title,
+        original: ready.parallel.original,
+        kind: "build",
+        parallel: undefined,
+        beside: jobs.length > 0,
+      });
+    }
+    const results = await Promise.allSettled(
+      jobs.map((job) =>
+        begin(
+          threadId,
+          job,
+          asks,
+          message.helpers && using?.helpersReason === null,
+          picked,
+          here,
+          into,
+        ),
+      ),
+    );
+    const failed = results.findIndex((r) => r.status === "rejected");
+    const result = results[failed];
+    if (result?.status === "rejected") {
+      // Retrying must never duplicate the sibling that already started or was stopped.
+      const job = jobs[failed];
+      if (job && ready.parallel && results.filter((r) => r.status === "rejected").length === 1) {
+        partial = true;
+        back = { ...message, text: job.original ?? job.text };
+      }
+      throw result.reason;
+    }
     return true;
   } catch (cause) {
-    returnMessage(threadId, message);
+    returnMessage(threadId, back);
     // The sheet is still open with what was changed in it, and says it there.
     const why = saidOf(cause, "That could not be started. Try again.");
     const { wayTo } = await import("./service");
@@ -364,7 +448,7 @@ export async function handOver(changed?: Chosen): Promise<boolean> {
       });
       return false;
     }
-    if (changed) throw cause;
+    if (changed && !partial) throw cause;
     setNotice(why, false, way ? [way] : []);
     return false;
   }

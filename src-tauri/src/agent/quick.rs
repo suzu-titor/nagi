@@ -64,7 +64,7 @@ fn arguments(provider: Provider, rules: &str) -> Option<Vec<OsString>> {
     Some(args)
 }
 
-fn say(
+pub(super) fn say(
     provider: Provider,
     program: &Path,
     data: &Path,

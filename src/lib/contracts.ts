@@ -1189,6 +1189,16 @@ export interface Commands
     },
     string,
   ];
+  agent_prompts: [
+    {
+      provider: AgentProvider["id"];
+      kind: "research" | "build";
+      words: string;
+      earlier: string[];
+      titles: string[];
+    },
+    { kind: "research" | "build"; title: string; prompt: string },
+  ];
   agent_start: [
     {
       threadId: string;

@@ -45,10 +45,11 @@ export function HandLine(props: { onDone: () => void; onLook: () => void }) {
     ]);
   const name = () =>
     newName(
-      buildsNext() ?? draft().text,
+      handing()?.parallel?.build ?? buildsNext() ?? draft().text,
       draft().attachments[0]?.title ?? conversation.open?.thread.title ?? "",
     );
   const said = () => {
+    if (handing()?.parallel) return "Send starts a build and a research";
     if (handing()?.kind === "build") {
       const who = builder();
       // The picker below names who answers here, which may be someone else.
@@ -77,7 +78,7 @@ export function HandLine(props: { onDone: () => void; onLook: () => void }) {
   };
 
   createEffect(() => {
-    if (handing()?.kind === "build") getReady();
+    if (willBuild()) getReady();
   });
 
   return (

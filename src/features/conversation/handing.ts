@@ -101,7 +101,8 @@ export const buildsNext = (): string | null => {
   return wish.next ?? (nextChoice() ? "Build what this research is about." : null);
 };
 /** Something is built, now or after the research. */
-export const willBuild = () => handing()?.kind === "build" || buildsNext() !== null;
+export const willBuild = () =>
+  !!handing()?.parallel || handing()?.kind === "build" || buildsNext() !== null;
 
 /** Projects a build could be in, the open one first. */
 export const projects = (): Workspace[] => {

@@ -78,6 +78,10 @@ If you add pages or files first, the button says **Ask**, and the answer is from
 
 In Ask Nagi, write what you want, such as "research this" or "build me...". The line above the message says that Send will start a research or a build, and whether the page, this conversation, or both go along. You can read a research answer right in the conversation with its sources, and then ask to build from it. Choose **See what goes along** to inspect and edit what will be sent, or **Just ask instead**. Nothing starts until you send.
 
+For two independent tasks, try “Build a timer and also research frogs”. Each starts in its own conversation. For a build that needs the results, write “Research indoor herbs, then build a planner”. The build waits for the research.
+
+Your assistant writes a short prompt for each task. **See what goes along** lets you edit each prompt or choose **Use my words**. If the assistant is unavailable or takes more than 20 seconds, Nagi uses your own words for that task. Choose **What it was asked** on a card to read the prompt again.
+
 ## Hand a task to Build
 
 Build is based on open source [T3 Code](https://github.com/pingdotgg/t3code) (MIT), built into Nagi. Switch to **Build**, open a trusted project, and write the task for Claude Code, Codex, Grok or Gemini. Folders with or without Git work, with nothing to set up and no first commit to make.
