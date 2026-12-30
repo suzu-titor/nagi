@@ -3,6 +3,7 @@
  * Browse, Research and Build are each in exactly one window, and so is every tab.
  */
 import { batch, createSignal } from "solid-js";
+import type { CategoryId, ViewId } from "../features/settings/state";
 import type { Handoff } from "./commands/handoffs";
 import type { ExtraWindow } from "./commands/windows";
 import type { ContextAttachment, Layout, ThreadDraft } from "./contracts";
@@ -43,6 +44,8 @@ export type Task = { workspaceId?: string } & (
   | { kind: "today" }
   | { kind: "research"; researchId: string | null; noteId: string | null }
   | { kind: "page"; url: string }
+  /** Asked for in an incognito window, which has no settings of its own. */
+  | { kind: "settings"; category?: CategoryId; view?: ViewId }
 );
 
 /**

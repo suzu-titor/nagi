@@ -18,6 +18,7 @@ import { OPEN_AFTER_RAIL, watchRim } from "../shell/rim";
 import { keysOf } from "../shell/shortcuts";
 import { arrangement } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
+import { painted } from "../themes";
 import { userMenu } from "../users/state";
 import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
 import {
@@ -25,12 +26,23 @@ import {
   isNewTo,
   isWaiting,
   newThread,
+  notSent,
   openThread,
   status,
   threadsOf,
+  toggleBuildSidebar,
   viewReady,
 } from "./state";
 import "./t3.css";
+
+const failed = () => status().state === "failed";
+/** What Build's page wears now. A picture of it in other colours would be wrong. */
+const worn = () => {
+  painted();
+  return (
+    document.getElementById("nagi-look")?.textContent ?? document.documentElement.dataset.theme
+  );
+};
 
 /** The name the core and the window's frame know the page of Build by. */
 const VIEW = "build-view";
@@ -42,7 +54,7 @@ const PAGE: Surface = {
   snapshot: async () => (viewReady() ? call("t3_snapshot") : null),
   keepsake: async () => (viewReady() ? call("t3_keepsake") : null),
   // Coming here in another project or theme, a picture of the last one would be wrong.
-  scene: () => `${workspace()?.id} ${document.documentElement.dataset.theme}`,
+  scene: () => `${workspace()?.id} ${worn()}`,
   fades: true,
   lingers: 20_000,
   reload: () => call("t3_reload"),
@@ -74,7 +86,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
       (h) => h.kind === "build" && h.state === "working" && h.workspaceId === here.id,
     )?.detail.serviceId;
     const id = latest?.id ?? begun;
-    void (id ? openThread(id) : newThread(here.id)).catch(() => {});
+    void (id ? openThread(id) : newThread(here.id)).catch(() => notSent(here.id));
   });
 
   // The page has a keyboard of its own, so coming here hands it over.
@@ -114,8 +126,9 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
       {
         label: "Load Build again",
         icon: "reload",
-        disabled: status().state !== "ready",
-        onSelect: () => void PAGE.reload(VIEW).catch(() => {}),
+        disabled: status().state === "starting",
+        // One that has stopped is started again.
+        onSelect: () => (failed() ? start() : void PAGE.reload(VIEW).catch(() => {})),
       },
       {
         label: isBrowsing(workspace()) ? "Go to the start screen" : "Close project",
@@ -125,7 +138,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
       {
         label: apps().shown ? "Hide app rail" : "Show app rail",
         icon: "rail",
-        hint: "Ctrl+Alt+0",
+        hint: keysOf("appRail"),
         onSelect: () => setShown(!apps().shown),
       },
       ...userMenu(),
@@ -142,8 +155,8 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
     <IconButton
       icon="rail"
       label="Show or hide sidebar"
-      hidden={!viewReady()}
-      onClick={() => void call("t3_sidebar").catch(() => {})}
+      hidden={!viewReady() || failed()}
+      onClick={toggleBuildSidebar}
     />
   );
   /** Over the rail of apps the pointer is at the edge too, and only Nagi can tell. */
@@ -225,7 +238,6 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
  * modes is where it is going to be, so it glides on, and nothing between two modes is empty.
  */
 function Waiting(props: { onRetry: () => void }) {
-  const failed = () => status().state === "failed";
   return (
     <div class="t3-frame" data-hides={arrangement().compact ? "" : undefined}>
       <Show when={!arrangement().compact}>
@@ -234,7 +246,7 @@ function Waiting(props: { onRetry: () => void }) {
         </div>
       </Show>
       <div class="t3-sheet">
-        <div class="t3-wait" role={failed() ? "alert" : "status"} hidden={viewReady()}>
+        <div class="t3-wait" role={failed() ? "alert" : "status"} hidden={viewReady() && !failed()}>
           <Show when={!failed()}>
             <span class="sb-loading" aria-hidden="true" />
           </Show>

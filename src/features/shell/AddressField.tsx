@@ -187,7 +187,8 @@ export function AddressField(props: {
 
   const lookBack = (text: string) => {
     const mine = ++asked;
-    if (!text.trim() || !search().suggest.history) return void setVisited([]);
+    const kept = settings()?.privacy.history !== false && search().suggest.history;
+    if (!text.trim() || !kept) return void setVisited([]);
     void call("history_suggest", { query: text.trim(), limit: 8 })
       .then((found) => {
         if (mine !== asked) return;

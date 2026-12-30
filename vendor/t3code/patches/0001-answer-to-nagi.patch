@@ -609,10 +609,10 @@ index 0000000000000000000000000000000000000000..ef1c59e9010e7a038b6c90cd3db15b3c
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f55c72bacc
+index 0000000000000000000000000000000000000000..0c678200f60ab39c51a2d80c5dddfb546e85a3ac
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,597 @@
+@@ -0,0 +1,607 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -894,7 +894,10 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +    Schema.Struct({ provider: Schema.String, model: Schema.NullOr(Schema.String) }),
 +  ),
 +  permissions: Schema.NullOr(Schema.Literals(["ask", "edits", "full"])),
-+  place: Schema.NullOr(Schema.Literals(["project", "worktree"])),
++  /** "apart" is a copy where the project can have one, and its folder where it can't. */
++  place: Schema.NullOr(Schema.Literals(["project", "worktree", "apart"])),
++  /** Names this one request, so that asking again after a lost answer starts nothing twice. */
++  request: Schema.optional(Schema.NullOr(Schema.String)),
 +});
 +
 +/**
@@ -1010,10 +1013,17 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +      ? { problem: "no-agent" as const }
 +      : yield* notReady(input.model.provider);
 +  }
-+  const threadId = ThreadId.make(NodeCrypto.randomUUID());
++  const threadId = ThreadId.make(input.request ?? NodeCrypto.randomUUID());
++  if (input.request) {
++    const threads = yield* ThreadManagementService.ThreadManagementService;
++    const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++    if (shell.threads.some((one) => one.id === threadId)) return { threadId };
++  }
 +  const commandId = CommandId.make(`nagi:${threadId}`);
 +  const wanted =
-+    input.place ?? (settings.defaultThreadEnvMode === "worktree" ? "worktree" : "project");
++    input.place === "apart"
++      ? "worktree"
++      : (input.place ?? (settings.defaultThreadEnvMode === "worktree" ? "worktree" : "project"));
 +  const project = yield* (yield* ProjectService.ProjectService).getById(input.projectId);
 +  const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
 +  const hasGit =

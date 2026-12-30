@@ -22,8 +22,8 @@ pub use lookup::*;
 pub use media::*;
 /// What the application rail and other `pages` webviews share with tabs.
 pub(crate) use native::{
-    apply_reputation_check, disable_ui_reputation_check, painted, read_stream_capped,
-    scheme, set_memory_low, snapshot, Course, Outcome,
+    apply_reputation_check, disable_ui_reputation_check, painted, read_stream_capped, scheme,
+    set_memory_low, snapshot, Course, Outcome,
 };
 pub use read::*;
 use serde::{Deserialize, Serialize};

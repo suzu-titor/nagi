@@ -169,13 +169,13 @@ export function useWindows(
     await syncTabs();
     if (tabs.some((t) => t.id === what.id) && !place(what.id, { x, y })) actions.selectTab(what.id);
   };
-  const leaving = async (keep: boolean) => onLeft(await goAway(keep));
+  const leaving = async (keep: boolean, attempt: number) => onLeft(await goAway(keep, attempt));
 
   onMount(() => {
     const stops = [
       on("windows:changed", changed),
       on("windows:project", ({ workspaceId }) => void follow(workspaceId).catch(() => {})),
-      on("window:leave", ({ keep }) => void leaving(keep).catch(() => {})),
+      on("window:leave", (e) => void leaving(e.keep, e.attempt).catch(() => {})),
       on("window:returned", ({ mode }) => void returned(mode).catch(() => {})),
       on("window:task", (task) => void runTask(task as Task, actions)),
       on("carry:over", (what) => setOver(placed(what))),

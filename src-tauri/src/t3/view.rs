@@ -55,6 +55,21 @@ fn page(app: &AppHandle) -> Option<Webview> {
     app.get_webview(VIEW)
 }
 
+/// The window that Build is in, which may be one of its own.
+pub(super) fn host(app: &AppHandle) -> Option<String> {
+    Some(page(app)?.window().label().to_owned())
+}
+
+/// Tells the interface around the page.
+pub(super) fn tell_host(app: &AppHandle, event: &'static str, what: serde_json::Value) {
+    // Not in a callback of the page, where asking for its window again could wait for it.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let host = host(&app).unwrap_or_else(|| MAIN_WINDOW.into());
+        crate::windowing::tell_window(&app, &host, event, what);
+    });
+}
+
 fn inside(url: &Url, origin: &str) -> bool {
     url.as_str() == "about:blank" || url.origin().ascii_serialization() == origin
 }
@@ -206,6 +221,7 @@ fn arrive(app: &AppHandle) {
 fn look(app: &AppHandle) -> Look {
     let mut look = lock(&app.state::<View>().inner).look.clone();
     look.aside = server::projects_of(app, &look.aside);
+    look.left = server::projects_left(app);
     look.usual = look
         .usual
         .map(|name| super::assistants::agent_named(&name).to_owned());
@@ -231,6 +247,11 @@ fn follow_wish(app: &AppHandle) {
     if let (Some(wish), Some(w)) = (wish, page(app)) {
         let _ = w.eval(format!("window.__nagi?.go({wish})"));
     }
+}
+
+/// Whether the page has drawn, for a window that comes to it later.
+pub fn is_ready(app: &AppHandle) -> bool {
+    lock(&app.state::<View>().inner).ready
 }
 
 /// The server answers under a new secret. A page that is open signs in again and stays where it
@@ -434,10 +455,14 @@ mod tests {
             tokens: [("accent".into(), "\"; alert(1); //</script>".into())].into(),
             modes: Vec::new(),
             aside: Vec::new(),
+            left: Vec::new(),
             usual: None,
             waits: None,
             side: None,
             hides: false,
+            scale: None,
+            still: false,
+            model: None,
         };
         let script = first_look(&look);
         assert!(script.contains(r#"\"; alert(1)"#), "{script}");

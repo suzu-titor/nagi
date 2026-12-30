@@ -5,6 +5,7 @@ import { call } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
 import { sidebarSide } from "../../lib/prefs/frame";
 import { isAway } from "../../lib/windows";
+import { reducedMotion } from "../../ui";
 import { projectDefaults } from "../conversation/project-defaults";
 import { providers } from "../providers/state";
 import { waitingModes } from "../shell/rail";
@@ -93,6 +94,14 @@ const usual = () =>
 const waits = () =>
   projectDefaults()?.defaultPermission ?? settings()?.ai?.approvals ?? AI.approvals;
 
+const model = () => settings()?.ai?.buildModel ?? null;
+const scale = () => settings()?.look?.textSize ?? 1;
+/** As in the settings, or else as Windows says. */
+const still = () => {
+  painted();
+  return reducedMotion();
+};
+
 const side = () => sidebarSide(arrangement());
 const hides = () => arrangement().compact;
 
@@ -100,9 +109,12 @@ const hides = () => arrangement().compact;
 export function followLook(): void {
   let sent = "";
   createEffect(
-    on([painted, modes, aside, usual, waits, side, hides], (now) => {
-      const [, modes, aside, usual, waits, side, hides] = now;
-      const look = { ...lookNow(), modes, aside, usual, waits, side, hides };
+    on([painted, modes, aside, usual, waits, side, hides, model, scale, still], (now) => {
+      const [, modes, aside, usual, waits, side, hides, model, scale, still] = now;
+      const look = {
+        ...{ ...lookNow(), modes, aside, usual, waits, side, hides },
+        ...{ model, scale, still },
+      };
       // The lists are made anew each time, also when nothing in them has changed.
       const saying = JSON.stringify(look);
       if (saying === sent) return;

@@ -33,6 +33,7 @@ import {
   spaces,
 } from "../spaces/state";
 import { newNote, openNote, openWall } from "../sticky";
+import { newBuild, toggleBuildSidebar } from "../t3";
 import { showTasks, write } from "../tasks/state";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
@@ -171,6 +172,8 @@ const readingCommands: Source = (shell) => {
 
 /** Side panels in Browse and Research, tools in Build. */
 const surfaceCommands: Source = (shell) => {
+  // Build has a list of its own for its files, terminals and panels.
+  if (shell.building() && newBuild()) return [];
   if (shell.building()) {
     const f = frameOf();
     const open = session.buildTool;
@@ -333,10 +336,15 @@ const appCommands: Source = (shell) => [
         : [],
     ),
   ),
-  action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
-    icon: "rail",
-    keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
-  }),
+  shell.building() && newBuild()
+    ? action("rail", "Show or hide sidebar", toggleBuildSidebar, {
+        icon: "rail",
+        keys: keysOf("rail"),
+      })
+    : action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
+        icon: "rail",
+        keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
+      }),
   action("settings", "Settings", shell.openSettings, {
     icon: "settings",
     keys: keysOf("settings"),

@@ -159,6 +159,7 @@ pub fn workspace_forget(
     terminals: State<'_, Terminals>,
     id: String,
 ) -> Result<()> {
+    crate::t3::require_idle(&app, &id)?;
     crate::agent::forget(&store, &agents, &id)?;
     terminals.close_where(|project| project == id);
     crate::browser::forget(&app, &id)?;

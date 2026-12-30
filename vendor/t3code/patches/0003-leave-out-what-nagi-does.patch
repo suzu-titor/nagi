@@ -408,13 +408,13 @@ index f50ab051942d764e140d1d473d25840eb81ae010..47bdf529aba2be7842f3330f350e1348
      };
    }
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 51e109708f545aa6c362b861cf95a3241b1f0706..ae651f56eba0642696ccaa7a974dc7bbce8b4892 100644
+index 51e109708f545aa6c362b861cf95a3241b1f0706..b5d372c26d24b20b150c187cfedbd4dbfc5bf909 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -1,5 +1,6 @@
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
-+import { nagiAside } from "../nagi/nagi";
++import { nagiAside, nagiLeft } from "../nagi/nagi";
  import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
  import { attachSidebarTree } from "../lib/sidebarTree";
  import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -427,17 +427,51 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..ae651f56eba0642696ccaa7a974dc7bb
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
  import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-@@ -1225,6 +1226,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1224,7 +1225,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   // A scope whose project is gone reads as all projects once every snapshot has
    // loaded. The stored keys are left alone, so the scope returns with its project.
    // An archived project's scope reads as all projects, matching the menu.
-   const scopeGroups = pickableProjectGroups(projectGroups);
+-  const scopeGroups = pickableProjectGroups(projectGroups);
++  // What is off Nagi's list keeps its conversations for later, and is nowhere to be seen.
++  const left = useSyncExternalStore(nagiLeft.watch, nagiLeft.read);
++  const scopeGroups = pickableProjectGroups(projectGroups).filter(
++    (group) => left.size === 0 || !group.memberProjects.every((project) => left.has(project.id)),
++  );
 +  const aside = useSyncExternalStore(nagiAside.watch, nagiAside.read);
 +  const isAside = (group: SidebarProjectSnapshot) =>
 +    group.memberProjects.every((project) => aside.has(project.id));
    const resolveProjectScope = (keys: readonly string[]) =>
      resolveSidebarProjectScope({
        groups: projectGroups,
-@@ -1524,12 +1528,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1232,15 +1240,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       settings: projectGroupingSettings,
+       canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+     });
+-  const chosenProjectScope = resolveProjectScope(persistedProjectScopeKeys);
++  const persistedProjectScope = resolveProjectScope(persistedProjectScopeKeys);
++  // One that has been archived or moved to another mode of Nagi is no longer what is looked at.
++  const chosenProjectScope =
++    persistedProjectScope.projectGroups.length > 0 &&
++    persistedProjectScope.projectGroups.every(isAside)
++      ? resolveProjectScope([])
++      : persistedProjectScope;
+   const isSearchingThreads = threadSearchQuery.trim().length > 0;
+   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
+   const showThreadList = !isSearchingThreads && !showRecentSearches;
+   const allThreads = useQuietThreadShells(isSearchingThreads);
+   const threads =
+-    excludedEnvironmentIds.size === 0
++    excludedEnvironmentIds.size === 0 && left.size === 0
+       ? allThreads
+-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
++      : allThreads.filter(
++          (thread) =>
++            !excludedEnvironmentIds.has(thread.environmentId) && !left.has(thread.projectId),
++        );
+   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+   const listedThreads =
+     promotingDraftThreadKeys.length === 0
+@@ -1524,12 +1541,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      departingThreadKey,
      folderGroups: boringSidebarEnabled
        ? scopedProjectGroups.length === 0
@@ -458,7 +492,7 @@ index 51e109708f545aa6c362b861cf95a3241b1f0706..ae651f56eba0642696ccaa7a974dc7bb
    });
  
    const setThreadGroups = useSetThreadGroups();
-@@ -3783,7 +3792,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3783,7 +3805,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
    return (
      <SidebarFolderDrop>
@@ -2077,18 +2111,23 @@ index 0000000000000000000000000000000000000000..144e57e2362f9ac7f85b407fabc492ae
 +});
 diff --git a/apps/web/src/nagi/usual.ts b/apps/web/src/nagi/usual.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..bc2b636128cb7c9c867b8e1cf71a16ca895166da
+index 0000000000000000000000000000000000000000..de8271cae3425f783929391d3d681eff15672513
 --- /dev/null
 +++ b/apps/web/src/nagi/usual.ts
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,30 @@
 +import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 +
 +/** The kind of assistant that is usual in Nagi's own settings. On its own, since stores need it. */
 +let usual: string | null = null;
++let model: string | null = null;
 +export const nagiUsual = {
 +  read: () => usual,
-+  set: (next: string | null) => {
++  /** The model that was chosen with it, if this assistant has it. */
++  model: (provider: { readonly models: ReadonlyArray<{ readonly slug: string }> } | undefined) =>
++    provider?.models.find((one) => one.slug === model)?.slug,
++  set: (next: string | null, its: string | null = null) => {
 +    usual = next;
++    model = its;
 +  },
 +};
 +
@@ -2120,7 +2159,7 @@ index c5e93c90b186138566dd411bf19ba2bf399c1723..96814abbe1e09ba338161f40137b27b3
      tintClassName: "before:bg-gray-500/8 dark:before:bg-gray-400/10",
    },
 diff --git a/apps/web/src/providerInstances.ts b/apps/web/src/providerInstances.ts
-index be7dacecc42c77f67bca2ec643785b9e55ab58c7..af1ca4c76aa7e8eacf9154a26ec62ac4be53cf48 100644
+index be7dacecc42c77f67bca2ec643785b9e55ab58c7..fa519002b09df32b6f7986b11834aef8fd4b6f31 100644
 --- a/apps/web/src/providerInstances.ts
 +++ b/apps/web/src/providerInstances.ts
 @@ -21,6 +21,8 @@ import {
@@ -2148,7 +2187,7 @@ index be7dacecc42c77f67bca2ec643785b9e55ab58c7..af1ca4c76aa7e8eacf9154a26ec62ac4
    }
    const agentId = config?.agentId;
    const iconUrl = config?.registryIconUrl;
-@@ -275,7 +284,13 @@ export function resolveProjectDefaultProviderModelSelection(
+@@ -275,11 +284,22 @@ export function resolveProjectDefaultProviderModelSelection(
  ): ModelSelection | null {
    const entries = providerInstanceEntriesFor(providers, settings, projectId);
    // Matches resolveComposerProviderSelection: the first driver group wins before any other.
@@ -2162,6 +2201,16 @@ index be7dacecc42c77f67bca2ec643785b9e55ab58c7..af1ca4c76aa7e8eacf9154a26ec62ac4
      resolveSelectableProviderInstanceEntry(
        entries.filter((candidate) => candidate.driverKind === entries[0]?.driverKind),
        undefined,
+     ) ?? resolveSelectableProviderInstanceEntry(entries, undefined);
+-  const model = entry ? getDefaultProviderInstanceModel(providers, entry.instanceId) : undefined;
++  const chosen =
++    entry?.driverKind === usual
++      ? nagiUsual.model(providers.find((one) => one.instanceId === entry?.instanceId))
++      : undefined;
++  const model =
++    chosen ?? (entry ? getDefaultProviderInstanceModel(providers, entry.instanceId) : undefined);
+   return entry && model ? { instanceId: entry.instanceId, model } : null;
+ }
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
 index ba416ab79af48d99df9d43ead32acf3d2030ff5d..943f598bb39b2da51e16b00241320c73be379f2f 100644
 --- a/apps/web/src/routes/__root.tsx

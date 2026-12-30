@@ -16,6 +16,8 @@ part("drawer", async ({ run, ui, step }) => {
       settings[name] = { ...settings[name], ...value };
     }
     await run.app.invoke("settings_save", { settings });
+    // The core tells every window but the one that asked, which is this one here.
+    await run.app.invoke("plugin:event|emit", { event: "settings:changed", payload: settings });
   };
   const box = (what) => page().locator(what).boundingBox();
   const view = () => page().evaluate(() => [innerWidth, innerHeight]);

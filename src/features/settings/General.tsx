@@ -156,7 +156,7 @@ export function GeneralSettings() {
         />
         <Toggle
           label="Bring back open tabs"
-          note="When off, a project opens with one new tab and your pinned ones. Reopen closed tab brings the others back."
+          note="When off, a project begins with one new tab and your pinned ones, the first time you open it after starting Nagi. Reopen closed tab brings the others back."
           also="restore session startup"
           on={general().restoreTabs}
           set={(restoreTabs) => void saveSection("general", { restoreTabs })}

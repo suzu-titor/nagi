@@ -96,16 +96,16 @@ export function missedPassage(why: RevealProblem): void {
 
 /** Goes to Build with what was prepared for it and the message box ready. Nothing is sent. */
 export function goToBuild(focusComposer: () => void): void {
-  if (isAway("build")) {
-    const [items, workspaceId] = [takePrepared(), workspace()?.id];
-    elsewhere("build", { kind: "build", items, fresh: items.length > 0, workspaceId });
-    return;
-  }
   if (newBuild()) {
     // What was prepared is looked over first, and starts from there.
     const items = takePrepared();
     if (items.length) void import("../handoff/start").then((s) => s.buildFrom(items));
     else goToLayout("build");
+    return;
+  }
+  if (isAway("build")) {
+    const [items, workspaceId] = [takePrepared(), workspace()?.id];
+    elsewhere("build", { kind: "build", items, fresh: items.length > 0, workspaceId });
     return;
   }
   if (session.layout !== "build") goToLayout("build");

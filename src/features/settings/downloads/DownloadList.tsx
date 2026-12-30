@@ -32,7 +32,7 @@ function Item(props: { download: Download }) {
         <Show when={d().state === "in_progress"}>
           {word("Pause", () => act("download_pause", d()))}
         </Show>
-        <Show when={d().state === "paused" && d().canResume}>
+        <Show when={(d().state === "paused" || d().state === "failed") && d().canResume}>
           {word("Resume", () => act("download_resume", d()))}
         </Show>
         <Show when={running(d())}>{word("Cancel", () => act("download_cancel", d()))}</Show>

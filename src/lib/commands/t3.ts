@@ -88,8 +88,13 @@ export interface T3Start {
    * "ask" for a message that carries words from the web.
    */
   permissions: "ask" | "edits" | "full" | null;
-  /** The project's own folder, or a worktree on a branch of its own. Null takes the person's. */
-  place: "project" | "worktree" | null;
+  /**
+   * The project's own folder, a worktree on a branch of its own, or that where the project can
+   * have one. Null takes the person's.
+   */
+  place: "project" | "worktree" | "apart" | null;
+  /** Names this request. Asked again under the same name, it is started only once. */
+  request: string;
 }
 
 /** What a new conversation has in its message box, unsent. */
@@ -110,6 +115,11 @@ export interface T3Look {
   usual: string | null;
   /** What waits for the person in a new conversation, from the settings. */
   waits: "all" | "edits" | "auto" | null;
+  /** The model that goes with the usual assistant, if one was chosen. */
+  model: string | null;
+  /** How large the text is, where 1 is the usual size, and whether nothing is to move. */
+  scale: number;
+  still: boolean;
   /** Where the sidebar is, and whether it hides itself until the pointer is at its edge. */
   side: "left" | "right";
   hides: boolean;
@@ -148,6 +158,10 @@ export interface T3Commands {
   t3_page: [{ threadId: string; path: string }, { workspaceId: string; url: string }];
   /** Where an assistant, by Nagi's name for it, is set up and signed in to. */
   t3_assistant: [{ provider: string }, null];
+  /** A page of Build's own settings, by its name there. */
+  t3_settings: [{ page: string }, null];
+  /** Whether the view has drawn, for a window that comes to it later. */
+  t3_ready: [undefined, boolean];
   t3_show: [{ bounds: Bounds; under: boolean }, boolean];
   t3_bounds: [{ bounds: Bounds }, null];
   t3_hide: [undefined, null];

@@ -14,7 +14,7 @@ import { runById } from "../conversation";
 import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
 import { StickyNote, toggleNote } from "../sticky";
-import { newBuild } from "../t3";
+import { newBuild, toggleBuildSidebar } from "../t3";
 import { T3Shell } from "../t3/T3Shell";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
@@ -262,8 +262,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         ask: () => (tabsOnly() ? false : shell.askNagi()),
         note: ({ fromPage }) => toggleNote(fromPage),
         split: () => (shell.building() ? false : shell.split.toggle()),
-        rail: () =>
-          !tabsOnly() && (shell.building() || arrangement().compact ? shell.toggleRail() : false),
+        rail: () => {
+          if (tabsOnly()) return false;
+          if (shell.building() && newBuild()) return toggleBuildSidebar();
+          return shell.building() || arrangement().compact ? shell.toggleRail() : false;
+        },
       }),
     );
   });

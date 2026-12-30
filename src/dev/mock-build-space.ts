@@ -49,6 +49,8 @@ export function buildSpaceHandlers(): Handlers {
     t3_go: () => null,
     t3_focus: () => null,
     t3_sidebar: () => null,
+    t3_settings: () => null,
+    t3_ready: () => ready,
     t3_peek: () => null,
     t3_ensure: () => {
       status = { state: "starting", message: null };

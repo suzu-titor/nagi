@@ -415,6 +415,9 @@ pub fn shield_set_on(
         "INSERT OR REPLACE INTO settings VALUES('preferences',?)",
         [saved.to_string()],
     )?;
+    // Every window has the settings, and saves all of them when one changes. With the old answer
+    // in it, the next change of anything would turn this back.
+    crate::windowing::tell(&app, "settings:changed", saved);
     Ok(shield_status(store, shield).tap_emit(&app))
 }
 

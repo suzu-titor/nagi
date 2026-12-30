@@ -36,6 +36,8 @@ use tauri::{
 const MOST: usize = 12;
 /// How long an interface gets to save before its window goes regardless.
 const LEAVE_LIMIT: Duration = Duration::from_secs(4);
+/// How much longer one may take that says it is saving. Its interface asks well before.
+const SAVE_LIMIT: Duration = Duration::from_secs(20);
 /// Starting an engine keeps the main thread for seconds on a slow computer. What waits for that
 /// thread gives up only after this long, or the tab would jump back to where it came from.
 const BUSY_LIMIT: Duration = Duration::from_secs(20);
@@ -70,6 +72,8 @@ struct Extra {
     session: Value,
     /// The attempt to close that is under way.
     leaving: Option<u64>,
+    /// The attempt that its interface has heard of and is saving for.
+    saving: Option<u64>,
 }
 
 /// Something the pointer carries, and the window it is over that would take it.
@@ -594,6 +598,7 @@ fn open(
                     workspace: begin.workspace_id.clone(),
                     session: begin.session.clone(),
                     leaving: None,
+                    saving: None,
                 },
             );
             match &what {
@@ -787,21 +792,49 @@ fn begin_leaving(app: &AppHandle, label: &str) -> Option<u64> {
 
 fn see_off(app: &AppHandle, label: &str, attempt: u64, keep: bool) {
     let all = app.state::<Windowing>();
-    tell_window(app, label, "window:leave", json!({ "keep": keep }));
+    tell_window(
+        app,
+        label,
+        "window:leave",
+        json!({ "keep": keep, "attempt": attempt }),
+    );
     std::thread::sleep(LEAVE_LIMIT);
-    let late = all
-        .lock()
-        .open
-        .get(label)
-        .is_some_and(|extra| extra.leaving == Some(attempt));
-    if late {
+    let under_way = |saving: bool| {
+        all.lock().open.get(label).is_some_and(|extra| {
+            extra.leaving == Some(attempt) && (!saving || extra.saving == Some(attempt))
+        })
+    };
+    // One that is saving still has the words. It asks the person itself if that takes too long.
+    let end = Instant::now() + SAVE_LIMIT;
+    while under_way(true) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if under_way(false) {
         finish(app, label);
     }
 }
 
-/// The interface has saved everything, or needs an answer first.
+/// The interface of a window has heard that it is to leave, and saves.
 #[tauri::command(async)]
-pub fn window_leave(app: AppHandle, window: Window, stay: bool) {
+pub fn window_saving(app: AppHandle, window: Window, attempt: u64) {
+    if let Some(extra) = app.state::<Windowing>().lock().open.get_mut(window.label()) {
+        extra.saving = Some(attempt);
+    }
+}
+
+/// The interface has saved everything, or needs an answer first. An answer to an attempt that was
+/// given up meanwhile changes nothing. Without one, the person has said to close.
+#[tauri::command(async)]
+pub fn window_leave(app: AppHandle, window: Window, stay: bool, attempt: Option<u64>) {
+    let current = |given: u64| {
+        let all = app.state::<Windowing>();
+        let inner = all.lock();
+        let extra = inner.open.get(window.label());
+        extra.is_none_or(|extra| extra.leaving == Some(given))
+    };
+    if attempt.is_some_and(|given| !current(given)) {
+        return;
+    }
     if stay {
         if let Some(extra) = app.state::<Windowing>().lock().open.get_mut(window.label()) {
             extra.leaving = None;
@@ -1224,6 +1257,7 @@ mod tests {
             workspace: "w".into(),
             session: Value::Null,
             leaving: None,
+            saving: None,
         }
     }
 

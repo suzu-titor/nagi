@@ -75,7 +75,7 @@ import { prepareSky } from "./features/sky";
 import { dismissArchivedProject, loadSpaces, SpaceDialogs } from "./features/spaces";
 import { unkeptNotes } from "./features/sticky";
 import { askWhetherHere } from "./features/t3";
-import { useBuild } from "./features/t3/follow";
+import { useBuild, useBuildAside } from "./features/t3/follow";
 import { useAppearance } from "./features/themes/appearance";
 import { askedAgain, Welcome, welcoming } from "./features/welcome";
 import { useWindows } from "./features/windows/follow";
@@ -274,7 +274,7 @@ export default function App(props: {
         }
       },
     });
-  }
+  } else useBuildAside();
   createEffect(() => {
     const theme = settings()?.theme;
     if (!theme || props.panes) return;
@@ -332,7 +332,7 @@ export default function App(props: {
         call("workspace_list"),
         call("storage_recovery"),
         loadSpaces(),
-        isMain() ? askWhetherHere() : undefined,
+        askWhetherHere(),
       ]);
       setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);

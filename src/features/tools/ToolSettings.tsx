@@ -5,6 +5,8 @@ import { Button, Dialog, Icon, IconButton, openMenu } from "../../ui";
 import { ProviderMark } from "../conversation/ProviderMark";
 import { loadProviders, providers } from "../conversation/state";
 import { Choice, Group, Row } from "../settings/parts";
+import { newBuild } from "../t3";
+import { BuildSettingsRow } from "../t3/SettingsRow";
 import { projects } from "../tasks/state";
 import { lineOf } from "./line";
 import { ServerDialog } from "./ServerDialog";
@@ -195,23 +197,39 @@ export function ToolSettings() {
           set={setChosen}
         />
       </Show>
-      <Row
-        label="Tool servers"
-        note="They give builds more to work with, such as a database or an issue tracker. Builds in the project folder or a worktree get them, and ask before each use unless you chose full autopilot. Questions, page reading and builds in Nagi's copy never get them."
-        also="mcp server tool model context protocol add connector integration"
+      <Show
+        when={!newBuild()}
+        fallback={
+          <BuildSettingsRow
+            label="Tool servers"
+            note="They give builds more to work with, such as a database or an issue tracker. Build keeps them for all projects or for one."
+            also="mcp server tool model context protocol add connector integration"
+            page="tools"
+          />
+        }
       >
-        <Button icon="plus" onClick={() => setEditing("new")}>
-          Add
-        </Button>
-      </Row>
-      <Show when={servers()?.length}>
-        <ul class="tool-list">
-          <For each={servers()}>
-            {(server) => (
-              <ServerRow server={server} project={chosen()} onRemove={() => setRemoving(server)} />
-            )}
-          </For>
-        </ul>
+        <Row
+          label="Tool servers"
+          note="They give builds more to work with, such as a database or an issue tracker. Builds in the project folder or a worktree get them, and ask before each use unless you chose full autopilot. Questions, page reading and builds in Nagi's copy never get them."
+          also="mcp server tool model context protocol add connector integration"
+        >
+          <Button icon="plus" onClick={() => setEditing("new")}>
+            Add
+          </Button>
+        </Row>
+        <Show when={servers()?.length}>
+          <ul class="tool-list">
+            <For each={servers()}>
+              {(server) => (
+                <ServerRow
+                  server={server}
+                  project={chosen()}
+                  onRemove={() => setRemoving(server)}
+                />
+              )}
+            </For>
+          </ul>
+        </Show>
       </Show>
 
       <Group title="Already in your agents">

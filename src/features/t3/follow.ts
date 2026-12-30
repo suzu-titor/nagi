@@ -21,7 +21,15 @@ import { runCombo } from "../shell/shortcuts";
 import { nagiInFront } from "../windows/sight";
 import { followLook } from "./look";
 import { newsOf, wording } from "./news";
-import { attachT3, isNewTo, listThreads, newBuild, openPagesWith, openThread } from "./state";
+import {
+  attachT3,
+  isNewTo,
+  knownThreads,
+  listThreads,
+  newBuild,
+  openPagesWith,
+  openThread,
+} from "./state";
 
 const inSight = () => session.layout === "build" && !settingsOpen() && !!workspace();
 
@@ -33,8 +41,9 @@ const cardInSight = (threadId: string) =>
       h.detail.serviceId === threadId && !!h.fromThreadId && conversationInSight(h.fromThreadId),
   );
 
+/** Also where Build is in a window of its own, which has come to the front then. */
 async function show(threadId: string) {
-  if (!goToLayout("build")) return;
+  goToLayout("build");
   await openThread(threadId);
 }
 
@@ -60,6 +69,7 @@ async function showPageOf(asked: { threadId: string; path: string }, options: Op
 
 /** Call once, in the main window, which is the one with Build's page. */
 export function useBuild(options: Options): void {
+  const started = Date.now();
   followLook();
   openPagesWith((asked) => showPageOf(asked, options));
   onCleanup(() => openPagesWith(null));
@@ -96,8 +106,8 @@ export function useBuild(options: Options): void {
     dismissKey("build");
   });
   createEffect(
-    on(listThreads, (now, before) => {
-      const news = newsOf(before ?? [], now);
+    on(knownThreads, (now, before) => {
+      const news = newsOf(before ?? null, now ?? [], started);
       const [first] = news;
       if (!first || !newBuild() || !settings()?.ai.notices) return;
       const open = () =>
@@ -132,6 +142,14 @@ export function useBuild(options: Options): void {
       });
     }),
   ];
+  onCleanup(() => {
+    for (const stop of stops) void stop.then((off) => off());
+  });
+}
+
+/** The same for every other window. The main one follows the news, the look and the tabs. */
+export function useBuildAside(): void {
+  const stops = [attachT3(), listen("t3:shortcut", ({ combo }) => void runCombo(combo))];
   onCleanup(() => {
     for (const stop of stops) void stop.then((off) => off());
   });

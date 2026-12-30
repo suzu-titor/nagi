@@ -24,7 +24,7 @@ pub(crate) use ahead::begin as prepare_ahead;
 pub(crate) use asks::{may_search, May};
 pub(crate) use older::bring as bring_older;
 pub(crate) use page::is_copy;
-pub(crate) use server::{close, is_here, projects_changed, Server};
+pub(crate) use server::{close, is_here, projects_changed, require_idle, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +97,8 @@ pub enum Permissions {
 pub enum Place {
     Project,
     Worktree,
+    /// A copy where the project can have one, and its folder where it can't.
+    Apart,
 }
 
 /// Nagi's look, for the page to wear: its tokens by name, as computed values.
@@ -107,6 +109,9 @@ pub struct Look {
     modes: Vec<Mode>,
     /// Projects of another mode of Nagi than the one the person is in, by workspace.
     aside: Vec<String>,
+    /// Projects in Build that are off Nagi's list. The core knows them, and nobody else says so.
+    #[serde(default)]
+    left: Vec<String>,
     /// What waits for the person in a new conversation, as in the settings.
     #[serde(default)]
     waits: Option<String>,
@@ -118,6 +123,15 @@ pub struct Look {
     side: Option<String>,
     #[serde(default)]
     hides: bool,
+    /// How large the person has the text, where 1 is the usual size.
+    #[serde(default)]
+    scale: Option<f64>,
+    /// Nothing moves.
+    #[serde(default)]
+    still: bool,
+    /// The model that goes with the usual assistant, if one was chosen.
+    #[serde(default)]
+    model: Option<String>,
 }
 
 /// Another mode of Nagi, for the switch in the page.
@@ -182,6 +196,7 @@ pub fn t3_start(
     model: Option<Model>,
     permissions: Option<Permissions>,
     place: Option<Place>,
+    request: Option<String>,
 ) -> Result<String> {
     check(&attachments)?;
     if message.trim().is_empty() && attachments.is_empty() {
@@ -191,7 +206,7 @@ pub fn t3_start(
     let project = server::project_for(&app, &workspace_id)?;
     let body = json!({
         "projectId": project, "title": title, "message": message, "attachments": attachments,
-        "model": model, "permissions": permissions, "place": place,
+        "model": model, "permissions": permissions, "place": place, "request": request,
     });
     let answer = server::post(&live, "/api/nagi/launch", &body)?;
     started(&answer)
@@ -210,6 +225,18 @@ fn started(answer: &Value) -> Result<String> {
             "Build did not start the conversation. Try again.".into(),
         )),
     }
+}
+
+/// An assistant was set up. Build learns of it without starting again.
+pub(crate) fn assistants_changed(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || server::add_assistants(&app));
+}
+
+/// The window Build's page is in, if `page` is what that page is called.
+#[cfg(windows)]
+pub(crate) fn window_of(app: &AppHandle, page: &str) -> Option<String> {
+    (page == view::VIEW).then(|| view::host(app)).flatten()
 }
 
 /// A scheduled task of Nagi, as its conversation in Build is.
@@ -268,6 +295,7 @@ pub fn start_task(app: &AppHandle, task: &str, start: TaskStart) -> Result<()> {
             }),
             Some(start.permissions),
             Some(start.place),
+            None,
         )?,
     };
     server::remember_task(app, task, &thread);
@@ -360,6 +388,21 @@ pub fn t3_assistant(app: AppHandle, provider: String) -> Result<()> {
     let at = assistants::settings_of(&provider)?;
     view::go(&app, &json!({ "at": at }));
     Ok(())
+}
+
+/// Has Build show a page of its own settings.
+#[tauri::command(async)]
+pub fn t3_settings(app: AppHandle, page: String) -> Result<()> {
+    if page.is_empty() || !page.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+        return Err(AppError::Invalid("There is no such page.".into()));
+    }
+    view::go(&app, &json!({ "at": format!("/settings/{page}") }));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn t3_ready(app: AppHandle) -> bool {
+    view::is_ready(&app)
 }
 
 #[tauri::command(async)]

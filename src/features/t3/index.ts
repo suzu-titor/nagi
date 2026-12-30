@@ -14,6 +14,7 @@ export {
   ensureRunning,
   getReady,
   isWaiting,
+  knownThreads,
   listThreads,
   newBuild,
   newThread,
@@ -26,5 +27,6 @@ export {
   status,
   stopThread,
   threadsOf,
+  toggleBuildSidebar,
   viewReady,
 } from "./state";

@@ -37,3 +37,17 @@ it("follows the sidebar at once, with the tabs in it or along the top", () => {
   expect(last()).toMatchObject({ side: "right", hides: true });
   stop();
 });
+
+it("tells of the model, the size of the text and of motion", () => {
+  setSettings({
+    ...SETTINGS,
+    ai: { ...SETTINGS.ai, buildProvider: "codex", buildModel: "big" },
+    look: { ...SETTINGS.look, textSize: 1.25 },
+  });
+  const stop = createRoot((stop) => {
+    followLook();
+    return stop;
+  });
+  expect(last()).toMatchObject({ usual: "codex", model: "big", scale: 1.25, still: false });
+  stop();
+});

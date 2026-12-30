@@ -58,7 +58,9 @@ export async function freshStart(actions: Opener): Promise<void> {
   opened.add(id);
   if (settings()?.general.restoreTabs !== false) return;
   const old = tabs.filter((t) => !t.pinned);
-  if (old.length === 0 || (old.length === 1 && old[0]?.url === NEW_TAB)) return;
+  if (old.length === 1 && old[0]?.url === NEW_TAB) return;
+  // A project without any tab gets its first one anyway.
+  if (tabs.length === 0) return;
   const ids = old.map((t) => t.id);
   await actions.newTab();
   for (const tab of ids) await actions.closeTab(tab);

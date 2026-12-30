@@ -501,6 +501,7 @@ pub fn run() {
             windowing::window_bars,
             windowing::window_open,
             windowing::window_leave,
+            windowing::window_saving,
             windowing::windows_home,
             windowing::window_bring_back,
             windowing::window_hand,
@@ -633,6 +634,8 @@ pub fn run() {
             t3::t3_reload,
             t3::t3_focus,
             t3::t3_look,
+            t3::t3_settings,
+            t3::t3_ready,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.

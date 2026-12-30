@@ -992,6 +992,7 @@ pub fn clear_browsing_data(
     }
     if kinds.contains(&BrowsingDataKind::Downloads) {
         crate::downloads::clear_list(store, since)?;
+        crate::downloads::let_go(app);
     }
     #[cfg(windows)]
     {

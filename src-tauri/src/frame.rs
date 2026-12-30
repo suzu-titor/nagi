@@ -715,6 +715,14 @@ pub(crate) fn slide_under(app: AppHandle, id: String, under: bool) -> bool {
     false
 }
 
+/// Forgets what was noted about a tab that is closed for good.
+pub(crate) fn forget_corners(app: &AppHandle, id: &str) {
+    drop_corners(app, id);
+    let mut sheets = sheets();
+    sheets.of.remove(id);
+    sheets.laid.remove(id);
+}
+
 /// Takes a page's corners away with the page.
 pub(crate) fn drop_corners(app: &AppHandle, id: &str) {
     let turn = {
@@ -763,20 +771,31 @@ pub(crate) unsafe fn watch_page(
             if let Some(sender) = sender {
                 let mut on = BOOL::default();
                 sender.ContainsFullScreenElement(&mut on)?;
-                windowing::tell_about(
-                    &app,
-                    &tab,
-                    "frame:page-fullscreen",
-                    PageFullscreen {
-                        tab_id: tab.clone(),
-                        on: on.as_bool(),
-                    },
-                );
+                let (app, tab, on) = (app.clone(), tab.clone(), on.as_bool());
+                // Not in the callback, where asking for the window again could wait for this.
+                std::thread::spawn(move || page_fills(&app, tab, on));
             }
             Ok(())
         })),
         &mut 0,
     )
+}
+
+/// A page of Nagi's tells the interface of the window it is in, wherever that is now. An app in a
+/// window of its own has no interface around it, so its window follows by itself.
+#[cfg(windows)]
+fn page_fills(app: &AppHandle, tab: String, on: bool) {
+    if let Some(window) = crate::apps::own_window(app, &tab) {
+        let _ = window.set_fullscreen(on);
+        return;
+    }
+    let host = crate::t3::window_of(app, &tab).unwrap_or_else(|| windowing::window_of(app, &tab));
+    windowing::tell_window(
+        app,
+        &host,
+        "frame:page-fullscreen",
+        PageFullscreen { tab_id: tab, on },
+    );
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ import type { Task } from "../../lib/windows";
 import { focusComposer, newThread, openThread, prepareBuild, threadId } from "../conversation";
 import { addPage, openToday } from "../notebook/linked";
 import { openPage } from "../notebook/pages";
+import { openSettings } from "../settings/state";
 import { attempt, patchPanels } from "../shell/data";
 import { goToBuild, goToLayout, previewProposal } from "../shell/navigate";
 import { passAll } from "../shell/rail";
@@ -13,6 +14,7 @@ import { arrangement, setPeek, showNotebook, showPanel, showTalk } from "../shel
 
 export const runTask = (task: Task, actions: Pick<ShellActions, "openWorkspace">) =>
   attempt("Couldn't do that here", async () => {
+    if (task.kind === "settings") return openSettings(task.category, task.view);
     const { workspaceId } = task;
     if (workspaceId && workspaceId !== workspace()?.id) {
       const known = workspaces().find((w) => w.id === workspaceId);
