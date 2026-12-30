@@ -89,9 +89,21 @@ const steps = {
   async tools() {
     mkdirSync(tools, { recursive: true });
     if (!existsSync(node)) {
-      const { version, sha256 } = source.node;
-      const url = `https://nodejs.org/dist/v${version}/win-x64/node.exe`;
-      writeFileSync(node, await fetched(url, ["sha256", "hex"], sha256));
+      const { version, sha256, linux } = source.node;
+      const from = `https://nodejs.org/dist/v${version}`;
+      if (process.platform === "linux") {
+        // Named as on Windows, so that Nagi looks for one file. Upstream's scripts ask for `node`.
+        const folder = `node-v${version}-linux-x64`;
+        const packed = join(tools, "node.tar.xz");
+        const url = `${from}/${folder}.tar.xz`;
+        writeFileSync(packed, await fetched(url, ["sha256", "hex"], linux));
+        const inside = `${folder}/bin/node`;
+        execFileSync("tar", ["-xJf", packed, "--strip-components=2", inside], { cwd: tools });
+        cpSync(join(tools, "node"), node);
+      } else {
+        const url = `${from}/win-x64/node.exe`;
+        writeFileSync(node, await fetched(url, ["sha256", "hex"], sha256));
+      }
     }
     if (!existsSync(pnpm)) {
       const { version, integrity } = source.pnpm;
