@@ -378,8 +378,12 @@
 }
 
 /* A small window holds the panel or the layout, not both. */
-.sh-frame:has(> .ap-panel[data-alone]) > .sh-layout {
+.sh:has(> .sh-frame > .ap-panel[data-alone]) > .sh-toolbar,
+.sh-frame:has(> .ap-panel[data-alone]) > :is(.sh-layout, .sh-strip) {
   display: none;
+}
+.sh-frame.sh-frame:has(> .ap-panel[data-alone]) {
+  --bar: var(--toolbar);
 }
 .ap-panel[data-alone] {
   flex: 1;

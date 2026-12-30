@@ -19,7 +19,10 @@ const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toL
 export function bestOf(hits: readonly HTMLElement[], query: string): number {
   const phrase = plain(query).trim().replace(/\s+/g, " ");
   const named = (row: HTMLElement) =>
-    has(plain(row.querySelector(".st-name")?.textContent ?? row.textContent ?? ""), phrase);
+    has(
+      plain(row.querySelector(".st-name > :not(p)")?.textContent ?? row.textContent ?? ""),
+      phrase,
+    );
   return Math.max(0, hits.findIndex(named));
 }
 

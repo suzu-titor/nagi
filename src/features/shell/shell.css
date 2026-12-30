@@ -92,14 +92,14 @@
 .sh-toolbar:has(.aw-button):has(.dl-button) {
   --more: 140px;
 }
-/* And in Build, the one with what plays in a tab. It takes the room of Ask while that is free. */
+/* And in Build, the one with what plays in a tab. It takes room that is kept free. */
 .sh-toolbar:has(.mp-button) {
   --play: 34px;
 }
-.sh-toolbar:has(.sh-room[data-ask] + .mp-button) {
+.sh-toolbar:has(.sh-room:is([data-ask], [data-notebook], [data-split]) + .mp-button) {
   --play: 0px;
 }
-.sh-room[data-ask] + .mp-button {
+.sh-room:is([data-ask], [data-notebook], [data-split]) + .mp-button {
   margin-left: -32px;
 }
 .sh-toolbar:has(.pw-button) {

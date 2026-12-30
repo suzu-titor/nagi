@@ -37,7 +37,7 @@ import { TabStrip } from "./TabStrip";
 import { type Bar, Toolbar } from "./Toolbar";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
-import { arrangement, focusedTabId, pageBeside, resetView } from "./view";
+import { arrangement, barRoom, focusedTabId, pageBeside, resetView } from "./view";
 import { cameFrom, goBack, nthMode } from "./way-back";
 import { pageFullscreen } from "./window-frame";
 
@@ -53,8 +53,8 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
   /** The tabs of Browse are along the top in every mode, unless they are in another window. */
   const tabsAlong = () =>
     arrangement().tabs === "top" &&
-    !narrow() &&
-    (!shell.building() || (newBuild() && !isAway("browse")));
+    // A small Browse has them in a pane of their own. Build has them here or nowhere.
+    (shell.building() ? barRoom() >= NARROW && newBuild() && !isAway("browse") : !narrow());
   const shell = createShell({
     get actions() {
       return props.actions;

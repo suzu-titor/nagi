@@ -1,5 +1,5 @@
 /** In the bar while something downloads, and until the list is cleared. */
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { Button, IconButton, Popover } from "../../../ui";
 import { openSettings } from "../state";
 import { DownloadList } from "./DownloadList";
@@ -8,6 +8,10 @@ import { forget, running, setUnseen, shown, unseen } from "./store";
 export function DownloadsButton() {
   let anchor!: HTMLSpanElement;
   const [open, setOpen] = createSignal(false);
+  // Cleared, the list goes with its button. The next download brings back only the button.
+  createEffect(() => {
+    if (!shown().length) setOpen(false);
+  });
   const active = () => shown().filter((d) => d.state === "in_progress");
   /** Of everything downloading now, or nothing when a size is unknown. */
   const fraction = () => {

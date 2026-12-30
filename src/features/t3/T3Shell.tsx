@@ -30,7 +30,14 @@ import { keysOf } from "../shell/shortcuts";
 import { NEW_TAB } from "../shell/sites";
 import { TabStrip } from "../shell/TabStrip";
 import type { Bar } from "../shell/Toolbar";
-import { arrangement, fitsBeside, focusedTabId, pageBeside, standsAt } from "../shell/view";
+import {
+  arrangement,
+  barRoom,
+  fitsBeside,
+  focusedTabId,
+  pageBeside,
+  standsAt,
+} from "../shell/view";
 import { pageFullscreen } from "../shell/window-frame";
 import { isBrowsing } from "../shell/workspaces";
 import { painted } from "../themes";
@@ -219,7 +226,7 @@ export function T3Shell(props: {
 
   const bar: Bar = {
     get narrow() {
-      return size().width < NARROW;
+      return Math.max(size().width, barRoom()) < NARROW;
     },
     railOpen: false,
     splitOn: false,

@@ -57,6 +57,7 @@ sentence that stands for the rest.
 - Build in its own window is the same Build, with your drafts and layout.
 - After a crash there is a button to start it again, and a build you sent is never run twice.
 - If it takes longer than it should, Build says so and can be loaded again.
+- F11 shows Build on the whole screen. It went away before.
 - A build works in the project folder or in a copy of its own, as you set it for that project.
 - Text size, density and motion reach Build at once, and settings that belong to Build lead there.
 

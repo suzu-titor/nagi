@@ -74,6 +74,8 @@ const fits = (dock: number) =>
   newBuild() && across() - dock >= ROOM_BESIDE && !isAway("browse") && !tabsOnly();
 /** Whether there is room once an open app has given way. */
 export const fitsBeside = () => fits(dockWidth(across(), false));
+/** What the bar has beside the rail of apps. An open app stands under it and takes nothing of it. */
+export const barRoom = () => across() - dockWidth(across(), false);
 /** Whether the page in use is on screen next to Build. */
 export const pageBeside = () =>
   session.layout === "build" && session.buildTool === "browser" && fits(dockWidth(across()));
