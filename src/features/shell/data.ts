@@ -104,11 +104,21 @@ export function putSite(list: "shortcuts" | "pinnedSites", site: Shortcut): Prom
   });
 }
 
-export function removeSite(list: "shortcuts" | "pinnedSites", site: Shortcut): void {
+export function removeSite(
+  list: "shortcuts" | "pinnedSites",
+  site: Shortcut,
+  options?: { message?: string; onUndo?: () => void },
+): void {
   const before = settings()?.[list] ?? [];
   void saveSettings({ [list]: before.filter((s) => s.id !== site.id) });
-  showToast(`Removed ${site.title}`, {
-    action: { label: "Undo", run: () => void saveSettings({ [list]: before }) },
+  showToast(options?.message ?? `Removed ${site.title}`, {
+    action: {
+      label: "Undo",
+      run: () => {
+        void saveSettings({ [list]: before });
+        options?.onUndo?.();
+      },
+    },
   });
 }
 

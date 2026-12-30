@@ -44,7 +44,7 @@ sentence that stands for the rest.
 ### 🎵 Play and keep at hand
 
 - A player in the sidebar. It shows what plays in a tab you are not looking at: pause it, skip, move along, change the volume, or let the video float over everything.
-- Your sites as tiles. Right-click a tab, choose Add site as a tile, and it stays at the top of the sidebar.
+- Your sites as tiles. Right-click a tab, choose Pin tab, and it becomes a tile at the top of the sidebar.
 
 ### 🛠️ More for Build
 

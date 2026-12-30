@@ -8,7 +8,7 @@ import { closeItems, duplicateItem } from "../browser/trail";
 import { type Carry, openAside } from "../windows/carry";
 import { arrivals, carryTab, tabOver } from "../windows/tab";
 import { attempt } from "./data";
-import { tileItem } from "./PinnedTiles";
+import { hiddenByTiles, pinTabItem } from "./PinnedTiles";
 import { moveGroupTo, moveTabs, moveToItems, setTarget, target, under } from "./places";
 import { RenameField } from "./RenameField";
 import {
@@ -59,9 +59,17 @@ export function TabList(props: {
   onBeyond?: (by: 1 | -1) => void;
 }) {
   const sorted = createMemo(() => sortTabs(tabs));
-  const lines = createMemo(() => linesOf(sorted(), foldedGroups()));
+  const hidden = createMemo<ReadonlySet<string>>(() =>
+    props.across || tabsOnly() ? new Set() : hiddenByTiles(),
+  );
+  const lines = createMemo(() => linesOf(sorted(), foldedGroups(), hidden()));
   // What <For> goes by, so that a row stays itself while the list around it changes.
   const keys = createMemo(() => lines().map((l) => ("group" in l ? `group ${l.group}` : l.tab)));
+  const hasCurrent = createMemo(() => keys().includes(focusedTabId() ?? ""));
+  const firstTab = createMemo(() => {
+    const first = lines().find((l) => "tab" in l);
+    return first && "tab" in first ? first.tab : undefined;
+  });
   const [drag, setDrag] = createSignal<{ key: string; drop: Drop } | null>(null);
   const [said, setSaid] = createSignal("");
   let list!: HTMLUListElement;
@@ -91,7 +99,7 @@ export function TabList(props: {
   useListMotion(() => list);
   // The strip along the top does this itself, once it knows its own width.
   createEffect(
-    on([() => tabs.length, focusedTabId], () => {
+    on([() => keys().length, focusedTabId], () => {
       if (props.across) return;
       queueMicrotask(() =>
         list?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" }),
@@ -112,7 +120,7 @@ export function TabList(props: {
     setSaid(`${what} moved to position ${at} of ${keys().length}${inside}`);
     queueMicrotask(() => focusRow(key));
   };
-  const step = (tab: Tab, by: 1 | -1) => stepTab(sorted(), tab.id, by, foldedGroups());
+  const step = (tab: Tab, by: 1 | -1) => stepTab(sorted(), tab.id, by, foldedGroups(), hidden());
 
   /** The tab that is out of the window now, under the pointer. */
   const [out, setOut] = createSignal<string | null>(null);
@@ -149,7 +157,7 @@ export function TabList(props: {
       ? undefined
       : "tab" in line
         ? line.tab
-        : rest.find((t) => t.groupId === line.group)?.id;
+        : rest.find((t) => !t.pinned && t.groupId === line.group)?.id;
     const slot = before && before !== id ? rest.findIndex((t) => t.id === before) : rest.length;
     void applyArrangement(arrange(sorted(), [id], slot, null));
     props.onSelect(id);
@@ -300,17 +308,7 @@ export function TabList(props: {
     const back = step(tab, -1);
     const on = step(tab, 1);
     const items: MenuItem[] = [
-      ...(pin
-        ? [
-            {
-              label: tab.pinned ? "Unpin tab" : "Pin tab",
-              icon: "pin" as const,
-              onSelect: () =>
-                void attempt("Couldn't change that tab", () => pin(tab.id, !tab.pinned)),
-            },
-          ]
-        : []),
-      ...(tabsOnly() ? [] : tileItem(runtime[tab.id]?.url ?? tab.url, runtime[tab.id]?.favicon)),
+      ...pinTabItem(tab, runtime[tab.id]?.url ?? tab.url, runtime[tab.id]?.favicon, pin),
       ...(tabsOnly() ? [] : [duplicateItem(tab)]),
       ...groupItems(tab),
       ...moveToItems(
@@ -384,7 +382,7 @@ export function TabList(props: {
             "Ctrl",
             "Control",
           )}
-          tabIndex={current() || (!focusedTabId() && sorted()[0]?.id === tab.id) ? 0 : -1}
+          tabIndex={current() || (!hasCurrent() && firstTab() === tab.id) ? 0 : -1}
           title={tabTitle(tab)}
           onPointerDown={(e) => startDrag(e, tab.id, tabTitle(tab))}
           onClick={() => !dragged && props.onSelect(tab.id)}
@@ -468,7 +466,7 @@ export function TabList(props: {
                 "Control",
               )}
               title={groupTitle(group)}
-              tabIndex={-1}
+              tabIndex={!hasCurrent() && !firstTab() && row.i() === 0 ? 0 : -1}
               onPointerDown={(e) => startDrag(e, key, groupTitle(group))}
               onClick={() => {
                 if (!dragged) void foldGroup(group.id, !group.collapsed, props.actions);

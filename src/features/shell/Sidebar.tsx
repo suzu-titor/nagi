@@ -86,7 +86,7 @@ export function Sidebar(props: {
       </Show>
 
       <Show when={!readingList()}>
-        <PinnedTiles onOpen={props.onOpenSite} />
+        <PinnedTiles onOpen={props.onOpenSite} actions={props.actions} />
       </Show>
 
       <Show

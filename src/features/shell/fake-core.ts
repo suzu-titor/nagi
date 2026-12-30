@@ -267,6 +267,14 @@ class Core {
         this.tabs = this.tabs.filter((t) => t.id !== args.id);
         this.live.delete(args.id);
         return null;
+      case "tab_set_pinned": {
+        const tab = this.tabs.find((t) => t.id === args.id);
+        if (tab) {
+          tab.pinned = Boolean(args.pinned);
+          if (tab.pinned) tab.groupId = null;
+        }
+        return null;
+      }
       case "browser_show":
         this.shown.add(args.id);
         if (!this.live.has(args.id)) queueMicrotask(() => this.load(args.id));

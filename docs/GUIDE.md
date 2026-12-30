@@ -28,7 +28,7 @@ Nagi can warn you about dangerous sites. Microsoft checks each address for that,
 
 Right-click a tab and choose **Add to new group**, then give it a name. Drag tabs in and out of a group, or press **Alt** and an arrow key. Click the name to fold the group away, and right-click it for its colour and the rest. Groups are there again after a restart.
 
-The same menu on a tab has a **Volume** slider, **Mute tab**, and **Add site as a tile** to keep a site at the top of the sidebar. The volume belongs to that tab, and stays with it from page to page. When a tab plays audio or video out of sight, a player appears in the sidebar to pause, skip, seek, change volume or float the video.
+The same menu on a tab has a **Volume** slider, **Mute tab**, and **Pin tab** to keep it as a tile at the top of the sidebar. The volume belongs to that tab, and stays with it from page to page. When a tab plays audio or video out of sight, a player appears in the sidebar to pause, skip, seek, change volume or float the video.
 
 ## Take a tab, or all of Build, out of the window
 
