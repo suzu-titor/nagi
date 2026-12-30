@@ -402,7 +402,10 @@ pub(crate) fn probe_both(
 }
 
 #[tauri::command(async)]
-pub fn agent_providers(app: AppHandle) -> Vec<ProviderInfo> {
+pub fn agent_providers(app: AppHandle, anew: Option<bool>) -> Vec<ProviderInfo> {
+    if anew == Some(true) {
+        known::forget(&app);
+    }
     let check = |p: Provider| {
         // What it said about its models, when that was asked for the sign-in already.
         let said = RefCell::new(None::<String>);

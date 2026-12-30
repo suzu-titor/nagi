@@ -3,7 +3,7 @@
  * the message, because its conversations hold plain words.
  */
 import { createEffect, untrack } from "solid-js";
-import { workspace } from "../../lib/app-state";
+import { settings, workspace } from "../../lib/app-state";
 import type { Handoff, HandoffState } from "../../lib/commands/handoffs";
 import type { T3Attachment, T3Model, T3Thread } from "../../lib/commands/t3";
 import type { ContextAttachment } from "../../lib/contracts";
@@ -142,8 +142,9 @@ export async function startInService(r: Starting, title: string): Promise<string
       attachments: [...filesOf(r.items), ...(await uploadsOf(r.items))],
       model: agentOf(r.who),
       // The files of its project it may change, since every change can be undone there. Words from
-      // the web may go along, so nothing runs before the person has seen it.
-      permissions: "edits",
+      // the web may go along, so nothing runs before the person has seen it. Whoever wants to be
+      // asked about everything is asked.
+      permissions: settings()?.ai?.approvals === "all" ? "ask" : "edits",
       send: true,
     });
     setHandoffs((h) => h.id === id, "detail", "serviceId", threadId);

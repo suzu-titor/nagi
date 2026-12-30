@@ -63,6 +63,9 @@ struct Kept {
     workspace: String,
     root: PathBuf,
     port: u16,
+    /// Ports it had before and could not have again. Tabs may still name them.
+    #[serde(default)]
+    before: Vec<u16>,
 }
 
 /// The folders served before, the latest last.
@@ -73,6 +76,7 @@ struct Book {
 }
 
 const MOST_KEPT: usize = 200;
+const MOST_BEFORE: usize = 8;
 
 impl Book {
     fn port(&self, workspace: &str, root: &Path) -> Option<u16> {
@@ -81,13 +85,29 @@ impl Book {
             .map(|k| k.port)
     }
 
-    fn keep(&mut self, now: Kept) {
-        if self.kept.last() == Some(&now) {
+    fn keep(&mut self, workspace: &str, root: &Path, port: u16) {
+        let same = |k: &Kept| k.workspace == workspace && k.root == root;
+        if self.kept.last().is_some_and(|k| same(k) && k.port == port) {
             return;
         }
-        self.kept
-            .retain(|k| k.port != now.port && (k.workspace != now.workspace || k.root != now.root));
-        self.kept.push(now);
+        let mut before = Vec::new();
+        self.kept.retain_mut(|k| {
+            if same(k) {
+                before.append(&mut k.before);
+                before.push(k.port);
+                return false;
+            }
+            k.before.retain(|p| *p != port);
+            k.port != port
+        });
+        before.retain(|p| *p != port);
+        before.drain(..before.len().saturating_sub(MOST_BEFORE));
+        self.kept.push(Kept {
+            workspace: workspace.into(),
+            root: root.into(),
+            port,
+            before,
+        });
         let over = self.kept.len().saturating_sub(MOST_KEPT);
         self.kept.drain(..over);
         // Without it a page only gets another address the next time.
@@ -120,7 +140,10 @@ impl Previews {
             return None;
         }
         let port = url.port()?;
-        self.book().kept.iter().find(|k| k.port == port).cloned()
+        let book = self.book();
+        let now = book.kept.iter().find(|k| k.port == port);
+        now.or_else(|| book.kept.iter().rev().find(|k| k.before.contains(&port)))
+            .cloned()
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Preview>> {
@@ -151,11 +174,7 @@ impl Previews {
         let (running, port, url) = serve(root, before)?;
         let run_id = None;
         all.insert(name, Preview { running, run_id });
-        self.book().keep(Kept {
-            workspace: workspace_id.into(),
-            root: root.into(),
-            port,
-        });
+        self.book().keep(workspace_id, root, port);
         Ok(url)
     }
 
@@ -526,18 +545,30 @@ fn wait_for_url(lines: &mpsc::Receiver<String>) -> Result<String> {
 }
 
 /// Serves a page that a build made once more, before a tab from the last time shows it. Only a
-/// folder that Nagi served before, and only while it still belongs to a trusted project.
-pub(crate) fn again(app: &AppHandle, url: &str) {
+/// folder that Nagi served before, and only while it still belongs to a trusted project. When
+/// another program has its port by now, this is where the page is instead.
+pub(crate) fn again(app: &AppHandle, url: &str) -> Option<String> {
     let previews = app.state::<Previews>();
-    let Some(kept) = previews.known(url) else {
-        return;
-    };
+    let kept = previews.known(url)?;
     let store = app.state::<Store>();
     let project = project_root(&store, &kept.workspace);
     let own = project.is_ok_and(|root| root == kept.root) || crate::t3::is_copy(app, &kept.root);
     if own && require_trusted(&store, &kept.workspace).is_ok() {
-        let _ = previews.folder(&kept.workspace, &kept.root);
+        let now = previews.folder(&kept.workspace, &kept.root).ok()?;
+        return moved(url, &now);
     }
+    None
+}
+
+/// The same page under the address its folder has now. None when nothing changed.
+fn moved(url: &str, now: &str) -> Option<String> {
+    let mut url = url::Url::parse(url).ok()?;
+    let port = url::Url::parse(now).ok()?.port();
+    if url.port() == port {
+        return None;
+    }
+    url.set_port(port).ok()?;
+    Some(url.into())
 }
 
 /// Starts the preview of a project, or of the files a run proposes for it.
@@ -638,6 +669,19 @@ mod tests {
         assert_eq!((kept.workspace.as_str(), &kept.root), ("a", &root));
         assert_eq!(second.folder("a", &root).unwrap(), url);
         assert_ne!(second.folder("b", &root).unwrap(), url);
+        // Another program has the port by now.
+        second.stop_all();
+        std::thread::sleep(Duration::from_millis(200));
+        let port = kept.port;
+        let _other = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let third = Previews::remembered(data.path());
+        let now = third.folder("a", &root).unwrap();
+        assert_ne!(now, url);
+        let page = format!("{url}sub/page.html?a=1");
+        assert_eq!(third.known(&page).unwrap().root, root);
+        assert_eq!(moved(&page, &now), Some(format!("{now}sub/page.html?a=1")));
+        assert_eq!(moved(&format!("{now}x"), &now), None);
+        third.stop_all();
         for other in [
             "http://127.0.0.1:1/",
             "http://localhost/",

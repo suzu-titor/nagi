@@ -32,7 +32,11 @@ fn grok(program: &Path) -> (String, Vec<String>) {
 }
 
 /// The program that such settings start, if they are as Nagi writes them.
-fn grok_in(config: &Value) -> Option<&str> {
+fn grok_in(entry: &Value) -> Option<&str> {
+    let config = &entry["config"];
+    if entry["driver"] != "acpRegistry" || config["agentId"] != "grok" {
+        return None;
+    }
     let args = config["commandArgs"].as_array()?;
     let ours = args.len() >= 2 && args[args.len() - 2..] == GROK.map(Value::from);
     match (ours, args.len()) {
@@ -81,15 +85,16 @@ fn add_to(
     let mut changed = false;
     for (provider, program) in found {
         let (name, entry) = entry(*provider, program);
-        let first = known.insert(name.into());
         match all.get_mut(name) {
-            None if first => {
+            None if known.insert(name.into()) => {
                 all.insert(name.into(), entry);
                 changed = true;
             }
+            // The person's own, from before Nagi looked.
+            Some(_) if !known.contains(name) => {}
             // It has moved, as with an update.
             Some(there) => {
-                let gone = grok_in(&there["config"]).is_some_and(|at| !Path::new(at).exists());
+                let gone = grok_in(there).is_some_and(|at| !Path::new(at).exists());
                 if gone {
                     let (command, args) = grok(program);
                     there["config"]["commandPath"] = json!(command);
@@ -207,13 +212,16 @@ mod tests {
         fs::write(&program, "").unwrap();
         let found = [(Provider::Grok, program.clone())];
         let mut known = BTreeSet::from(["grok".to_owned()]);
-        let gone = json!({ "providerInstances": { "grok": { "config": { "commandPath": "C:/gone/grok.exe", "commandArgs": ["agent", "stdio"] } } } });
+        let gone = json!({ "providerInstances": { "grok": { "driver": "acpRegistry", "config": { "agentId": "grok", "commandPath": "C:/gone/grok.exe", "commandArgs": ["agent", "stdio"] } } } });
         let mut settings = gone.as_object().unwrap().clone();
         assert!(add_to(&mut settings, &mut known, &found));
         assert_eq!(
             settings["providerInstances"]["grok"]["config"]["commandPath"],
             json!(program)
         );
+        let mut nobody = BTreeSet::new();
+        let mut settings = gone.as_object().unwrap().clone();
+        assert!(!add_to(&mut settings, &mut nobody, &found), "not Nagi's");
         let own = json!({ "providerInstances": { "grok": { "driver": "acpRegistry" } } });
         let mut settings = own.as_object().unwrap().clone();
         assert!(!add_to(&mut settings, &mut known, &found));
@@ -225,12 +233,10 @@ mod tests {
         let (command, args) = grok(Path::new(r"C:\npm files\grok.cmd"));
         assert!(command.ends_with("cmd.exe"));
         assert_eq!(args[2..], [r"C:\npm files\grok.cmd", "agent", "stdio"]);
-        let config = json!({ "commandPath": command, "commandArgs": args });
-        assert_eq!(grok_in(&config), Some(r"C:\npm files\grok.cmd"));
-        assert_eq!(
-            grok_in(&json!({ "commandPath": "x", "commandArgs": ["acp"] })),
-            None
-        );
+        let of = |command: &str, args: &[String]| json!({ "driver": "acpRegistry", "config": { "agentId": "grok", "commandPath": command, "commandArgs": args } });
+        let ours = of(&command, &args);
+        assert_eq!(grok_in(&ours), Some(r"C:\npm files\grok.cmd"));
+        assert_eq!(grok_in(&of("x", &["acp".into()])), None);
     }
 
     #[test]

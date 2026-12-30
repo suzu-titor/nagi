@@ -485,6 +485,8 @@ export function ensureThread(): Promise<string> {
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Drafts that are newer than what is saved, by conversation. */
 const unsaved = new Map<string, ThreadDraft>();
+/** The last that was saved, for one that is not on screen any more. */
+const written = new Map<string, ThreadDraft>();
 let writing: Promise<unknown> = Promise.resolve();
 
 function queueDraft(id = threadId(), value: ThreadDraft = draft()): void {
@@ -505,6 +507,7 @@ export function flushDraft(): Promise<unknown> {
       for (const [id, value] of batch) {
         try {
           await call("thread_save_draft", { threadId: id, draft: value });
+          written.set(id, value);
           if (unsaved.get(id) === value) unsaved.delete(id);
           say({ kind: "draft", threadId: id, draft: value });
         } catch (e) {
@@ -832,14 +835,14 @@ export async function takeMessage(): Promise<{ threadId: string; draft: ThreadDr
 }
 /** Puts it back when nothing came of it. What was typed since comes after it. */
 export function returnMessage(id: string, sent: ThreadDraft): void {
-  if (threadId() !== id) {
+  const shown = threadId() === id;
+  const now = shown ? unwrap(draft()) : (unsaved.get(id) ?? written.get(id));
+  if (!now) {
     queueDraft(id, sent);
     return;
   }
-  const now = draft();
-  const text = [sent.text, now.text].filter((t) => t.trim()).join("\n");
-  patchDraft({
-    text,
+  const back = {
+    text: [sent.text, now.text].filter((t) => t.trim()).join("\n"),
     attachments: [...sent.attachments, ...now.attachments],
     // It was to be built, by whoever was picked for it.
     ...(sent.mode === "build" && !now.text.trim()
@@ -848,7 +851,9 @@ export function returnMessage(id: string, sent: ThreadDraft): void {
           ...{ effort: sent.effort, fast: sent.fast },
         }
       : {}),
-  });
+  };
+  if (shown) patchDraft(back);
+  else queueDraft(id, { ...now, ...back });
 }
 
 /** Shows a run that was just started. It runs whether or not this works. */

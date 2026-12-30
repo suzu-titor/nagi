@@ -42,7 +42,7 @@ export function ProvidersList(props: {
     if (!providers()) void loadProviders().catch(() => {});
   });
 
-  const checkAgain = () => void loadProviders().catch(() => {});
+  const checkAgain = () => void loadProviders(true).catch(() => {});
   const connected = () => connectedProviders();
   const usual = () => usualProviderId();
 
@@ -52,7 +52,7 @@ export function ProvidersList(props: {
   };
 
   const finishSetup = (provider: AgentProvider, action: "install" | "login", ok: boolean) => {
-    void loadProviders()
+    void loadProviders(true)
       .then((list) => {
         const updated = list.find((p) => p.id === provider.id);
         if (!updated) return;

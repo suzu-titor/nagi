@@ -19,8 +19,6 @@ use tauri::{AppHandle, Emitter, Manager};
 const PATIENCE: Duration = Duration::from_secs(20);
 /// How long everybody else waits for it.
 const MOMENT: Duration = Duration::from_millis(2500);
-/// An answer that came late is asked for again within this.
-const FRESH: Duration = Duration::from_secs(5);
 const AGAIN_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -96,11 +94,18 @@ impl Known {
         news || promised
     }
 
-    /// The answer that has just come, for those who were told to wait for it.
-    fn just_now(&self, provider: Provider) -> Option<AuthCheck> {
+    /// For somebody who asks again on purpose, such as after signing in or out.
+    fn forget(&self) {
+        let mut inner = self.lock();
+        inner.said.clear();
+        inner.looked.clear();
+    }
+
+    /// The answer that came lately, for those who were told to wait for it.
+    fn lately(&self, provider: Provider) -> Option<AuthCheck> {
         let inner = self.lock();
         let (at, auth) = inner.looked.get(provider.id())?;
-        (at.elapsed() < FRESH).then(|| auth.clone())
+        (at.elapsed() < AGAIN_AFTER).then(|| auth.clone())
     }
 
     /// True for the one that is to look now.
@@ -112,6 +117,11 @@ impl Known {
             .is_some_and(|(at, _)| at.elapsed() < AGAIN_AFTER);
         !lately && inner.looking.insert(provider.id())
     }
+}
+
+/// Has the next look ask each of them anew.
+pub fn forget(app: &AppHandle) {
+    app.state::<Known>().forget();
 }
 
 /// Asks it, and tells the interface when the answer is news. The answer goes to `tell` as well.
@@ -148,7 +158,7 @@ pub fn ask(
         }
         return Some((setup::read_auth(provider, true, &words), words));
     }
-    if let Some(auth) = known.just_now(provider) {
+    if let Some(auth) = known.lately(provider) {
         return Some((auth, String::new()));
     }
     if known.lock().looking.insert(provider.id()) {
@@ -167,7 +177,7 @@ pub fn ask(
     }
     // It has come in this very moment.
     let words = known.recall(provider, version).unwrap_or_default();
-    let auth = known.just_now(provider);
+    let auth = known.lately(provider);
     auth.map(|auth| (auth, words))
 }
 
@@ -201,7 +211,9 @@ mod tests {
         assert!(known.may_look(Provider::Grok));
         known.learn(Provider::Gemini, "1", &AuthCheck::TimedOut, String::new());
         assert!(!known.may_look(Provider::Gemini));
-        assert!(known.just_now(Provider::Gemini) == Some(AuthCheck::TimedOut));
+        assert!(known.lately(Provider::Gemini) == Some(AuthCheck::TimedOut));
+        known.forget();
+        assert!(known.lately(Provider::Gemini).is_none());
     }
 
     #[test]

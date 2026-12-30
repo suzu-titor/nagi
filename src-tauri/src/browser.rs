@@ -1318,8 +1318,8 @@ const PAGE_INIT: &str = r#"(() => {
 })()"#;
 
 fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
-    let url = web_url(&t.url)?;
-    crate::preview::again(app, &t.url);
+    let moved = crate::preview::again(app, &t.url);
+    let url = web_url(moved.as_deref().unwrap_or(&t.url))?;
     let id = t.id.clone();
     let handle = app.clone();
     let instance = app.state::<Browser>().next_instance();

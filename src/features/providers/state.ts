@@ -26,11 +26,12 @@ function inTime<T>(work: Promise<T>): Promise<T> {
 let inflight: Promise<AgentProvider[]> | null = null;
 
 /** Probes installed assistants through their own official CLI status commands. */
-export async function loadProviders(): Promise<AgentProvider[]> {
+export async function loadProviders(anew = false): Promise<AgentProvider[]> {
+  if (anew) await inflight?.catch(() => {});
   if (inflight) return inflight;
   setProvidersLoading(true);
   setProvidersError(null);
-  const work = inTime(call("agent_providers"))
+  const work = inTime(call("agent_providers", anew ? { anew } : undefined))
     .then((list) => {
       setProviders(list);
       return list;

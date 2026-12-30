@@ -299,7 +299,18 @@ const whoAsks = (): Handoff["detail"]["who"] | null => {
  */
 export async function handOver(changed?: Chosen): Promise<boolean> {
   // The sheet can be sent while Nagi still looks who is here.
-  if (!providers()) await loadProviders().catch(() => {});
+  if (!providers()) {
+    const written = () =>
+      JSON.stringify([threadIdNow(), workspace()?.id, draft().mode, draft().text, handing()?.kind]);
+    const before = written();
+    await loadProviders().catch(() => {});
+    if (written() !== before) {
+      const why = "Your message changed meanwhile. Look at it and send it again.";
+      if (changed) throw new AppError("invalid", why);
+      setNotice(why);
+      return false;
+    }
+  }
   if (!handing() || !workspace()) return false;
   const asks = whoAsks();
   const talk = talkNow();

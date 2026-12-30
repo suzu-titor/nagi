@@ -55,8 +55,8 @@ let changes = 0;
 let kept: Promise<unknown> = Promise.resolve();
 export async function loadSpaces(): Promise<void> {
   for (;;) {
-    await kept;
     const asked = changes;
+    await kept;
     const all = (await call("space_list")) ?? [];
     // A list from before a change would undo it on screen.
     if (asked === changes) return void setSpaces(all);
@@ -139,13 +139,16 @@ export async function change(
 ): Promise<void> {
   const before = allSpaces();
   changes += 1;
+  const mine = changes;
   setSpaces(next(before));
   const saving = save();
   kept = Promise.allSettled([kept, saving]);
   try {
     await saving;
   } catch (cause) {
-    setSpaces(before);
+    // Another change may stand on this one, so only the core knows what holds.
+    if (mine === changes) setSpaces(before);
+    else await loadSpaces().catch(() => {});
     throw cause;
   }
 }

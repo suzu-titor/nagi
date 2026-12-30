@@ -1150,7 +1150,8 @@ export interface Commands
   /** Puts a temporary conversation into a project. */
   thread_move: [{ threadId: string; workspaceId: string }, Thread];
 
-  agent_providers: [undefined, AgentProvider[]];
+  /** `anew` when the person asks for it, and not what was known a moment ago. */
+  agent_providers: [{ anew: boolean } | undefined, AgentProvider[]];
   provider_setup_start: [
     { provider: string; action: "install" | "login"; cols: number; rows: number },
     { sessionId: string; command: string },

@@ -32,7 +32,8 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 
-const { setWorkspace, setWorkspaces } = await import("../../lib/app-state");
+const { setSettings, setWorkspace, setWorkspaces } = await import("../../lib/app-state");
+const { SETTINGS } = await import("../../lib/settings");
 const state = await import("./state");
 const { askWhetherHere } = await import("../t3");
 const { Composer } = await import("./Composer");
@@ -110,6 +111,35 @@ describe("Build beside Ask, in Browse", () => {
     expect(box().value).toBe("Write a page that says hello");
     expect(state.draft().mode).toBe("build");
     expect(state.chosenProvider()?.id).toBe("gemini");
+  });
+
+  it("asks about everything when the person wants that", async () => {
+    const strict = { ...SETTINGS, ai: { ...SETTINGS.ai, approvals: "all" as const } };
+    setSettings(strict);
+    show();
+    fireEvent.click(screen.getByRole("radio", { name: "Build" }));
+    write("Write a page that says hello");
+    expect(screen.getByText("Asks before it changes a file or runs a command.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(starts()).toHaveLength(1));
+    expect(JSON.stringify(starts()[0])).toContain('"permissions":"ask"');
+    setSettings(null);
+  });
+
+  it("puts a message that did not go before what was written since, also out of sight", async () => {
+    const sent = JSON.parse(JSON.stringify({ ...state.draft(), text: "Build a clock" }));
+    show();
+    write("And a calendar");
+    await waitFor(() => expect(core.calls.some(([n]) => n === "thread_create")).toBe(true));
+    await state.flushDraft();
+    await state.newThread();
+    state.returnMessage("made", sent);
+    await state.flushDraft();
+    const saved = core.calls.filter(([n]) => n === "thread_save_draft").at(-1)?.[1];
+    expect(saved).toMatchObject({
+      threadId: "made",
+      draft: { text: "Build a clock\nAnd a calendar" },
+    });
   });
 
   it("goes back to a question when the person wants one", () => {

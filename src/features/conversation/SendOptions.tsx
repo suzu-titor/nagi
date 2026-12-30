@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { session } from "../../lib/app-state";
+import { session, settings } from "../../lib/app-state";
 import type { AgentProvider } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
 import { newBuild } from "../t3";
@@ -152,7 +152,11 @@ export function BuildOptions() {
     <Show
       when={!buildsThere("build")}
       fallback={
-        <span>Changes files in its project by itself, and asks before it runs commands.</span>
+        <span>
+          {settings()?.ai?.approvals === "all"
+            ? "Asks before it changes a file or runs a command."
+            : "Changes files in its project by itself, and asks before it runs commands."}
+        </span>
       }
     >
       <Show when={canHand()}>

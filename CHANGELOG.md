@@ -66,6 +66,7 @@ sentence that stands for the rest.
 - Grok works in Build with the sign-in it has. Gemini is there too, and Nagi leads you to the one sign-in it needs.
 - Your assistants are found sooner. Nagi no longer waits for the slowest one before you can ask.
 - The assistant you chose is the one that answers. Another one never takes its place without a word.
+- A build that takes long to begin is never started twice, and a message that could not go is put back beside what you wrote since.
 - An answer you wrote to a build arrives also when another request comes at that moment.
 - An update of Nagi's data happens whole or not at all, also when the PC goes off in the middle.
 
