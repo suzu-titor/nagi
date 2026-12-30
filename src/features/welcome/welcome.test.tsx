@@ -22,6 +22,9 @@ let saved: Settings[] = [];
 let took: unknown[] = [];
 let savedSpaces: unknown[] = [];
 let refuse = false;
+let vaults: unknown[] = [];
+let notes: Record<string, unknown>[] = [];
+let had = 0;
 
 beforeEach(() => {
   sources = [CHROME, FIREFOX];
@@ -30,6 +33,9 @@ beforeEach(() => {
   took = [];
   savedSpaces = [];
   refuse = false;
+  vaults = [];
+  notes = [];
+  had = 0;
   setProviders(null);
   class Watcher {
     observe() {}
@@ -64,6 +70,16 @@ beforeEach(() => {
       }
       if (command === "bring_sources") return sources;
       if (command === "bring_t3_here") return t3Here;
+      if (command === "bring_vaults") return vaults;
+      if (command === "space_open") return { id: `home-${given.id}` };
+      if (command === "note_import") {
+        notes.push(given);
+        const here = given.again ? 0 : had;
+        return {
+          ...{ pages: here ? 0 : 12, notebooks: here ? 0 : 2, links: 0, files: 0 },
+          ...{ leftOut: [], notebookId: null, had: here, tables: 0 },
+        };
+      }
       if (command === "bring_take") {
         if (refuse)
           throw { code: "unavailable", message: "Firefox's bookmarks could not be read." };
@@ -185,7 +201,7 @@ describe("the welcome", () => {
     expect(picked.checked).toBe(true);
     await screen.findByText("T3 Code threads");
 
-    press("Bring them over");
+    press("Bring browser data");
     await screen.findByText(/214 bookmarks and 1,843 pages of history are in Nagi now/);
     expect(took).toEqual([{ sources: ["firefox:a"], what: { bookmarks: true, history: true } }]);
 
@@ -208,19 +224,48 @@ describe("the welcome", () => {
     expect(welcoming()).toBe(false);
   });
 
-  it("hides undetected tools and tucks notebooks and bookmark files under More", async () => {
-    sources = [];
-    t3Here = false;
+  const toTheSheet = async () => {
     open();
     press("Begin");
     await screen.findByText("Claude");
     press("Continue");
     expect(title()).toBe("Bring things along");
-    await screen.findByText(/No other browsers or T3 Code were found/);
+  };
+
+  it("has every kind of thing in the open, also when nothing was found", async () => {
+    sources = [];
+    t3Here = false;
+    await toTheSheet();
+    await screen.findByText(/Nagi found no bookmarks in another browser/);
     expect(screen.queryByText("T3 Code threads")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
-    expect(screen.getByText("Obsidian or Notion notebooks")).toBeTruthy();
-    expect(screen.getByText("Bookmarks from a file")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bookmarks from a file…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose vault…: Obsidian" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose export…: Notion" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Bitwarden/ })).toBeTruthy();
+  });
+
+  it("brings a vault it found to Study, hidden from AI when that is wished", async () => {
+    vaults = [{ name: "Field notes", path: "C:\\Field notes", brought: false }];
+    await toTheSheet();
+    const bring = await screen.findByRole("button", { name: "Bring over: Field notes" });
+    fireEvent.click(screen.getByRole("switch", { name: /Hide the notes you bring/ }));
+    fireEvent.click(bring);
+    await screen.findByText("12 pages in 2 notebooks of Study.");
+    expect(notes).toEqual([
+      { workspaceId: "home-study", directory: "C:\\Field notes", hide: true, again: false },
+    ]);
+  });
+
+  it("makes a second copy of pages that are here only when asked", async () => {
+    vaults = [{ name: "Field notes", path: "C:\\Field notes", brought: true }];
+    had = 12;
+    await toTheSheet();
+    await screen.findByText("In Nagi already");
+    press("Bring what is new: Field notes");
+    await screen.findByText("Those pages are in Nagi already.");
+    press("Bring a second copy");
+    await screen.findByText("12 pages in 2 notebooks of Study.");
+    expect(notes.map((n) => n.again)).toEqual([false, true]);
   });
 
   it("says why nothing came on browser error, and lets the person go on", async () => {
@@ -230,7 +275,7 @@ describe("the welcome", () => {
     await screen.findByText("Claude");
     press("Continue");
     await screen.findByRole("checkbox", { name: /Firefox/ });
-    press("Bring them over");
+    press("Bring browser data");
     await screen.findByText("Firefox's bookmarks could not be read.");
     press("Not now");
     expect(title()).toBe("Your modes");

@@ -130,6 +130,11 @@ export function Library(props: {
           icon: "folder",
           onSelect: () => void importFolder(props.workspaceId),
         },
+        {
+          label: "Import a Notion export…",
+          icon: "folder",
+          onSelect: () => void importFolder(props.workspaceId, "notion"),
+        },
         "separator",
         {
           label: "Export all notebooks…",

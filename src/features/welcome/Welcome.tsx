@@ -298,7 +298,7 @@ export function Welcome(props: { actions: Pick<ShellActions, "openWorkspace" | "
                 disabled={!bring.ready() || bring.busy()}
                 onClick={() => void bring.take()}
               >
-                {bring.busy() ? "Bringing them over…" : "Bring them over"}
+                {bring.busy() ? "Bringing it over…" : "Bring browser data"}
               </Button>
               <Button kind="quiet" disabled={bring.busy()} onClick={next}>
                 Not now

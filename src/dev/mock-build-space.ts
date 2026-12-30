@@ -25,9 +25,9 @@ ${list.join("")}${talk.join("")}
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/** ?t3=1 has Build at hand, ?t3=slow only after a while, as at a first start. */
+/** ?buildpage=1 has Build at hand, ?buildpage=slow only after a while, as at a first start. */
 export function buildSpaceHandlers(): Handlers {
-  const how = start.get("t3");
+  const how = start.get("buildpage");
   if (!how) return { t3_here: () => false };
   let status: T3Status = { state: "off", message: null };
   let place: Bounds = { x: 0, y: 0, width: 0, height: 0, scale: 1 };

@@ -373,7 +373,7 @@ const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 const IMPORT_TITLES = {
   obsidian: "Choose an Obsidian vault folder",
-  notion: "Choose an unpacked Notion export folder",
+  notion: "Choose the zip that Notion exported",
   markdown: "Choose an Obsidian vault, an unpacked Notion export or any folder of Markdown",
 } as const;
 
@@ -383,14 +383,46 @@ export async function importFolder(
 ): Promise<boolean> {
   const here = session.openNotebookId;
   try {
-    const directory = await chooseFolder({
-      directory: true,
-      multiple: false,
-      title: IMPORT_TITLES[from],
+    const chosen = await chooseFolder({
+      ...{ directory: from !== "notion", multiple: false, title: IMPORT_TITLES[from] },
+      ...(from === "notion" && { filters: [{ name: "Export from Notion", extensions: ["zip"] }] }),
     });
-    if (!directory || Array.isArray(directory)) return false;
+    if (!chosen || Array.isArray(chosen)) return false;
+    return await bringPages(workspaceId, chosen, here);
+  } catch (cause) {
+    return couldNotBring(cause);
+  }
+}
+
+/** Takes the place of the message that it is on its way. */
+function couldNotBring(cause: unknown): false {
+  const why = cause instanceof AppError ? cause.message : "The pages could not be brought in.";
+  showToast(why, { key: "import", error: true });
+  return false;
+}
+
+async function bringPages(
+  workspaceId: string,
+  directory: string,
+  here: string | null,
+  again = false,
+): Promise<boolean> {
+  try {
     showToast("Bringing the pages in…", { key: "import" });
-    const got = await call("note_import", { workspaceId, directory });
+    const got = await call("note_import", { workspaceId, directory, ...(again && { again }) });
+    if (got.had && !got.pages) {
+      showToast(
+        `${many(got.had, "page")} from there ${got.had === 1 ? "is" : "are"} here already.`,
+        {
+          key: "import",
+          action: {
+            label: "Bring a second copy",
+            run: () => void bringPages(workspaceId, directory, here, true),
+          },
+        },
+      );
+      return true;
+    }
     await loadNotebooks(workspaceId);
     const parts = [
       `${many(got.pages, "page")} in ${many(got.notebooks, "notebook")}`,
@@ -399,6 +431,7 @@ export async function importFolder(
     const notes = [
       got.leftOut.length ? `Not readable: ${got.leftOut.slice(0, 3).join(", ")}.` : "",
       got.files ? `${many(got.files, "picture or file")} stayed in the folder.` : "",
+      got.tables ? `${many(got.tables, "table")} without pages stayed there too.` : "",
     ];
     showToast([`${parts.filter(Boolean).join(" ")}.`, ...notes].filter(Boolean).join(" "), {
       key: "import",
@@ -408,10 +441,7 @@ export async function importFolder(
     if (stayed && got.notebooks === 1 && got.notebookId) openPage(got.notebookId, null);
     return true;
   } catch (cause) {
-    // Takes the place of the message that it is on its way.
-    const why = cause instanceof AppError ? cause.message : "The folder could not be brought in.";
-    showToast(why, { key: "import", error: true });
-    return false;
+    return couldNotBring(cause);
   }
 }
 

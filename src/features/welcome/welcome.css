@@ -76,7 +76,7 @@
   align-self: end;
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 156px);
+  max-height: calc(88vh - 108px);
   overflow: hidden;
   border-radius: var(--radius-dialog);
   corner-shape: var(--curve);
@@ -269,63 +269,36 @@
   font-weight: 500;
 }
 
-/* Bring things along + More --------------------------------------- */
+/* Bring things along ---------------------------------------------- */
 .wl-bring-all {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 22px;
+}
+.wl-bring-all h2 {
+  margin: 0 0 4px;
+  font-size: var(--text-m);
+  font-weight: 600;
+}
+.wl-rows + .wl-choices {
+  border-top: 1px solid var(--line);
+}
+/* As wide as the marks above them, so all the names stand in one line. */
+.wl-bring-all .wl-keepers .wl-choice > :first-child {
+  margin-inline: 3px;
 }
 .wl-found-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   padding: 10px 0;
-  border-top: 1px solid var(--line);
 }
-.wl-bring-all > .wl-found-row:first-child {
-  border-top: 0;
+.wl-found-row .ui-button {
+  flex: none;
 }
-.wl-more {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-.wl-more-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 4px;
-  border-radius: var(--radius-s);
+.wl-mark[data-plain] {
+  background: none;
   color: var(--ink-2);
-  font-weight: 500;
-  text-align: left;
-}
-.wl-more-toggle:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.wl-more-toggle small {
-  margin-left: auto;
-  color: var(--ink-3);
-  font-size: var(--text-s);
-  font-weight: 400;
-}
-.wl-more-body {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 6px;
-}
-.wl-more-keepers {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-.wl-subhead {
-  margin: 0 0 4px;
-  font-size: var(--text-s);
-  font-weight: 500;
-  color: var(--ink-3);
 }
 
 /* Modes step ------------------------------------------------------ */

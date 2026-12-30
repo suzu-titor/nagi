@@ -591,6 +591,7 @@ export function notebookHandlers(workspaces: string[]): Handlers {
       shownBook(Object.assign(theBook(wanted), { arrangement })),
     note_import: () => ({
       ...{ pages: 12, notebooks: 3, links: 20, files: 1, leftOut: [], notebookId: null },
+      ...{ had: 0, tables: 1 },
     }),
     note_export: ({ workspaceId, notebookId }) => list(workspaceId, notebookId).length,
   };

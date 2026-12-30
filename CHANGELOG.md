@@ -29,6 +29,7 @@ sentence that stands for the rest.
 
 ### 🎒 The Bag
 
+- Bring everything along on the first start. Browsers, T3 Code threads, Obsidian vaults, a Notion export and your password manager are all on one page. Vaults are found by themselves, and one press brings them over.
 - Hide a notebook from AI. Right-click it and choose Hide from AI: no assistant reads its pages, sources or highlights from then on, not in Ask, Research or Build. What you sent before stays in those conversations.
 - Every project has one Bag for its notebooks. Notebooks hold your pages, your research and their sources.
 - Pin, reorder, archive, copy or move a notebook, also to another project or mode.

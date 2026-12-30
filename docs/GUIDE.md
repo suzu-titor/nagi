@@ -60,7 +60,7 @@ The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text o
 
 Select a passage on the page, then **Ctrl+K** and **Keep in notebook**. Under a reply, **Save to notebook** keeps the answer with its sources. Open the notebook from the toolbar, or with **Ctrl+K** and **Show notebook**. Each project has its own **Bag** of notebooks in Research: pin, reorder, search, archive, copy or move notebooks across projects and modes, switch with **Ctrl+Shift+B**, or drag a notebook, page or source into a conversation.
 
-In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown from Obsidian or Notion.
+In a page, type `[[` to link to another page, or `@` to name a page or a source. Type `#` for a tag, and `/` at the start of a line for headings, lists and the rest. The end of a page shows who links here. In the library, **Map** shows the links, a tag shows its pages, and **Today** opens today's page. **All pages** shows a table or a board. The library menu can import a folder of Markdown, such as an Obsidian vault, or the zip that Notion exports. Right-click a notebook and choose **Hide from AI** to keep it from every assistant.
 
 To keep a notebook to yourself, right-click it and choose **Hide from AI**. From then on no assistant reads it: its pages, sources and highlights are not attached, searched or handed to Build, and Nagi says so when you try. You can still save an answer into it. What you sent before stays in those conversations, so delete them if they should not keep it. **Let AI see it** turns this off again.
 
@@ -106,6 +106,6 @@ Right-click the sidebar or the tab strip to put tabs, the app rail, Ask Nagi and
 
 ## Bring work over
 
-On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. If you use T3 Code, **From T3 Code** (during first start or in **Settings**, **General**) copies the threads you choose into their projects and trusts those projects so you can carry on in Build. T3 Code keeps its own copy, and nothing leaves this computer.
+On the first start, or later in **Settings**, **General**, bring bookmarks and history from another browser. The first start also finds your Obsidian vaults, takes a Notion export and asks where your passwords are kept. If you use T3 Code, **From T3 Code** (during first start or in **Settings**, **General**) copies the threads you choose into their projects and trusts those projects so you can carry on in Build. T3 Code keeps its own copy, and nothing leaves this computer.
 
 If more than one person uses this Windows account, **Settings**, **Users** can add a user. Each user has their own projects, history and settings. Switching saves the work and opens Nagi again. Anyone signed in to Windows as you can open any user.

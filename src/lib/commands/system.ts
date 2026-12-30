@@ -202,6 +202,13 @@ export interface Brought {
 }
 
 /** A project in T3 Code, with the threads that can be brought over. */
+export interface Vault {
+  name: string;
+  path: string;
+  /** Some of its pages are in Nagi already. */
+  brought: boolean;
+}
+
 export interface T3Project {
   id: string;
   name: string;
@@ -330,6 +337,8 @@ export interface SystemCommands {
   /** Its projects and threads. Only reads. */
   bring_t3_look: [undefined, T3Project[]];
   bring_t3_take: [{ threads: string[] }, T3Brought];
+  /** The vaults that Obsidian has open or knows here. Reads its list of them and nothing in them. */
+  bring_vaults: [undefined, Vault[]];
 
   passwords_status: [undefined, PasswordsStatus];
   /** Tries the download of the chosen manager again. */
