@@ -54,6 +54,8 @@ export function NewTab(props: { shell: ShellController; tabId?: string | null })
   const [part, setPart] = createSignal<Part>("widgets");
   const [said, say] = createSignal("");
   const tabId = () => props.tabId ?? undefined;
+  // The page stays for the next new tab, which is not one that is being changed.
+  createEffect(on(tabId, () => setEditing(false), { defer: true }));
 
   const backdrop = () => layout().backdrop;
   const kind = () =>

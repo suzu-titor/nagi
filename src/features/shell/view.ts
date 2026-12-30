@@ -11,6 +11,8 @@ import { closeRightPanel, openToolTab, resetBuildFrames } from "./tools";
 export type NarrowPane = "tabs" | "document" | "notebook" | "agent" | "tool";
 
 /** Which half of a split browser the toolbar controls. */
+/** Whether both halves of a split are on screen. Without the room for them there is one page. */
+export const [splitSeen, setSplitSeen] = createSignal(false);
 export const [focusedSide, setFocusedSide] = createSignal<"main" | "side">("main");
 export const [narrowPane, setNarrowPane] = createSignal<NarrowPane>("document");
 /** How the person has arranged the window. One that has only tabs is a strip and the page. */

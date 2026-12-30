@@ -315,6 +315,14 @@ export function RunView(props: {
             >
               {STATE[props.run.state]}
               <Show when={props.run.message}>. {props.run.message}</Show>
+              <Show
+                when={props.run.state !== "running" && props.run.state !== "queued" && !activeRun()}
+              >
+                {" "}
+                <Button kind="quiet" onClick={retry}>
+                  Retry
+                </Button>
+              </Show>
             </p>
           }
         >

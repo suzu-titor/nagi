@@ -264,6 +264,8 @@ export function AddressField(props: {
   /** While the page under this bar has a search field, this one steps back for it. */
   const beside = () =>
     props.page || props.coming || isPage() ? undefined : searchFieldFor(props.tab?.id);
+  /** While the new tab page is being changed its field takes nothing, and this one does. */
+  const ready = (to: HTMLInputElement | undefined) => (to?.closest("[inert]") ? undefined : to);
   const handOver = (to: HTMLInputElement) => {
     const chosen = engine();
     const words = chosen || (editing() && typed()) ? input.value : "";
@@ -277,9 +279,19 @@ export function AddressField(props: {
     if (chosen) put(`${chosen.keyword} `);
     if (words) put(words);
   };
+  /** What is selected here, while the field's own menu has the keyboard. */
+  let lent: [number, number] | null = null;
+  const inMenu = (at: EventTarget | null) => at instanceof Element && !!at.closest(".ui-menu");
+  const leave = () => {
+    setEditing(false);
+    added = null;
+    delete input.dataset.go;
+    // The field on the new tab page keeps its words, so it keeps their engine too.
+    if (!props.page) leaveKeyword();
+  };
   // A new tab that arrives takes what was already being typed for it.
   createEffect(() => {
-    const to = beside();
+    const to = ready(beside());
     if (to) queueMicrotask(() => document.activeElement === input && handOver(to));
   });
 
@@ -372,7 +384,13 @@ export function AddressField(props: {
         autocomplete="off"
         title={isPage() ? url() : undefined}
         onFocus={() => {
-          const to = beside();
+          if (lent) {
+            // Back from its own menu, with what was typed and chosen still there.
+            input.setSelectionRange(...lent);
+            lent = null;
+            return;
+          }
+          const to = ready(beside());
           if (to) return handOver(to);
           setEditing(true);
           if (!props.page) {
@@ -383,13 +401,18 @@ export function AddressField(props: {
           closeList();
           void loadSources();
         }}
-        onBlur={() => {
-          setEditing(false);
-          added = null;
-          delete input.dataset.go;
-          // The field on the new tab page keeps its words, so it keeps their engine too.
-          if (!props.page) leaveKeyword();
+        onBlur={(e) => {
           closeList();
+          if (!inMenu(e.relatedTarget)) return leave();
+          lent = [input.selectionStart ?? 0, input.selectionEnd ?? 0];
+          const wait = () => {
+            if (!lent) return;
+            if (inMenu(document.activeElement)) return void setTimeout(wait, 80);
+            lent = null;
+            // Closed with a click elsewhere, the field is done with.
+            if (document.activeElement !== input) leave();
+          };
+          setTimeout(wait, 80);
         }}
         onInput={(e) => {
           const text = e.currentTarget.value;

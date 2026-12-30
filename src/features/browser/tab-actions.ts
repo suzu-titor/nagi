@@ -9,6 +9,7 @@ import {
   setSession,
   setTabs,
   settings,
+  tabGroups,
   tabs,
   workspace,
 } from "../../lib/app-state";
@@ -73,7 +74,12 @@ export async function openFrom(id: string, url: string, behind = false) {
   batch(() => {
     if (from) openers.set(added.id, id);
     setTabs(reconcile(next ? placed([...tabs, added], next) : [...tabs, added]));
-    if (!behind) selectTab(added.id);
+    if (behind) return;
+    // Beside the page it came from, in the half that page is in.
+    if (session.splitTabId === id) {
+      setSession("splitTabId", added.id);
+      saveSession();
+    } else selectTab(added.id);
   });
   if (next) await call("tab_reorder", { workspaceId, ...next });
   if (behind) await call("browser_prepare", { id: added.id, beside: id });
@@ -94,6 +100,15 @@ function heir(id: string): string | undefined {
   const next = sorted.slice(at + 1).find(kin) ?? sorted.slice(0, at).findLast(kin);
   return (next ?? sorted.find((t) => t.id === from))?.id;
 }
+/** The next tab in the list as it is seen, before one that is a tile or folded away. */
+function besideOnScreen(id: string): string | undefined {
+  const sorted = sortTabs(tabs);
+  const at = sorted.findIndex((t) => t.id === id);
+  const folded = new Set(tabGroups.filter((g) => g.collapsed).map((g) => g.id));
+  const seen = (t: Tab) => !t.pinned && !(t.groupId && folded.has(t.groupId));
+  const [after, before] = [sorted.slice(at + 1), sorted.slice(0, Math.max(0, at)).reverse()];
+  return (after.find(seen) ?? before.find(seen) ?? after[0] ?? before[0])?.id;
+}
 export async function reopenTab(id?: string) {
   const workspaceId = workspace()?.id;
   // One that is still being closed is the one meant.
@@ -107,13 +122,12 @@ export async function closeTab(id: string | null = session.activeTabId) {
   const gone = tabs[index] && { ...tabs[index] };
   // The next tab first, and the page only once that one covers it, so there is never a gap.
   if (gone) {
-    const next = heir(id);
+    const next = heir(id) ?? besideOnScreen(id);
     batch(() => {
       setTabs(reconcile(tabs.filter((t) => t.id !== id)));
       if (session.activeTabId === id) {
         setSession({
-          activeTabId:
-            session.splitTabId ?? next ?? tabs[Math.min(index, tabs.length - 1)]?.id ?? null,
+          activeTabId: session.splitTabId ?? next ?? null,
           splitTabId: null,
         });
       } else if (session.splitTabId === id) setSession("splitTabId", null);

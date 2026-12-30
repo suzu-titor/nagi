@@ -79,11 +79,10 @@ function change(work: () => Promise<void>): Promise<void> {
 /** A saved session as this window can show it: only its own modes, and only tabs that it has. */
 function suited(state: SessionState, own: readonly Tab[]): SessionState {
   if (isAway(state.layout)) state.layout = modesHere()[0] ?? "browse";
-  if (ownWindow() || isAway("browse")) {
-    const has = (id: string | null) => own.some((t) => t.id === id);
-    if (!has(state.splitTabId)) state.splitTabId = null;
-    if (!has(state.activeTabId)) state.activeTabId = latestOf(own);
-  }
+  // One of them can have been closed or moved away from another project's place in the sidebar.
+  const has = (id: string | null) => own.some((t) => t.id === id);
+  if (!has(state.splitTabId)) state.splitTabId = null;
+  if (!has(state.activeTabId)) state.activeTabId = latestOf(own);
   return state;
 }
 const latestOf = (all: readonly Tab[]) =>

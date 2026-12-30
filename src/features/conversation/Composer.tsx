@@ -51,6 +51,7 @@ import {
   threadId,
   turn,
 } from "./state";
+import { stopRun } from "./stop";
 
 const MODES = [
   { value: "ask", label: "Ask" },
@@ -341,10 +342,7 @@ function PlainComposer(props: ComposerProps) {
               }
             >
               {(run) => (
-                <Button
-                  disabled={!canStop()}
-                  onClick={() => void call("agent_cancel", { runId: run().id }).catch(() => {})}
-                >
+                <Button disabled={!canStop()} onClick={() => stopRun(run().id)}>
                   Stop
                 </Button>
               )}

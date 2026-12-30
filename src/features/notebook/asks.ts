@@ -162,7 +162,10 @@ export const startSummary = (
 
 export const askAgain = (id: string) => {
   const ask = asks.find((a) => a.id === id);
-  if (ask) void send(ask);
+  if (!ask) return;
+  // The reply before this one has ended without words.
+  patch(id, { runId: null });
+  void send(ask);
 };
 
 export async function settle(id: string, outcome: "replaced" | "inserted" | "dismissed") {

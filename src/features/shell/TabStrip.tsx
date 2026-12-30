@@ -50,11 +50,14 @@ export function TabStrip(props: {
       inline: "nearest",
     });
   createEffect(
-    on([() => shownTabs().length, focusedTabId, () => arrangement().compactTabs], () =>
-      queueMicrotask(() => {
-        measure();
-        reveal();
-      }),
+    on(
+      [() => shownTabs().length, focusedTabId, () => arrangement().compactTabs],
+      ([count, id], before) =>
+        queueMicrotask(() => {
+          measure();
+          // One closed elsewhere in the strip is no reason to leave the place looked at.
+          if (!before || before[1] !== id || count > before[0]) reveal();
+        }),
     ),
   );
   const all = (e: MouseEvent & { currentTarget: HTMLElement }) =>

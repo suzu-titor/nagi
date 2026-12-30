@@ -358,7 +358,7 @@ pub fn snapshot(app: &AppHandle) -> Result<Option<String>> {
 pub fn keepsake(app: &AppHandle) -> Result<Option<String>> {
     let ready = lock(&app.state::<View>().inner).ready;
     match page(app) {
-        Some(w) if ready => browser::keepsake(&w),
+        Some(w) if ready => browser::snapshot(&w),
         _ => Ok(None),
     }
 }

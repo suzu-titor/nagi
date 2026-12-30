@@ -27,6 +27,7 @@ import type { PanelName } from "./panels";
 import { neighbour, sortTabs } from "./reorder";
 import { NEW_TAB, siteName, tileTabs } from "./sites";
 import { groupById, saveGroup, shownTabs } from "./tab-groups";
+import { linkTile, tileOf } from "./tile-tabs";
 import type { ShellActions } from "./types";
 import {
   arrangement,
@@ -39,6 +40,7 @@ import {
   setPeek,
   showPanel,
   showTalk,
+  splitSeen,
   uncoverPage,
 } from "./view";
 import { isBrowsing } from "./workspaces";
@@ -86,8 +88,13 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   const selectTab = (id: string) => {
     revealBrowser();
     if (id === session.activeTabId) setFocusedSide("main");
-    else if (!building() && id === session.splitTabId) setFocusedSide("side");
-    else if (!building() && session.splitTabId && focusedSide() === "side") {
+    else if (!building() && id === session.splitTabId && splitSeen()) setFocusedSide("side");
+    else if (
+      !building() &&
+      session.splitTabId &&
+      id !== session.splitTabId &&
+      focusedSide() === "side"
+    ) {
       setSession("splitTabId", id);
       saveSession();
     } else void attempt("Couldn't open that tab", () => props.actions.selectTab(id));
@@ -116,7 +123,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     const all = sortTabs(tabs);
     const name = siteName(site.url);
     const tabUrl = (t: Tab) => runtime[t.id]?.url ?? t.url;
-    const owned = tileTabs(all, settings()?.pinnedSites ?? [], tabUrl).get(site.id);
+    const owned = tileTabs(all, settings()?.pinnedSites ?? [], tabUrl, tileOf).get(site.id);
     const pinned =
       (owned ? all.find((t) => t.id === owned) : undefined) ??
       all.find((t) => t.pinned && siteName(tabUrl(t)) === name);
@@ -124,6 +131,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     const open = all.find((t) => siteName(tabUrl(t)) === name);
     if (open) {
       selectTab(open.id);
+      linkTile(open.id, site.id);
       void attempt("Couldn't change that tab", () => props.actions.setTabPinned(open.id, true));
       return;
     }
@@ -133,7 +141,9 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
       const before = new Set(tabs.map((t) => t.id));
       const made = (await props.actions.newTab(site.url)) as Tab | undefined;
       const id = made?.id ?? tabs.find((t) => !before.has(t.id))?.id;
-      if (id) await props.actions.setTabPinned(id, true);
+      if (!id) return;
+      linkTile(id, site.id);
+      await props.actions.setTabPinned(id, true);
     });
   };
   const navigate = async (text: string, id?: string | null, aside = false) => {

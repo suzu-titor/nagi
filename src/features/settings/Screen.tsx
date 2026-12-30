@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
@@ -87,6 +87,8 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     column.parentElement?.scrollTo?.({ top: 0 });
   };
 
+  /** The view it was opened at, from which Escape leads back to the window and not to its category. */
+  const cameTo = untrack(() => props.place.view);
   const onEscape = () => {
     if (navOpen()) {
       setNavOpen(false);
@@ -94,7 +96,7 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     } else if (searching()) {
       setQuery("");
       field.focus();
-    } else if (props.place.view) openSettings(props.place.category);
+    } else if (props.place.view && props.place.view !== cameTo) openSettings(props.place.category);
     else closeSettings();
   };
 
@@ -135,7 +137,22 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
 
     // Its desk and its sheet lie where the window's own do, so only the words come in.
     appear(root.querySelectorAll(".se-lead h1, .se-search, .se-nav, .se-sheet > *"));
-    field.focus();
+    // Opened for its history, say, the words typed now are looked for there.
+    const own = () => column.querySelector<HTMLElement>('input[type="search"]');
+    if (!cameTo) field.focus();
+    else if (own()) own()?.focus();
+    else {
+      column.tabIndex = -1;
+      column.focus({ preventScroll: true });
+      const arrives = new MutationObserver(() => {
+        if (document.activeElement !== column) return arrives.disconnect();
+        if (!own()) return;
+        arrives.disconnect();
+        own()?.focus();
+      });
+      arrives.observe(column, { subtree: true, childList: true });
+      onCleanup(() => arrives.disconnect());
+    }
 
     onCleanup(() => {
       removeEventListener("keydown", key);

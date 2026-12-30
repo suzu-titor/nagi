@@ -1,4 +1,13 @@
-import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
+import {
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  Show,
+} from "solid-js";
 import { runtime, saveSession, session, setSession, settings, tabs } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Side, sidebarSide } from "../../lib/prefs/frame";
@@ -73,6 +82,7 @@ import {
   setNarrowPane,
   setPanelOpen,
   setPeek,
+  setSplitSeen,
   showNotebook,
   studying,
   uncoverPage,
@@ -212,7 +222,8 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       saveSession();
     }
   });
-  createEffect(() => {
+  createComputed(() => {
+    setSplitSeen(showSplit());
     if (props.shown && !showSplit()) setFocusedSide("main");
   });
 
@@ -436,7 +447,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               title="Use the toolbar with this page"
               onClick={() => setFocusedSide(p.side)}
             >
-              <Show when={shownTab()}>{(t) => tabTitle(t())}</Show>
+              <Show when={shownTab()}>{(t) => <>{tabTitle(t())}</>}</Show>
             </button>
             <Show when={p.side === "side"}>
               <IconButton

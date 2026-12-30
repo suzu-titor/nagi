@@ -22,7 +22,7 @@ pub use lookup::*;
 pub use media::*;
 /// What the application rail and other `pages` webviews share with tabs.
 pub(crate) use native::{
-    apply_reputation_check, disable_ui_reputation_check, keepsake, painted, read_stream_capped,
+    apply_reputation_check, disable_ui_reputation_check, painted, read_stream_capped,
     scheme, set_memory_low, snapshot, Course, Outcome,
 };
 pub use read::*;
@@ -1583,7 +1583,7 @@ pub fn browser_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
 /// A smaller picture, to stand in for a page that is not there yet when its tab is chosen.
 #[tauri::command(async)]
 pub fn browser_keepsake(app: AppHandle, id: String) -> Result<Option<String>> {
-    native::keepsake(&view(&app, &id)?)
+    native::snapshot(&view(&app, &id)?)
 }
 /// As much as a page of a notebook quotes.
 const MAX_PASSAGE_CHARS: usize = 20_000;

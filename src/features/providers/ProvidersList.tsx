@@ -3,12 +3,11 @@
  * Detects installed assistants via their official CLI status commands, lets the
  * person connect or install without admin rights, and lets them pick a usual one.
  */
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, lazy, onMount, Show } from "solid-js";
 import type { AgentProvider } from "../../lib/contracts";
 import { Button } from "../../ui";
 import { ProviderMark } from "../conversation/ProviderMark";
 import { accountName } from "./names";
-import { SetupTerminal } from "./SetupTerminal";
 import { SignIn } from "./SignIn";
 import {
   capabilitiesSummary,
@@ -23,6 +22,11 @@ import {
   usualProviderId,
 } from "./state";
 import "./providers.css";
+
+/** The terminal it shows is large, and few ever see it. */
+const SetupTerminal = lazy(() =>
+  import("./SetupTerminal").then((m) => ({ default: m.SetupTerminal })),
+);
 
 type ActiveSetup = {
   id: AgentProvider["id"];

@@ -90,13 +90,12 @@
 .sh-strip .sb-list {
   display: flex;
   gap: 4px;
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
 }
 /* Tabs share the strip down to a width that still shows a few words of the title. */
 .sh-strip .sb-row {
-  flex: none;
-  width: clamp(120px, calc((100vw - 120px) / var(--tabs, 6)), 220px);
+  flex: 0 1 220px;
+  min-width: 120px;
   height: 30px;
 }
 .sh-strip > .ui-icon-button {

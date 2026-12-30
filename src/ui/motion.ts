@@ -386,28 +386,41 @@ export interface GlideStart {
 export function glide(from: HTMLElement, to: HTMLElement, at?: GlideStart): void {
   const parent = to.parentElement;
   if (!parent || typeof to.animate !== "function" || reducedMotion()) return;
+  /*
+   * Everything is read here, together, and only then is anything changed. With many tabs each
+   * turn from one to the other has the whole window's style worked out anew.
+   */
+  parent.setAttribute("data-glide", "");
   // A glide cut short carries on from where it had got to.
   const running = parent.querySelector<HTMLElement>(":scope > * > .ui-glide");
   const start = at?.box ?? (running ?? from).getBoundingClientRect();
+  const look = getComputedStyle(to);
+  // The new choice gives its own colour away to the copy.
+  const background = look.backgroundColor;
+  const [shadow, radius] = [look.boxShadow, look.borderRadius];
+  const shape = look.getPropertyValue("corner-shape");
+  const around = to.getBoundingClientRect();
+  // The copy lies within the border.
+  const end = {
+    left: around.left + to.clientLeft,
+    top: around.top + to.clientTop,
+    width: around.width - (to.offsetWidth - to.clientWidth),
+    height: around.height - (to.offsetHeight - to.clientHeight),
+  };
   running?.parentElement?.removeAttribute("data-glide-to");
   running?.remove();
 
-  parent.setAttribute("data-glide", "");
-  const look = getComputedStyle(to);
-  // Read now: the new choice gives its own colour away to the copy.
-  const background = look.backgroundColor;
   const pill = document.createElement("span");
   pill.className = "ui-glide";
   pill.setAttribute("aria-hidden", "true");
   place(pill, {
     background,
-    "box-shadow": look.boxShadow,
-    "border-radius": look.borderRadius,
-    "corner-shape": look.getPropertyValue("corner-shape"),
+    "box-shadow": shadow,
+    "border-radius": radius,
+    "corner-shape": shape,
   });
   to.setAttribute("data-glide-to", "");
   to.append(pill);
-  const end = pill.getBoundingClientRect();
   const animation = end.width
     ? play(
         pill,

@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { session, setSession, setTabs, setWorkspace, tabs } from "../../lib/app-state";
+import {
+  session,
+  setSession,
+  setTabGroups,
+  setTabs,
+  setWorkspace,
+  tabs,
+} from "../../lib/app-state";
 import type { Tab, Workspace } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { leaves } from "./places";
@@ -64,4 +71,32 @@ it("opens links next to their page, behind it when asked, and closing goes back 
   selectTab("new4");
   await closeTab("new4");
   expect(session.activeTabId).toBe("b");
+});
+
+it("goes to the next tab in the list when one closes, and not to a pinned site above it", async () => {
+  vi.mocked(call).mockImplementation((async () => null) as typeof call);
+  const tab = (id: string, position: number, more: Partial<Tab> = {}) =>
+    ({ id, position, workspaceId: "w", pinned: false, ...more }) as Tab;
+  setTabs([tab("a", 0), tab("b", 1), tab("c", 2, { pinned: true }), tab("d", 3)]);
+  setTabGroups([]);
+  setSession({ activeTabId: "b", splitTabId: null });
+  await closeTab("b");
+  expect(session.activeTabId).toBe("d");
+  await closeTab("d");
+  expect(session.activeTabId).toBe("a");
+  // The tile is left when nothing else is.
+  await closeTab("a");
+  expect(session.activeTabId).toBe("c");
+});
+
+it("opens a link in the half of the split that it was pressed in", async () => {
+  vi.mocked(call).mockImplementation((async (command: string) =>
+    command === "tab_create"
+      ? ({ id: "made", position: 9, workspaceId: "w" } as Tab)
+      : null) as typeof call);
+  const tab = (id: string, position: number) => ({ id, position, workspaceId: "w" }) as Tab;
+  setTabs([tab("left", 0), tab("right", 1)]);
+  setSession({ activeTabId: "left", splitTabId: "right" });
+  await openFrom("right", "https://example.org/");
+  expect([session.activeTabId, session.splitTabId]).toEqual(["left", "made"]);
 });

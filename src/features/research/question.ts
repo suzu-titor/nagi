@@ -75,17 +75,25 @@ function keep(): void {
 }
 
 let brings = 0;
-async function bring(id: string): Promise<void> {
+/** `again` leaves what is on screen there until what was saved has come. */
+async function bring(id: string, again = false): Promise<void> {
   brings += 1;
   const mine = brings;
-  batch(() => {
-    setOwner(null);
-    setQuestion(reconcile(blank()));
-    setTrouble(null);
-    setReading([]);
-  });
+  const before = again ? question.text : "";
+  if (!again)
+    batch(() => {
+      setOwner(null);
+      setQuestion(reconcile(blank()));
+      setTrouble(null);
+      setReading([]);
+    });
   const saved = await call("research_draft", { workspaceId: id }).catch(() => null);
   if (mine !== brings || workspace()?.id !== id) return;
+  if (again) {
+    // Whoever types here meanwhile has the newest words.
+    if (question.text === before && !waiting) setQuestion(reconcile({ ...blank(), ...saved }));
+    return;
+  }
   // What was typed while this was on its way comes after what was there.
   const typed = question.text;
   const text = [saved?.text, typed].filter(Boolean).join("\n");
@@ -114,10 +122,8 @@ export async function questionAgain(): Promise<void> {
   const id = owner();
   // One that was never read here is read when it is shown.
   if (!id || id !== workspace()?.id) return;
-  clearTimeout(timer);
-  waiting = null;
-  await writing.catch(() => {});
-  await bring(id);
+  await flushQuestion().catch(() => {});
+  await bring(id, true);
 }
 
 /**

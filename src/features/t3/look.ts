@@ -98,10 +98,15 @@ const hides = () => arrangement().compact;
 
 /** Has Build wear Nagi's theme and arrangement, from its first picture on and with every change. */
 export function followLook(): void {
+  let sent = "";
   createEffect(
     on([painted, modes, aside, usual, waits, side, hides], (now) => {
       const [, modes, aside, usual, waits, side, hides] = now;
       const look = { ...lookNow(), modes, aside, usual, waits, side, hides };
+      // The lists are made anew each time, also when nothing in them has changed.
+      const saying = JSON.stringify(look);
+      if (saying === sent) return;
+      sent = saying;
       void call("t3_look", { look }).catch(() => {});
     }),
   );

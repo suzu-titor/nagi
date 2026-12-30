@@ -13,6 +13,7 @@ import {
   setFocusedSide,
   setNarrowPane,
   showTalk,
+  splitSeen,
   uncoverPage,
 } from "./view";
 
@@ -57,7 +58,7 @@ export async function showPage(
   }
   if (!tabId) return;
   if (!tabs.some((t) => t.id === tabId)) return say({ kind: "show-tab", id: tabId });
-  const beside = !building && tabId === session.splitTabId;
+  const beside = !building && splitSeen() && tabId === session.splitTabId;
   // The toolbar, and Escape in the conversation, belong to the page just shown.
   setFocusedSide(beside ? "side" : "main");
   if (!beside && tabId !== session.activeTabId) await actions.selectTab(tabId);

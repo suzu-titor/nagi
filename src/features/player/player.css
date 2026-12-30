@@ -81,6 +81,7 @@
   min-width: 0;
   height: 18px;
   margin: 0;
+  padding: 0;
   border-radius: 9px;
   background: none;
   appearance: none;
@@ -190,6 +191,16 @@
   order: 3;
   flex: none;
   gap: 0;
+}
+/* Its buttons stand close together here, so the volume gets room of its own beside them. */
+.sh-foot .mp-sound {
+  transition: padding-left var(--t-tab) var(--ease);
+}
+.sh-foot .mp-sound:is(:hover, :focus-within) {
+  padding-left: 64px;
+}
+.sh-foot .mp-keys:has(.mp-sound:is(:hover, :focus-within)) > .mp-play + .ui-icon-button {
+  opacity: 1;
 }
 .sh-foot .mp-head > .ui-icon-button {
   order: 4;
