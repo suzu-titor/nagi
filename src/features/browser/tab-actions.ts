@@ -1,6 +1,7 @@
 import { batch } from "solid-js";
 import { reconcile } from "solid-js/store";
 import {
+  closingTabs,
   previewTabId,
   saveSession,
   session,
@@ -18,7 +19,9 @@ import { showToast } from "../../ui";
 import { attempt } from "../shell/data";
 import { type Arrangement, arrange, sortTabs } from "../shell/reorder";
 import { siteName } from "../shell/sites";
-import { forgetLook, outOfSight } from "./places";
+import { forgetCorners } from "./corners";
+import { forgetFind, pageMoved } from "./find";
+import { forgetPage, outOfSight } from "./places";
 
 /** The page each tab was opened from, for as long as the person stays among those tabs. */
 const openers = new Map<string, string>();
@@ -117,15 +120,20 @@ export async function closeTab(id: string | null = session.activeTabId) {
     });
     saveSession();
   }
+  closingTabs.add(id);
   const closed = outOfSight(id).then(() => call("tab_close", { id }));
   closing = Promise.allSettled([closing, closed]);
   try {
     await closed;
   } catch (e) {
+    closingTabs.delete(id);
     if (gone) add(gone);
     throw e;
   }
-  forgetLook(id);
+  closingTabs.delete(id);
+  forgetPage(id);
+  forgetFind(id);
+  forgetCorners(id);
   openers.delete(id);
   setRuntime((state) => {
     const next = { ...state };
@@ -168,6 +176,7 @@ export async function navigateInput(text: string, id: string | null = session.ac
 export async function attachBrowserEvents() {
   const offTab = await on("browser:tab", (page) => {
     if (page.id !== previewTabId() && !tabs.some((t) => t.id === page.id)) return;
+    pageMoved(page);
     setRuntime(page.id, reconcile(page));
     setTabs((t) => t.id === page.id, { url: page.url, title: page.title });
   });

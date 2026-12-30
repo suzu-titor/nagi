@@ -6,7 +6,7 @@ import { setOverlays, setRuntime } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { panelMotion } from "../../ui/motion";
 import { BrowserPane, type Surface } from "./BrowserPane";
-import { isUp, markUp } from "./places";
+import { isUp, lastLook, markUp, remember } from "./places";
 
 vi.mock("../../lib/ipc", () => ({
   call: vi.fn(async (cmd: string) =>
@@ -34,10 +34,10 @@ it("hides the native child for overlays and on unmount", async () => {
         under: true,
       }),
     );
-    // It comes up once it can be pictured, so nobody sees it empty.
+    // It comes up once it has drawn itself, so nobody sees it empty.
     await waitFor(() =>
       expect(vi.mocked(call).mock.calls.slice(-2)).toEqual([
-        ["browser_snapshot", { id: "page" }],
+        ["frame_painted", { id: "page" }],
         ["frame_under", { id: "page", under: false }],
       ]),
     );
@@ -98,7 +98,7 @@ it("keeps the page before until the next one has drawn", async () => {
     await waitFor(() => expect(said()).toContain("browser_hide first"));
     expect(said()).toEqual([
       ...["frame_corners next", "browser_show next"],
-      ...["browser_show next", "browser_snapshot next", "frame_under next up"],
+      ...["browser_show next", "frame_painted next", "frame_under next up"],
       ...["frame_under first down", "browser_keepsake first", "browser_hide first"],
     ]);
   } finally {
@@ -198,7 +198,7 @@ it("hides a page that has been covered for a while, and draws it before it is ba
     vi.mocked(call).mockClear();
     setOverlays(0);
     await waitFor(() => expect(said().at(-1)).toBe("frame_under"));
-    expect(said()).toEqual(["browser_show", "browser_snapshot", "frame_under"]);
+    expect(said()).toEqual(["browser_show", "frame_painted", "frame_under"]);
   } finally {
     mounted.unmount();
     rect.mockRestore();
@@ -298,11 +298,11 @@ it("fades a mode in from its last picture, and lets it go on for whoever comes b
     // The first time there is no picture to fade in, only the frame.
     expect(fades).toHaveLength(0);
     setOpen(false);
-    await waitFor(() => expect(said).toEqual(["show", "picture", "picture"]));
+    await waitFor(() => expect(said).toEqual(["show", "picture"]));
     setOpen(true);
     expect(picture()?.src).toMatch(/jpeg/);
     expect(mounted.container.textContent).toBe("frame");
-    await waitFor(() => expect(said.slice(3)).toEqual(["show", "picture"]));
+    await waitFor(() => expect(said.slice(2)).toEqual(["show"]));
     await new Promise((r) => setTimeout(r, 30));
     expect(isUp("build")).toBe(false);
     fades[0]?.();
@@ -310,7 +310,7 @@ it("fades a mode in from its last picture, and lets it go on for whoever comes b
 
     // In another project the picture would be of the wrong one.
     setOpen(false);
-    await waitFor(() => expect(said).toHaveLength(6));
+    await waitFor(() => expect(said).toHaveLength(4));
     scene = "lights";
     setOpen(true);
     expect(picture()).toBeNull();
@@ -322,4 +322,42 @@ it("fades a mode in from its last picture, and lets it go on for whoever comes b
     Reflect.deleteProperty(HTMLElement.prototype, "animate");
     rect.mockRestore();
   }
+});
+
+it("hands the keyboard on to a page that is slower to come than the one before is to go", async () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 400, 300));
+  let drawn = () => {};
+  vi.mocked(call).mockImplementation((async (
+    cmd: string,
+    args: { id: string; under?: boolean },
+  ) => {
+    if (cmd === "frame_painted" && args.id === "slow")
+      return new Promise<void>((done) => {
+        drawn = done;
+      });
+    return cmd === "frame_under" && args.under ? true : null;
+  }) as never);
+  setRuntime("quick", page("quick", true));
+  setRuntime("slow", page("slow", true));
+  const [id, setId] = createSignal("quick");
+  const mounted = render(() => <BrowserPane tabId={id()} />);
+  try {
+    await waitFor(() => expect(isUp("quick")).toBe(true));
+    setId("slow");
+    await waitFor(() => expect(isUp("quick")).toBe(false), { timeout: 3000 });
+    expect(call).not.toHaveBeenCalledWith("browser_focus", { id: "slow" });
+    drawn();
+    await waitFor(() => expect(call).toHaveBeenCalledWith("browser_focus", { id: "slow" }));
+  } finally {
+    mounted.unmount();
+    rect.mockRestore();
+  }
+});
+
+it("keeps no picture of an address the page has left", () => {
+  remember("moves", "400x300", "data:image/png;base64,AA==", "https://example.org/a");
+  expect(lastLook("moves", "400x300", "https://example.org/a")).toMatch(/^data:/);
+  expect(lastLook("moves", "400x300", "https://example.org/b")).toBeNull();
 });

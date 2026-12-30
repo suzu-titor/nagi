@@ -238,7 +238,7 @@ describe("where the person was on the page", () => {
     await waitFor(() => expect(core.named("browser_show")).toMatchObject([{ id: "tides" }]));
     await waitFor(() => expect(size("tides")).toMatchObject({ width: 800 }));
     // It is up once it has been seen to draw.
-    await waitFor(() => expect(core.named("browser_snapshot")).toHaveLength(1));
+    await waitFor(() => expect(core.named("frame_painted")).toHaveLength(1));
     core.calls = [];
     setSession("panels", "browse", "right", 560);
     window.dispatchEvent(new Event("resize"));

@@ -3,7 +3,7 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
-## 0.10.1
+## 0.10.1, 31 December 2026
 
 ### 🪟 The sidebar that hides itself
 

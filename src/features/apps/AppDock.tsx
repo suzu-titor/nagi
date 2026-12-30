@@ -1,8 +1,9 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createComputed, createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { overlays } from "../../lib/app-state";
 import { APP_WIDTH } from "../../lib/prefs/apps";
 import { type Side, sidebarSide } from "../../lib/prefs/frame";
 import { Drawer, modalOpen, panelMotion, Splitter, useAppear } from "../../ui";
+import { setCovered } from "../browser/on-screen";
 import { arrangement, peek } from "../shell/view";
 import { AddApp } from "./AddApp";
 import { AppPanel } from "./AppPanel";
@@ -29,6 +30,9 @@ export function AppDock(props: {
   const app = () => appById(openId());
   const [dragging, setDragging] = createSignal<number>();
   const sized = () => panelFit(props.width, dragging() ?? app()?.width);
+
+  createComputed(() => setCovered(apps().shown && !!panel() && sized().alone));
+  onCleanup(() => setCovered(false));
 
   let sheet: HTMLDivElement | undefined;
   panelMotion({

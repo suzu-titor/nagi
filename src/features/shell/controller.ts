@@ -151,9 +151,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
       props.actions.navigateInput(text, id ?? focusedTabId()),
     );
   };
-  const onTab = (what: "back" | "forward" | "reload" | "stop") => {
-    const id = focusedTabId();
-    if (id && url() !== NEW_TAB)
+  const onTab = (what: "back" | "forward" | "reload" | "stop", id = focusedTabId()) => {
+    if (id && (runtime[id]?.url ?? tabs.find((t) => t.id === id)?.url) !== NEW_TAB)
       void attempt("The page didn't respond", () => props.actions[what](id));
   };
   const closeTab = (id = focusedTabId()) => {

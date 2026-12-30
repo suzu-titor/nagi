@@ -601,6 +601,15 @@ pub(super) fn eval_isolated(
         .cloned()
         .unwrap_or(Value::Null))
 }
+/// Waits until a page that comes back has drawn itself, and says whether it has. That takes two
+/// frames, where a picture of a large page takes half a second. It is never waited for long.
+pub(crate) fn painted(w: &Webview) -> bool {
+    const TWO_FRAMES: &str =
+        "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))";
+    let params = json!({ "expression": TWO_FRAMES, "awaitPromise": true, "returnByValue": true });
+    let deadline = Instant::now() + Duration::from_millis(250);
+    call_cdp(w, "Runtime.evaluate", &params, deadline, 4096).is_ok()
+}
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
     picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, "png")
 }

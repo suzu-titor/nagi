@@ -1,11 +1,12 @@
 import { createEffect, createMemo, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
-import { session, workspace } from "../../lib/app-state";
+import { session, tabs, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { sidebarSide } from "../../lib/prefs/frame";
 import { isMain, tabsOnly } from "../../lib/windows";
 import { appear, type Command, CommandPalette, modalOpen, openMenu, slideIn } from "../../ui";
-import { AppDock, dockWidth } from "../apps";
+import { AppDock, closePanel, dockWidth, openId, reloadApp } from "../apps";
 import { findStep, openFind } from "../browser/find";
+import { covered } from "../browser/on-screen";
 import { pageTool } from "../browser/trail";
 import { zoomPage } from "../browser/zoom";
 import { leaveProposal, previewRun } from "../build";
@@ -207,6 +208,16 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
     (page || app ? next : (target ?? next))?.focus();
   };
 
+  /** In a split a key is about the page it was pressed in, whatever the toolbar shows. */
+  const ownTab = (tabId: string | null | undefined) =>
+    tabId && tabs.some((t) => t.id === tabId) ? tabId : undefined;
+  const onPage = (what: "back" | "forward" | "reload", tabId: string | null | undefined) => {
+    const app = covered() ? openId() : null;
+    if (!app) return shell.onTab(what, ownTab(tabId));
+    if (what === "reload") return reloadApp(app);
+    void call(what === "back" ? "apps_back" : "apps_forward", { id: app }).catch(() => {});
+  };
+
   onMount(() => {
     onCleanup(
       bindShortcuts({
@@ -219,7 +230,11 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         },
         newTab: () => void shell.newTab(),
         incognito: () => newIncognito(),
-        closeTab: () => shell.closeTab(),
+        closeTab: ({ tabId }) => {
+          // What fills the window is what closes, not a tab behind it.
+          if (covered()) closePanel();
+          else shell.closeTab(ownTab(tabId));
+        },
         reopenTab: shell.reopenTab,
         palette: ({ fromPage }) => {
           openedFrom = fromPage ? focusedTabId() : null;
@@ -233,9 +248,9 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         zoomReset: ({ tabId }) => zoomPage("reset", tabId ?? focusedTabId()),
         nextTab: () => shell.cycleTab(1),
         previousTab: () => shell.cycleTab(-1),
-        reload: () => shell.onTab("reload"),
-        back: () => shell.onTab("back"),
-        forward: () => shell.onTab("forward"),
+        reload: ({ tabId }) => onPage("reload", tabId),
+        back: ({ tabId }) => onPage("back", tabId),
+        forward: ({ tabId }) => onPage("forward", tabId),
         pageTool: (tool) => {
           const id = focusedTabId();
           if (!id || shell.building() || shell.url() === NEW_TAB) return false;

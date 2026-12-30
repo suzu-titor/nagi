@@ -646,10 +646,29 @@ fn cut(app: &AppHandle, id: &str) {
     let _ = (app, open);
 }
 
+/// Says when a page that was shown under the interface has drawn itself and can come up.
+#[tauri::command(async)]
+pub fn frame_painted(app: AppHandle, id: String) -> bool {
+    #[cfg(windows)]
+    if let Some(page) = native_page(&app, &id) {
+        return crate::browser::painted(&page);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, id);
+    false
+}
+
+/// Asked by the window a page is in. One that has just lost it to another window is late, and
+/// must not lower it there.
+#[tauri::command(async)]
+pub fn frame_under(app: AppHandle, window: Window, id: String, under: bool) -> bool {
+    let here = window_with(&app, &id).is_some_and(|w| w.label() == window.label());
+    here && slide_under(app, id, under)
+}
+
 /// Slides a page under the interface, or back over it. Under it, the page goes on and keeps
 /// what it shows, so it is whole again at once. A page that was hidden comes back empty first.
-#[tauri::command(async)]
-pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
+pub(crate) fn slide_under(app: AppHandle, id: String, under: bool) -> bool {
     #[cfg(windows)]
     if let (Some(page), Some(window)) = (native_page(&app, &id), window_with(&app, &id)) {
         // It may have been placed or moved while it was under the interface.

@@ -22,8 +22,8 @@ pub use lookup::*;
 pub use media::*;
 /// What the application rail and other `pages` webviews share with tabs.
 pub(crate) use native::{
-    apply_reputation_check, disable_ui_reputation_check, keepsake, read_stream_capped, scheme,
-    set_memory_low, snapshot, Course, Outcome,
+    apply_reputation_check, disable_ui_reputation_check, keepsake, painted, read_stream_capped,
+    scheme, set_memory_low, snapshot, Course, Outcome,
 };
 pub use read::*;
 use serde::{Deserialize, Serialize};
@@ -1447,7 +1447,7 @@ pub fn browser_show(
         .and_then(|()| Ok(w.set_bounds(rect)?))
         .and_then(|()| {
             if under {
-                crate::frame::frame_under(app.clone(), id.clone(), true);
+                crate::frame::slide_under(app.clone(), id.clone(), true);
             } else {
                 // Before the page, which would otherwise be square for a moment.
                 crate::frame::fit_corners(&app, &id);

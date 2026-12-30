@@ -47,6 +47,7 @@ const TOKENS = [
   "selected",
   "selection",
   "surface",
+  "t-side",
 ];
 
 /** As the window has them now, whatever theme or change of the person they come from. */

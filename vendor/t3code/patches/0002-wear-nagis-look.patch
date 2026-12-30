@@ -76,10 +76,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..3f1b2d5a0079814ca0472b4f58b6d1ffced580df
+index 0000000000000000000000000000000000000000..5a3cb4de76d4c2d26af1ed6697b8533f62559bde
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,213 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -234,6 +234,9 @@ index 0000000000000000000000000000000000000000..3f1b2d5a0079814ca0472b4f58b6d1ff
 +}
 +:root[data-nagi-hides] [data-slot="sidebar-container"] {
 +  z-index: 30;
++  transition-property: left, right;
++  transition-duration: var(--nagi-t-side, 280ms);
++  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 +}
 +:root[data-nagi-hides] [data-slot="sidebar-inner"] {
 +  border-radius: 0 var(--nagi-radius-sheet) var(--nagi-radius-sheet) 0;

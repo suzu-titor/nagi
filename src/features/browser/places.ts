@@ -2,8 +2,8 @@
  * Which pages are up, and what is seen while they change places. A page that comes is shown
  * under the interface first, where it draws, and whatever was there stays until it has.
  */
-import { createEffect, createRoot, createSignal } from "solid-js";
-import { runtime } from "../../lib/app-state";
+import { createComputed, createEffect, createRoot, createSignal, on } from "solid-js";
+import { putAway, runtime, tabs } from "../../lib/app-state";
 
 /** The pages that lie over the interface now. */
 const [up, setUp] = createSignal<ReadonlySet<string>>(new Set());
@@ -15,6 +15,19 @@ export function markUp(id: string, on: boolean): void {
   else next.delete(id);
   setUp(next);
 }
+
+// Opening a project hides the pages of the one before, which can be the same one.
+createRoot(() =>
+  createComputed(
+    on(
+      putAway,
+      () => {
+        for (const { id } of tabs) markUp(id, false);
+      },
+      { defer: true },
+    ),
+  ),
+);
 
 /** A page that has drawn itself is there within moments. More is not worth an unseen window. */
 const SOON = 800;
@@ -64,19 +77,28 @@ export const outOfSight = (id: string): Promise<unknown> => leaving.get(id) ?? P
 
 /** The last look of pages that were left a while ago, for the moment they need to come back. */
 const LOOKS = 8;
-const looks = new Map<string, { src: string; size: string }>();
-export function remember(id: string, size: string, src: string | null): void {
+const looks = new Map<string, { src: string; size: string; url?: string }>();
+export function remember(id: string, size: string, src: string | null, url?: string): void {
   looks.delete(id);
   if (!src) return;
-  looks.set(id, { src, size });
+  looks.set(id, { src, size, url });
   for (const oldest of looks.keys()) {
     if (looks.size <= LOOKS) break;
     looks.delete(oldest);
   }
 }
-/** Only at the size it was taken, or it would be stretched. */
-export function lastLook(id: string, size: string): string | null {
+/** Only at the size it was taken, or it would be stretched, and of the page that is there now. */
+export function lastLook(id: string, size: string, url?: string): string | null {
   const look = looks.get(id);
-  return look?.size === size ? look.src : null;
+  return look?.size === size && look.url === url ? look.src : null;
 }
 export const forgetLook = (id: string) => void looks.delete(id);
+
+/** Its tab is closed for good, so nothing about it is kept. */
+export function forgetPage(id: string): void {
+  looks.delete(id);
+  leaving.delete(id);
+  returns.get(id)?.();
+  returns.delete(id);
+  markUp(id, false);
+}

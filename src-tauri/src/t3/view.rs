@@ -283,7 +283,7 @@ pub fn show(app: &AppHandle, window: &tauri::Window, bounds: Bounds, under: bool
     }
     w.set_bounds(placed(bounds, ready)?)?;
     if under {
-        frame::frame_under(app.clone(), VIEW.into(), true);
+        frame::slide_under(app.clone(), VIEW.into(), true);
     } else {
         frame::fit_corners(app, VIEW);
     }

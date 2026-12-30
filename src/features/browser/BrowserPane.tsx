@@ -76,6 +76,8 @@ const FRESH = 800;
 const HOLD = 250;
 /** One that draws nothing for so long comes up as it is. */
 const PATIENCE = 8000;
+/** The page that gets the keyboard from the one before once it is up. */
+let keyboard: { to: string; at: Element | null } | undefined;
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** What opens something over the page: a right click, or a button that says so. */
 const opens = (e: PointerEvent) =>
@@ -153,9 +155,11 @@ export function BrowserPane(props: {
       if (isUp(was.id)) {
         const typed = await under(was.id, true);
         markUp(was.id, false);
-        // The keys go on to the page that took its place.
-        if (typed && next && was.own === TAB && isUp(next))
-          void call("browser_focus", { id: next }).catch(() => {});
+        // The keys go on to the page that took its place, now or when it is there.
+        if (typed && next && was.own === TAB) {
+          if (isUp(next)) void call("browser_focus", { id: next }).catch(() => {});
+          else keyboard = { to: next, at: document.activeElement };
+        }
         // Taking the picture can last longer than the person is away.
         await Promise.race([keepLook(was.id, was.own, was.size), wantedAgain(was.id)]);
         if (was.own.lingers) await Promise.race([pause(was.own.lingers), wantedAgain(was.id)]);
@@ -164,8 +168,10 @@ export function BrowserPane(props: {
     }).catch(() => {});
   }
   const keepLook = async (id: string, own: Surface, size: string) => {
+    const url = own.page(id)?.url;
     const src = (await own.keepsake?.(id).catch(() => null)) ?? null;
-    if (src && own.page(id)) remember(id, size, src);
+    // One that went to another address meanwhile looks like neither.
+    if (src && own.page(id) && own.page(id)?.url === url) remember(id, size, src, url);
     else forgetLook(id);
   };
   createEffect(() => {
@@ -182,7 +188,13 @@ export function BrowserPane(props: {
       tries = 0;
     const shape = () => `${pane.clientWidth}x${pane.clientHeight} ${untrack(() => own.scene?.())}`;
     const size = shape();
-    const kept = own.keepsake ? lastLook(id, size) : null;
+    const kept = own.keepsake
+      ? lastLook(
+          id,
+          size,
+          untrack(() => own.page(id)?.url),
+        )
+      : null;
     setSnapshot(kept);
     /** While the picture fades in the page stays under it, or it would cut the fade short. */
     let faded: Promise<void> | undefined;
@@ -233,16 +245,22 @@ export function BrowserPane(props: {
       const waited = patience > 0;
       patience = 0;
       clearTimeout(impatient);
-      // A picture of it can be taken once it has drawn, and no sooner.
-      const take = (own.fades && own.keepsake) || own.snapshot;
-      const picture = first || resting || waited ? take(id).catch(() => null) : null;
-      const now = await picture;
+      if (first || resting || waited) await call("frame_painted", { id }).catch(() => {});
       await faded;
       if (disposed || document.hidden) return;
       // Something has opened meanwhile, and must not have the page over it.
-      if (untrack(overlays) > 0) return void setSnapshot(now);
+      if (untrack(overlays) > 0) {
+        const now = await own.snapshot(id).catch(() => null);
+        if (!disposed && now) setSnapshot(now);
+        return;
+      }
       await under(id, false);
       markUp(id, true);
+      const lent = keyboard;
+      keyboard = undefined;
+      // Unless the person has gone elsewhere with the keyboard in the meantime.
+      if (lent?.to === id && document.activeElement === lent.at)
+        void call("browser_focus", { id }).catch(() => {});
       come();
       below = false;
       resting = false;
@@ -376,6 +394,7 @@ export function BrowserPane(props: {
       error();
       own.page(id)?.ready;
       own.page(id)?.drawn;
+      isUp(id);
       // With its picture already taken, the page need not wait a frame to step aside.
       if (pageStill()?.id === id) untrack(tick);
       else wake();

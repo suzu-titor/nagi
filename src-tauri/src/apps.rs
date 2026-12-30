@@ -644,7 +644,7 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds, under: Option<bool>
     wake(&app, &id, &w)?;
     w.set_bounds(placed(bounds, state_of(&app, &id).ready)?)?;
     if under == Some(true) {
-        crate::frame::frame_under(app.clone(), id.clone(), true);
+        crate::frame::slide_under(app.clone(), id.clone(), true);
     } else {
         // Before the page, which would otherwise be square for a moment.
         crate::frame::fit_corners(&app, &id);

@@ -272,6 +272,8 @@ export interface SystemCommands {
   /** Slides a page under the interface, where it goes on, or back over it. */
   /** True when the page had the keyboard, which is Nagi's then. */
   frame_under: [{ id: string; under: boolean }, boolean];
+  /** Answers once a page that was shown under the interface has drawn itself. */
+  frame_painted: [{ id: string }, boolean];
 
   // --- Native browser services (K) ---
   /** Startup settings, active hardware acceleration state, and any launch URLs. */

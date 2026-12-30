@@ -1,6 +1,6 @@
 /** What the rail and its panel are doing, and the things a person can ask of an app. */
 import { createEffect, createMemo, createSignal, onCleanup, on as track } from "solid-js";
-import { createStore, produce, reconcile } from "solid-js/store";
+import { createStore, reconcile } from "solid-js/store";
 import { settings, workspace } from "../../lib/app-state";
 import type { AppEntry, AppState } from "../../lib/commands/apps";
 import type { PermissionRequest } from "../../lib/commands/system";
@@ -23,11 +23,12 @@ export const saveApps = (patch: Partial<Apps>) => saveSection("apps", patch);
 
 /** Pages as the core reports them. */
 export const [live, setLive] = createStore<Record<string, AppState>>({});
-/** What a site is asking to use, by app. */
-export const [asks, setAsks] = createStore<Record<string, PermissionRequest | undefined>>({});
-/** What the panel beside the rail shows: an app, the list to add one from, or nothing. */
+/** What sites are asking to use, the oldest first. A call asks for two things at once. */
+export const [asks, setAsks] = createStore<PermissionRequest[]>([]);
+export const askOf = (id: string) => asks.find((ask) => ask.tabId === id);
 /** Whether the rail that hides itself is out over the page. */
 export const [railOut, setRailOut] = createSignal(false);
+/** What the panel beside the rail shows: an app, the list to add one from, or nothing. */
 export const [panel, setPanel] = createSignal<{ app: string } | "add" | null>(null);
 export const openId = (): string | null => {
   const shown = panel();
@@ -152,10 +153,13 @@ export const popIn = (id: string) =>
     .then(() => setPanel({ app: id }))
     .catch(problem("Couldn't bring that app back."));
 
+const dropAsk = (requestId: string) =>
+  setAsks((all) => all.filter((ask) => ask.requestId !== requestId));
+
 export async function answer(id: string, allow: boolean, remember: boolean): Promise<void> {
-  const ask = asks[id];
+  const ask = askOf(id);
   if (!ask) return;
-  setAsks(id, undefined);
+  dropAsk(ask.requestId);
   await call("permission_respond", { requestId: ask.requestId, allow, remember }).catch(
     problem("Couldn't answer the site. Reload it and try again."),
   );
@@ -251,18 +255,10 @@ export function useApps(options: { openTab: (url: string) => unknown }): void {
     }),
     on("site:permission", (ask) => {
       if (!appById(ask.tabId)) return;
-      setAsks(ask.tabId, ask);
+      setAsks((all) => [...all.filter((a) => a.requestId !== ask.requestId), ask]);
       if (openId() !== ask.tabId) mark(ask.tabId, true);
     }),
-    on("site:permission_closed", ({ requestId }) => {
-      setAsks(
-        produce((all) => {
-          for (const id of Object.keys(all)) {
-            if (all[id]?.requestId === requestId) all[id] = undefined;
-          }
-        }),
-      );
-    }),
+    on("site:permission_closed", ({ requestId }) => dropAsk(requestId)),
   ];
   const unbind = bindShortcuts({
     appRail: () => {
@@ -281,7 +277,7 @@ export function useApps(options: { openTab: (url: string) => unknown }): void {
 export function resetApps(): void {
   setPanel(null);
   setLive(reconcile({}));
-  setAsks(reconcile({}));
+  setAsks([]);
   setWaiting(new Set<string>());
   openTab = () => {};
   sync = Promise.resolve();
