@@ -1,11 +1,19 @@
-import { type Component, createEffect, createSignal, type JSX, on, Show } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  type JSX,
+  on,
+  Show,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { session, workspace } from "../../lib/app-state";
 import type { Shortcut } from "../../lib/contracts";
-import { Icon, IconButton, play } from "../../ui";
+import { Icon, IconButton, play, useSwapIn } from "../../ui";
 import { newTabMenu } from "../incognito/open";
 import { Player } from "../player";
-import { isInternet } from "../spaces";
+import { isInternet, spaceHere } from "../spaces";
 import { ModeSwitch } from "../windows/ModeSwitch";
 import { ModeStrip } from "./ModeStrip";
 import { PinnedTiles } from "./PinnedTiles";
@@ -71,9 +79,20 @@ export function Sidebar(props: {
     !!props.research && session.research.id !== null && session.research.list !== "tabs";
   /** The home of Research has lists of its own, so the tabs are one line there. */
   const folded = () => !!props.research && session.research.id === null;
+  let root!: HTMLElement;
+  /** Another mode has other projects and research, which come in under its name. */
+  useSwapIn(
+    () => root.querySelector(":scope > :is(.sb-places, .rs-side)"),
+    createMemo(() => spaceHere()?.id),
+    [
+      { opacity: 0, translate: "0 4px" },
+      { opacity: 1, translate: "0 0" },
+    ],
+  );
 
   return (
     <nav
+      ref={root}
       id="nagi-rail"
       class="sb"
       aria-label="Project"

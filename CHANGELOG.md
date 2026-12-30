@@ -10,6 +10,7 @@ sentence that stands for the rest.
 - Begin with what you are here for. The start screen has Internet for just browsing, Study, Work, and any mode you make, with its own name, icon and colour.
 - Each mode keeps its own tabs, notes and conversations, and holds projects. Those you have now are in Work.
 - One press to another mode. They stand at the top of the sidebar, Ctrl+Shift with a number opens one, and it comes back as you left it.
+- Modes glide. The colour, the name and the projects move over together, and not at all if you prefer less motion.
 - Projects are containers in the sidebar. Fold them, drag tabs from one to another, and see where an agent is at work.
 - Agents go on while you are elsewhere. The corner says who needs you, lets you answer, and leads there and back.
 - Put a mode or a project away, and bring it back. Removing a mode never deletes a project, and can be undone for 30 days.

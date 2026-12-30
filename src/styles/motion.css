@@ -237,6 +237,7 @@
   .ui-toast-action,
   .bw-new,
   .bw-menu,
+  .mo-mark,
   .browser-pane button
 ):active:enabled,
 :is(.ui-segmented, .bw-tools) button:active:enabled {
