@@ -365,6 +365,7 @@ pub fn t3_go(
     thread_id: Option<String>,
     workspace_id: Option<String>,
     draft: Option<Draft>,
+    here: Option<bool>,
 ) -> Result<()> {
     if let Some(draft) = &draft {
         check(&draft.attachments)?;
@@ -374,7 +375,13 @@ pub fn t3_go(
         (None, Some(workspace)) => {
             server::reach(&app)?;
             let project = server::project_for(&app, &workspace)?;
-            json!({ "project": project, "draft": draft })
+            // Into the message box that is on screen, whichever conversation it is in.
+            let place = if here == Some(true) && draft.is_some() {
+                "here"
+            } else {
+                "project"
+            };
+            json!({ place: project, "draft": draft })
         }
         (None, None) => return Ok(()),
     };

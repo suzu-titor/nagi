@@ -755,9 +755,7 @@ fn heard(app: &AppHandle, answer: Answer) {
         }
         changed
     };
-    let works = |id: &str| {
-        thread(app, id).is_some_and(|t| t.state.is_open())
-    };
+    let works = |id: &str| thread(app, id).is_some_and(|t| t.state.is_open());
     if searches(app).keep(works) || changed {
         tell_threads(app);
     }
@@ -960,8 +958,7 @@ pub fn busy(app: &AppHandle) -> bool {
 /// Refuses while an agent of Build works in this project.
 pub fn require_idle(app: &AppHandle, workspace_id: &str) -> Result<()> {
     let busy = threads(app).into_iter().any(|thread| {
-        thread.workspace_id.as_deref() == Some(workspace_id)
-            && thread.state.is_open()
+        thread.workspace_id.as_deref() == Some(workspace_id) && thread.state.is_open()
     });
     if busy && server(app).live().is_some() {
         return Err(AppError::Invalid(

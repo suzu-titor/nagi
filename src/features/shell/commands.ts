@@ -33,7 +33,7 @@ import {
   spaces,
 } from "../spaces/state";
 import { newNote, openNote, openWall } from "../sticky";
-import { newBuild, toggleBuildSidebar } from "../t3";
+import { newBuild } from "../t3";
 import { showTasks, write } from "../tasks/state";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
@@ -62,6 +62,7 @@ import {
   arrangement,
   closeTool,
   openTool,
+  pageBeside,
   setNarrowPane,
   setPanelOpen,
   showNotebook,
@@ -110,7 +111,16 @@ const pageCommands: Source = (shell) => [
       ]
     : []),
   ...(shell.building()
-    ? []
+    ? newBuild()
+      ? [
+          action(
+            "beside",
+            pageBeside() ? "Hide the page beside Build" : "Show a page beside Build",
+            shell.toggleBeside,
+            { icon: "split", keys: keysOf("split") },
+          ),
+        ]
+      : []
     : [
         action(
           "split",
@@ -337,7 +347,7 @@ const appCommands: Source = (shell) => [
     ),
   ),
   shell.building() && newBuild()
-    ? action("rail", "Show or hide sidebar", toggleBuildSidebar, {
+    ? action("rail", "Show or hide sidebar", shell.toggleRail, {
         icon: "rail",
         keys: keysOf("rail"),
       })

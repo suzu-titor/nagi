@@ -152,8 +152,11 @@ export interface T3Commands {
     null,
   ];
   t3_threads: [undefined, T3Thread[]];
-  /** Where the view goes: a conversation, a new one in a project, or where it was. */
-  t3_go: [{ threadId?: string; workspaceId?: string; draft?: T3Draft }, null];
+  /**
+   * Where the view goes: a conversation, a new one in a project, or where it was. With `here`
+   * the draft goes into the message box that is on screen.
+   */
+  t3_go: [{ threadId?: string; workspaceId?: string; draft?: T3Draft; here?: boolean }, null];
   /** The address of a page that a conversation made. The core finds its folder itself. */
   t3_page: [{ threadId: string; path: string }, { workspaceId: string; url: string }];
   /** Where an assistant, by Nagi's name for it, is set up and signed in to. */
@@ -179,8 +182,8 @@ export interface T3Commands {
 export interface T3Events {
   "t3:status": T3Status;
   "t3:threads": T3Thread[];
-  /** The view has drawn, or has gone. */
-  "t3:view": { ready: boolean };
+  /** The view has drawn, or has gone, or takes longer than it ever should. */
+  "t3:view": { ready: boolean; late?: boolean };
   /** Projects came or were renamed there. */
   "t3:projects": null;
   /** Its switch was used. */

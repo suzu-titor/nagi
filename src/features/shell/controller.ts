@@ -15,7 +15,7 @@ import { movedOn } from "../../ui";
 import { closePanel } from "../apps/state";
 import { covered } from "../browser/on-screen";
 import { focusComposer, newThread, takePrepared } from "../conversation";
-import { newBuild, newThread as newInBuild } from "../t3";
+import { newBuild, newThread as newInBuild, toggleBuildSidebar } from "../t3";
 import {
   attempt,
   bookmarks,
@@ -36,13 +36,16 @@ import { linkTile, tileOf } from "./tile-tabs";
 import type { ShellActions } from "./types";
 import {
   arrangement,
+  closeBeside,
   focusedSide,
   focusedTabId,
   openTool,
+  pageBeside,
   peek,
   setFocusedSide,
   setNarrowPane,
   setPeek,
+  showBeside,
   showPanel,
   showTalk,
   splitSeen,
@@ -82,11 +85,12 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     requestAnimationFrame(focus);
   };
 
-  /** Puts a page on screen: Build has none beside it, so there it is shown in Browse. */
+  /** Puts a page on screen: next to Build, or in Browse when there is no room for both. */
   const revealBrowser = () => {
     // An app that fills the window gives way to the page that was asked for.
     if (covered()) closePanel();
     if (building() && newBuild()) {
+      if (showBeside()) return;
       goToLayout("browse");
       setNarrowPane("document");
     } else if (building()) openTool("browser");
@@ -95,6 +99,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
       setNarrowPane("document");
     }
   };
+
+  const toggleBeside = () => (pageBeside() ? closeBeside() : revealBrowser());
 
   const selectTab = (id: string) => {
     revealBrowser();
@@ -215,7 +221,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   };
   const toggleRail = () => {
     // A compact sidebar is only ever brought out for a moment.
-    if (arrangement().compact) setPeek((was) => (was ? null : "keys"));
+    if (building() && newBuild()) toggleBuildSidebar();
+    else if (arrangement().compact) setPeek((was) => (was ? null : "keys"));
     else if (building()) patchPanels({ railOpen: !panels().railOpen });
     else rail.toggle();
   };
@@ -284,6 +291,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     project: () => workspace(),
     focusAddress,
     revealBrowser,
+    toggleBeside,
     selectTab,
     newTab,
     /** True until a new tab that was asked for is here. */

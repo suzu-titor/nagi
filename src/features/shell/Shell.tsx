@@ -15,7 +15,7 @@ import { newIncognito, onBookmarks } from "../incognito/open";
 import { preparePages } from "../notebook";
 import { settingsOpen } from "../settings/state";
 import { StickyNote, toggleNote } from "../sticky";
-import { newBuild, toggleBuildSidebar } from "../t3";
+import { newBuild } from "../t3";
 import { T3Shell } from "../t3/T3Shell";
 import { BrowseShell } from "./BrowseShell";
 import { BuildShell } from "./BuildShell";
@@ -35,7 +35,7 @@ import { bindShortcuts } from "./shortcuts";
 import { NEW_TAB } from "./sites";
 import { TrustPrompt } from "./TrustPrompt";
 import type { ShellActions, ShellPanes } from "./types";
-import { arrangement, focusedTabId, resetView } from "./view";
+import { arrangement, focusedTabId, pageBeside, resetView } from "./view";
 import { cameFrom, goBack, nthMode } from "./way-back";
 import { pageFullscreen } from "./window-frame";
 
@@ -215,7 +215,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         modeNumber: (n) => (tabsOnly() ? false : nthMode(n, props.actions)),
         modeBefore: () => (tabsOnly() || !cameFrom() ? false : goBack(props.actions)),
         address: () => {
-          if (shell.building()) shell.revealBrowser();
+          if (shell.building() && !newBuild()) shell.revealBrowser();
           shell.focusAddress();
         },
         newTab: () => void shell.newTab(),
@@ -243,7 +243,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         forward: ({ tabId }) => onPage("forward", tabId),
         pageTool: (tool) => {
           const id = focusedTabId();
-          if (!id || shell.building() || shell.url() === NEW_TAB) return false;
+          if (!id || (shell.building() && !pageBeside()) || shell.url() === NEW_TAB) return false;
           pageTool(id, tool);
         },
         nextRegion: ({ fromPage }) => cycleRegion(1, fromPage),
@@ -251,10 +251,13 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
         // Declined, the key is left for whatever has the keyboard.
         ask: () => (tabsOnly() ? false : shell.askNagi()),
         note: ({ fromPage }) => toggleNote(fromPage),
-        split: () => (shell.building() ? false : shell.split.toggle()),
+        split: () => {
+          if (!shell.building()) return shell.split.toggle();
+          if (!newBuild()) return false;
+          shell.toggleBeside();
+        },
         rail: () => {
           if (tabsOnly()) return false;
-          if (shell.building() && newBuild()) return toggleBuildSidebar();
           return shell.building() || arrangement().compact ? shell.toggleRail() : false;
         },
       }),
@@ -287,7 +290,7 @@ export function Shell(props: { panes: ShellPanes; actions: ShellActions; onSetti
             when={newBuild()}
             fallback={<BuildShell shell={shell} panes={props.panes} shown={shell.building()} />}
           >
-            <T3Shell shell={shell} shown={shell.building()} />
+            <T3Shell shell={shell} pane={props.panes.browser} shown={shell.building()} />
           </Show>
         </Keep>
       </div>

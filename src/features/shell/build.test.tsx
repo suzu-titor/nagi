@@ -265,7 +265,10 @@ describe("Build-scoped keys", () => {
     expect(screen.getByRole("complementary", { name: "Ask Nagi" })).toBeTruthy();
     fireEvent.keyDown(message(), { key: "Escape" });
     expect(screen.queryByRole("complementary", { name: "Ask Nagi" })).toBeNull();
-    expect(calls).toContainEqual({ command: "browser_focus", args: { id: "tab" } });
+    // The page takes the keyboard once it is up again.
+    await waitFor(() =>
+      expect(calls).toContainEqual({ command: "browser_focus", args: { id: "tab" } }),
+    );
   });
 
   it("Ctrl+P opens Go to file and Ctrl+Shift+F opens Search project contents in Build", async () => {

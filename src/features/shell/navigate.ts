@@ -12,6 +12,7 @@ import {
   openTool,
   setFocusedSide,
   setNarrowPane,
+  showBeside,
   showTalk,
   splitSeen,
   uncoverPage,
@@ -58,11 +59,11 @@ export async function showPage(
   tabId: string | null,
   actions: Pick<ShellActions, "newTab" | "selectTab">,
 ): Promise<void> {
-  // The new Build has no page beside it, so there a page is shown in Browse.
-  if (session.layout === "build" && newBuild()) goToLayout("browse");
+  // Next to Build, or in Browse when there is no room for both.
+  if (session.layout === "build" && newBuild() && !showBeside()) goToLayout("browse");
   const building = session.layout === "build";
-  if (building) openTool("browser");
-  else {
+  if (building && !newBuild()) openTool("browser");
+  else if (!building) {
     uncoverPage();
     if (narrowPane() === "agent" || narrowPane() === "notebook") cameFrom = narrowPane();
     setNarrowPane("document");

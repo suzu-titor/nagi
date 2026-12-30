@@ -176,7 +176,8 @@ fn create(app: &AppHandle, live: &Live) -> Result<Webview> {
 const HAS_ARRIVED: &str =
     "!!window.__nagi && !!document.body && document.body.innerText.trim().length > 0";
 
-/// Puts the page on screen as soon as it has drawn, or when it has taken too long.
+/// Puts the page on screen as soon as it has drawn. One that takes too long says so, and what it was
+/// asked for stays until it is there.
 fn arrive(app: &AppHandle) {
     let life = app.state::<View>().life.fetch_add(1, Ordering::Relaxed) + 1;
     lock(&app.state::<View>().inner).ready = false;
@@ -185,6 +186,7 @@ fn arrive(app: &AppHandle) {
     let end = Instant::now() + ARRIVE_WITHIN;
     std::thread::spawn(move || {
         let state = app.state::<View>();
+        let mut said = false;
         loop {
             if state.life.load(Ordering::Relaxed) != life {
                 return;
@@ -193,10 +195,15 @@ fn arrive(app: &AppHandle) {
             let limit = Duration::from_millis(1500);
             let drawn =
                 browser::script_with_limit(&w, HAS_ARRIVED, limit, 16).is_ok_and(|v| v == true);
-            if drawn || Instant::now() >= end {
+            if drawn {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(60));
+            let late = Instant::now() >= end;
+            if late && !said {
+                said = true;
+                let _ = app.emit("t3:view", json!({ "ready": false, "late": true }));
+            }
+            std::thread::sleep(Duration::from_millis(if late { 500 } else { 60 }));
         }
         let _gate = lock(&state.gate);
         lock(&state.inner).ready = true;

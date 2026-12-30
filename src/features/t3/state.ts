@@ -14,10 +14,12 @@ const [status, setStatus] = createSignal<T3Status>({ state: "off", message: null
 /** Null until the core has told of them. */
 const [threads, setThreads] = createSignal<T3Thread[] | null>(null);
 const [viewReady, setViewReady] = createSignal(false);
+/** The page takes longer than it ever should. */
+const [viewLate, setViewLate] = createSignal(false);
 const [here, setHere] = createSignal(false);
 
 /** Live: change by themselves, also while Build is not on screen. */
-export { status, viewReady };
+export { status, viewLate, viewReady };
 /** Whether Build is this one. Nagi's earlier Build stays for copies made without it. */
 export const newBuild = here;
 export const askWhetherHere = async (): Promise<void> => {
@@ -36,7 +38,10 @@ export async function attachT3(): Promise<() => void> {
   const ends = await Promise.all([
     on("t3:status", setStatus),
     on("t3:threads", setThreads),
-    on("t3:view", (view) => setViewReady(view.ready)),
+    on("t3:view", (view) => {
+      setViewReady(view.ready);
+      setViewLate(view.late === true);
+    }),
   ]);
   void call("t3_status").then(setStatus, () => {});
   // It may have drawn long before this window was there to hear of it.

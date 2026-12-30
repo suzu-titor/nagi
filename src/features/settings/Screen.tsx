@@ -1,8 +1,8 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { settings } from "../../lib/app-state";
-import { call } from "../../lib/ipc";
-import { appear, holdOverlay, Icon, IconButton, modalOpen } from "../../ui";
+import { appear, holdOverlay, Icon, IconButton } from "../../ui";
+import { giveBack } from "../shell/give-back";
 import { look, shownTheme } from "../themes/appearance";
 import { WindowPreview } from "../themes/WindowPreview";
 import { CATEGORIES, VIEWS } from "./categories";
@@ -12,20 +12,6 @@ import "./settings.css";
 
 /** How long the row a search led to stays marked. */
 const FOUND = 1600;
-
-/**
- * Gives a page the keyboard after Settings covered it. The page comes back a moment
- * later and can't take the keyboard before that, so this asks until it has, or until
- * the person has gone somewhere else.
- */
-async function giveBack(id: string): Promise<void> {
-  const at = document.activeElement;
-  for (const wait of [60, 120, 240, 480]) {
-    await new Promise((done) => setTimeout(done, wait));
-    if (modalOpen() || document.activeElement !== at || !document.hasFocus()) return;
-    await call("browser_focus", { id }).catch(() => {});
-  }
-}
 
 function Surface(props: { place: Place; openUrl: (url: string) => void }) {
   holdOverlay({ modal: true });

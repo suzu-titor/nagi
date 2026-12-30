@@ -406,10 +406,7 @@ fn write_soon(app: &AppHandle, write: impl FnOnce(&AppHandle) + Send + 'static) 
 mod platform {
     use super::*;
     use crate::error::Result;
-    use std::{
-        cell::RefCell,
-        collections::HashMap,
-    };
+    use std::{cell::RefCell, collections::HashMap};
     use tauri_plugin_dialog::{DialogExt, FilePath};
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
     use windows::Win32::UI::{
@@ -835,8 +832,11 @@ mod platform {
     /// and could have gone on. What it had saved so far goes with it.
     pub fn let_go(app: &AppHandle, ids: Vec<String>) {
         let _ = app.run_on_main_thread(move || {
-            let gone: Vec<_> =
-                ACTIVE.with(|map| ids.iter().filter_map(|id| map.borrow_mut().remove(id)).collect());
+            let gone: Vec<_> = ACTIVE.with(|map| {
+                ids.iter()
+                    .filter_map(|id| map.borrow_mut().remove(id))
+                    .collect()
+            });
             for one in gone {
                 let _ = unsafe { one.operation.Cancel() };
             }

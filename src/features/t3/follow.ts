@@ -18,6 +18,7 @@ import { attempt } from "../shell/data";
 import { goToLayout, showInBuild } from "../shell/navigate";
 import { comesToCorner } from "../shell/requests";
 import { runCombo } from "../shell/shortcuts";
+import { pageBeside } from "../shell/view";
 import { nagiInFront } from "../windows/sight";
 import { followLook } from "./look";
 import { newsOf, wording } from "./news";
@@ -89,10 +90,13 @@ export function useBuild(options: Options): void {
   );
   // Back at a page whose files were changed meanwhile, such as by an undo, it is as they are now.
   createEffect(
-    on([() => session.layout, () => session.activeTabId], ([layout, id]) => {
-      const url = tabs.find((tab) => tab.id === id)?.url;
-      if (layout === "browse" && url?.startsWith("http://127.0.0.1:")) freshen(url);
-    }),
+    on(
+      [() => session.layout === "browse" || pageBeside(), () => session.activeTabId],
+      ([seen, id]) => {
+        const url = tabs.find((tab) => tab.id === id)?.url;
+        if (seen && url?.startsWith("http://127.0.0.1:")) freshen(url);
+      },
+    ),
   );
   // Someone who went there without the button has no use for it any more.
   const [spoken, setSpoken] = createSignal<string[]>([]);

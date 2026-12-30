@@ -1,22 +1,29 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { session, workspace } from "../../lib/app-state";
+import { type Component, createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { saveSession, session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Side, sidebarSide } from "../../lib/prefs/frame";
 import { isAway, isMain } from "../../lib/windows";
-import { Button, IconButton, type MenuItem, openMenu } from "../../ui";
+import { Button, type MenuItem, openMenu, Splitter } from "../../ui";
 import { apps, panel, setShown } from "../apps";
 import { BrowserPane, isUp, type Surface } from "../browser";
 import { handoffs } from "../handoff/state";
 import { startingBuild } from "../handoff/words";
-import { DownloadsButton } from "../settings/downloads/DownloadsButton";
-import { BackgroundButton } from "../shell/BackgroundButton";
+import { BrowserView } from "../shell/BrowserView";
 import type { ShellController } from "../shell/controller";
+import { patchPanels } from "../shell/data";
 import { LAYOUTS } from "../shell/layouts";
-import { NoteButton, noteItem } from "../shell/NoteButton";
+import { noteItem } from "../shell/NoteButton";
 import { goToLayout } from "../shell/navigate";
+import { pageTools } from "../shell/page-tools";
+import { NARROW } from "../shell/panels";
+import { useSize } from "../shell/parts";
 import { OPEN_AFTER_RAIL, watchRim } from "../shell/rim";
 import { keysOf } from "../shell/shortcuts";
-import { arrangement } from "../shell/view";
+import { NEW_TAB } from "../shell/sites";
+import { TabStrip } from "../shell/TabStrip";
+import { Toolbar } from "../shell/Toolbar";
+import { arrangement, focusedTabId, pageBeside } from "../shell/view";
+import { pageFullscreen } from "../shell/window-frame";
 import { isBrowsing } from "../shell/workspaces";
 import { painted } from "../themes";
 import { userMenu } from "../users/state";
@@ -30,7 +37,7 @@ import {
   openThread,
   status,
   threadsOf,
-  toggleBuildSidebar,
+  viewLate,
   viewReady,
 } from "./state";
 import "./t3.css";
@@ -61,8 +68,20 @@ const PAGE: Surface = {
   page: () => ({ url: "", ready: viewReady(), drawn: viewReady() }),
 };
 
+/** How much of the width Build keeps while a page stands next to it. */
+const HALF = 0.5;
+const SHARES = [0.35, 0.7] as const;
+
 /** Build: the page of the service in `src-tauri/src/t3`, under a bar of Nagi's own. */
-export function T3Shell(props: { shell: ShellController; shown: boolean }) {
+export function T3Shell(props: {
+  shell: ShellController;
+  /** What shows a tab, for the page next to Build. */
+  pane: Component<{ tabId: string }>;
+  shown: boolean;
+}) {
+  let root!: HTMLDivElement;
+  let row!: HTMLDivElement;
+  const size = useSize(() => root);
   const [asked, setAsked] = createSignal(false);
   const start = () => {
     setAsked(true);
@@ -112,6 +131,7 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
         onSelect: () => props.shell.setPalette(true),
       },
       noteItem(),
+      ...pageTools(props.shell.url() === NEW_TAB ? null : focusedTabId()),
       "separator",
       { heading: "Spaces" },
       ...LAYOUTS.map((l) => ({
@@ -148,17 +168,14 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   };
 
   const side = () => sidebarSide(arrangement());
+  /** The tab in use is on the other side than the list of conversations. */
+  const beside = pageBeside;
+  const share = () => session.panels.build.split;
+  const shownPage = () =>
+    props.shell.url() === NEW_TAB ? undefined : (session.activeTabId ?? undefined);
   /** The rail of apps, or an app, stands between the page and the edge of the window. */
-  const beside = (at: Side) =>
+  const stands = (at: Side) =>
     apps().shown && arrangement().apps === at && (!apps().autoHide || panel() !== null);
-  const RailButton = () => (
-    <IconButton
-      icon="rail"
-      label="Show or hide sidebar"
-      hidden={!viewReady() || failed()}
-      onClick={toggleBuildSidebar}
-    />
-  );
   /** Over the rail of apps the pointer is at the edge too, and only Nagi can tell. */
   const Rim = () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -183,23 +200,26 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
   };
 
   return (
-    <div class="bw t3">
+    <div class="bw t3" ref={root}>
       <Show when={props.shown}>
-        <header class="bw-head" data-region="toolbar">
-          <Show when={side() === "left"}>
-            <RailButton />
-          </Show>
-          <BackgroundButton actions={props.shell.actions} />
-          <h1 class="ui-hidden">Build</h1>
-          <div class="bw-end">
-            <DownloadsButton />
-            <NoteButton />
-            <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
-            <Show when={side() === "right"}>
-              <RailButton />
-            </Show>
-          </div>
-        </header>
+        <h1 class="ui-hidden">Build</h1>
+        <Toolbar
+          shell={props.shell}
+          narrow={size().width < NARROW}
+          railOpen={false}
+          splitOn={false}
+          askOpen={false}
+          notebookOpen={false}
+          onSplit={props.shell.toggleBeside}
+          onNotebook={() => {}}
+          onAsk={() => props.shell.page.ask("ask")}
+          onMore={more}
+          build={{
+            ready: viewReady() && !failed(),
+            beside: beside(),
+            page: beside() && shownPage() !== undefined,
+          }}
+        />
         <Show when={arrangement().compact}>
           <Rim />
         </Show>
@@ -211,23 +231,62 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
             </div>
           )}
         </Show>
-        <section
-          class="t3-page"
-          data-region="document"
-          data-sidebar={side()}
-          data-left={beside("left") ? "" : undefined}
-          data-right={beside("right") ? "" : undefined}
-          aria-label="Build"
-          tabIndex={-1}
-        >
-          <Show when={status().state === "ready"} fallback={<Waiting onRetry={start} />}>
-            <BrowserPane tabId={VIEW} surface={PAGE}>
-              <Show when={!viewReady() || !isUp(VIEW)}>
-                <Waiting onRetry={start} />
-              </Show>
-            </BrowserPane>
+        <div class="t3-row" data-sidebar={side()} ref={row}>
+          <section
+            class="t3-page"
+            data-region="document"
+            data-sidebar={side()}
+            data-left={stands("left") || (beside() && side() === "right") ? "" : undefined}
+            data-right={stands("right") || (beside() && side() === "left") ? "" : undefined}
+            aria-label="Build"
+            tabIndex={-1}
+            style={beside() ? { flex: `${share()} 1 0` } : undefined}
+          >
+            <Show when={status().state === "ready"} fallback={<Waiting onRetry={start} />}>
+              <BrowserPane tabId={VIEW} surface={PAGE}>
+                <Show when={!viewReady() || !isUp(VIEW)}>
+                  <Waiting onRetry={start} />
+                </Show>
+              </BrowserPane>
+            </Show>
+          </section>
+          <Show when={beside()}>
+            <Splitter
+              label="Width of the page beside Build"
+              orientation="vertical"
+              invert={side() === "right"}
+              value={share()}
+              min={SHARES[0]}
+              max={SHARES[1]}
+              scale={row.clientWidth}
+              onInput={(v) =>
+                patchPanels({ split: Math.min(SHARES[1], Math.max(SHARES[0], v)) }, false)
+              }
+              onCommit={saveSession}
+              onReset={() => patchPanels({ split: HALF })}
+            />
+            <div class="t3-beside" style={{ flex: `${1 - share()} 1 0` }}>
+              <TabStrip
+                onSelect={props.shell.selectTab}
+                onNewTab={() => void props.shell.newTab()}
+                onTrust={props.shell.askTrust}
+                actions={props.shell.actions}
+              />
+              <section
+                class="sh-half sheet"
+                data-region="document"
+                data-page={shownPage()}
+                data-filling={shownPage() && shownPage() === pageFullscreen() ? "" : undefined}
+                aria-label="Page"
+                tabIndex={-1}
+              >
+                <div class="sh-half-body">
+                  <BrowserView id={session.activeTabId} shell={props.shell} pane={props.pane} />
+                </div>
+              </section>
+            </div>
           </Show>
-        </section>
+        </div>
       </Show>
     </div>
   );
@@ -250,7 +309,17 @@ function Waiting(props: { onRetry: () => void }) {
           <Show when={!failed()}>
             <span class="sb-loading" aria-hidden="true" />
           </Show>
-          <p>{status().message ?? (failed() ? "Build could not start." : "Getting Build ready")}</p>
+          <p>
+            {status().message ??
+              (failed()
+                ? "Build could not start."
+                : viewLate()
+                  ? "Build is taking longer than it should."
+                  : "Getting Build ready")}
+          </p>
+          <Show when={viewLate() && !failed()}>
+            <Button onClick={() => void PAGE.reload(VIEW).catch(() => {})}>Load Build again</Button>
+          </Show>
           <Show when={failed()}>
             <Button kind="primary" onClick={props.onRetry}>
               Try again

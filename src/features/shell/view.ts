@@ -3,6 +3,7 @@ import { saveSession, session, setSession, settings, workspace } from "../../lib
 import type { BuildTool, RightPanel } from "../../lib/contracts";
 import { FRAME, type Frame } from "../../lib/prefs/frame";
 import { elsewhere, isAway, tabsOnly } from "../../lib/windows";
+import { newBuild } from "../t3/state";
 import { patchPanels } from "./data";
 import { type PanelName, panelsOpen, withPanel } from "./panels";
 import { closeRightPanel, openToolTab, resetBuildFrames } from "./tools";
@@ -62,9 +63,33 @@ export function closePanels(): void {
   else patchPanels(closed);
 }
 
+/** Below this there is no room for a page next to Build, and it is shown in Browse instead. */
+const ROOM_BESIDE = 1040;
+const [roomy, setRoomy] = createSignal(innerWidth >= ROOM_BESIDE);
+addEventListener("resize", () => setRoomy(innerWidth >= ROOM_BESIDE));
+
+/** The tabs are the ones of Browse, so where Browse has a window of its own the page is there. */
+const canStandBeside = () => newBuild() && roomy() && !isAway("browse") && !tabsOnly();
+/** Whether the page in use is on screen next to Build. */
+export const pageBeside = () =>
+  session.layout === "build" && session.buildTool === "browser" && canStandBeside();
+/** Brings the page in use next to Build. False when there is no place for it. */
+export function showBeside(): boolean {
+  if (session.layout !== "build" || !canStandBeside()) return false;
+  if (session.buildTool !== "browser") {
+    setSession("buildTool", "browser");
+    saveSession();
+  }
+  return true;
+}
+export function closeBeside(): void {
+  setSession("buildTool", null);
+  saveSession();
+}
+
 /** The tab that the toolbar and shortcuts act on. */
 export function focusedTabId(): string | null {
-  if (studying()) return null;
+  if (studying() || (session.layout === "build" && newBuild() && !pageBeside())) return null;
   const onSide = session.layout !== "build" && focusedSide() === "side" && session.splitTabId;
   return onSide ? session.splitTabId : session.activeTabId;
 }

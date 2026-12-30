@@ -22,8 +22,10 @@ import {
   samePage,
   setNotice,
 } from "../conversation";
+import { pageIntoBuild } from "../handoff/into-build";
 import { handoffs } from "../handoff/state";
 import { openPage } from "../notebook";
+import { newBuild } from "../t3";
 import { continueIn, enterProject, openTalk, openTalkOf } from "./between";
 import { attempt } from "./data";
 import { askProjectForBuild } from "./move";
@@ -63,8 +65,9 @@ export function createPageActions(shell: {
   const [choosing, setChoosing] = createSignal(false);
 
   /** The page on screen, or null on a new tab and in Build without Browser or a live Preview. */
+  const inBuild = () => session.layout === "build" && newBuild();
   const tabId = () => {
-    if (session.layout === "build") {
+    if (session.layout === "build" && !inBuild()) {
       if (session.buildTool === "preview") return previewTabId();
       if (session.buildTool !== "browser") return null;
     }
@@ -74,7 +77,8 @@ export function createPageActions(shell: {
   /** Other open pages. A second tab with the same address has nothing to add. */
   const others = () => {
     const here = tabs.find((t) => t.id === tabId());
-    if (!here) return [];
+    // Nagi's own conversation compares pages, and it is not on screen in Build.
+    if (!here || inBuild()) return [];
     return sortTabs(tabs).filter(
       (t) => t.id !== here.id && urlOf(t) !== NEW_TAB && !samePage(urlOf(t), urlOf(here)),
     );
@@ -94,6 +98,8 @@ export function createPageActions(shell: {
     if (!id) return;
     if (id === session.splitTabId) setFocusedSide("side");
     else if (id === session.activeTabId) setFocusedSide("main");
+    // Next to Build the page goes to the agent that is there.
+    if (inBuild()) return void pageIntoBuild(id, what);
     void prepare(() => askAbout(id, what));
   };
   run = (id, what) => ask(what, id);

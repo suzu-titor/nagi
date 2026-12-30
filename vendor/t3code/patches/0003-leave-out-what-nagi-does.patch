@@ -379,6 +379,39 @@ index 176267c239a9329c67f58084a113a23511113a96..3a568861c3ffd726040c4f7d0657ba95
    for (const direction of [1, -1] as const) {
      const title =
        direction === 1 ? gt`Focus Next Workspace Area` : gt`Focus Previous Workspace Area`;
+diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
+index f22abfb6864ea19f96088ba8937dee3d2a473892..9e370623a548e530a23d61e3ed34da3caa803553 100644
+--- a/apps/web/src/components/CommandPaletteThreadItems.tsx
++++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
+@@ -18,7 +18,7 @@ import { useAtomValue } from "@effect/atom-react";
+ import { useNavigate } from "@tanstack/react-router";
+ import * as Atom from "effect/reactivity/Atom";
+ import { MessageSquareIcon } from "lucide-react";
+-import { createContext, use, useState } from "react";
++import { createContext, use, useState, useSyncExternalStore } from "react";
+ import { useGT, useMessages } from "gt-react";
+ 
+ import {
+@@ -26,6 +26,7 @@ import {
+   deriveProviderInstanceEntries,
+   type ProviderInstanceEntry,
+ } from "../providerInstances";
++import { nagiLeft } from "../nagi/nagi";
+ import { readThreadShell, usePaletteThreadShells } from "../state/entities";
+ import { useEnvironments } from "../state/environments";
+ import { environmentPresentations } from "../state/presentation";
+@@ -154,7 +155,10 @@ function useThreadActionItems(input: {
+   const { activeThread, runThread } = input;
+   const messages = useMessages();
+   const gt = useGT();
+-  const threads = usePaletteThreadShells();
++  const left = useSyncExternalStore(nagiLeft.watch, nagiLeft.read);
++  const shells = usePaletteThreadShells();
++  // What is off Nagi's list keeps its conversations for later, and is nowhere to be found.
++  const threads = left.size === 0 ? shells : shells.filter((one) => !left.has(one.projectId));
+   const { projectEnvironmentLocationById } = useEnvironmentLookups();
+   const providerEntryByEnvironmentAndInstanceId = useAtomValue(
+     providerEntryByEnvironmentAndInstanceIdAtom,
 diff --git a/apps/web/src/components/ProjectFavicon.tsx b/apps/web/src/components/ProjectFavicon.tsx
 index dd80b5277e19d63e26755e35909f1eaeecf09d5d..52e7bab4095893bb2aa95c27684b00c6642efb9f 100644
 --- a/apps/web/src/components/ProjectFavicon.tsx

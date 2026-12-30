@@ -310,10 +310,10 @@ index 0000000000000000000000000000000000000000..4b11393c514d759f6df88f3e4049a6f8
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..c7f735d1a32a791aa69a305655e25c59ab54016f
+index 0000000000000000000000000000000000000000..c4eb0bcd77fb79fa2f0e88e48d6a0d0fb9081a42
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,223 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -331,6 +331,7 @@ index 0000000000000000000000000000000000000000..c7f735d1a32a791aa69a305655e25c59
 +import { setAppearanceMode } from "../hooks/useTheme";
 +import type { AppRouter } from "../router";
 +import { readProjects, readThreadShells } from "../state/entities";
++import { resolveThreadRouteTarget } from "../threadRoutes";
 +import { nagiUsual, nagiWaits } from "./usual";
 +
 +interface Look {
@@ -384,7 +385,9 @@ index 0000000000000000000000000000000000000000..c7f735d1a32a791aa69a305655e25c59
 +  /** A page of this client's own. */
 +  | { readonly at: string }
 +  | { readonly thread: string; readonly draft?: Draft | null }
-+  | { readonly project: string; readonly draft: Draft | null };
++  | { readonly project: string; readonly draft: Draft | null }
++  /** The message box that is on screen, or a new conversation in this project if there is none. */
++  | { readonly here: string; readonly draft: Draft };
 +
 +declare global {
 +  interface Window {
@@ -508,6 +511,11 @@ index 0000000000000000000000000000000000000000..c7f735d1a32a791aa69a305655e25c59
 +async function go(router: AppRouter, place: Place): Promise<void> {
 +  if ("at" in place) return router.navigate({ href: place.at });
 +  if ("project" in place) return open(router, place.project, place.draft);
++  if ("here" in place) {
++    const shown = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
++    if (shown === null) return open(router, place.here, place.draft);
++    return writeInto(shown.kind === "server" ? shown.threadRef : shown.draftId, place.draft);
++  }
 +  const thread = await arrived(() => readThreadShells().find((one) => one.id === place.thread));
 +  if (!thread) return;
 +  await router.navigate({

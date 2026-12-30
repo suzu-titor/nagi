@@ -8,6 +8,32 @@
   margin: 0 0 calc(-1 * var(--desk)) calc(-1 * var(--desk));
   outline: none;
 }
+/* A page of the browser next to it. Its tabs stand over it, as they do along the top in Browse. */
+.t3-row {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.t3-row[data-sidebar="right"] {
+  flex-direction: row-reverse;
+}
+.t3-beside {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.t3-beside > .sh-strip {
+  position: static;
+  flex: none;
+  padding: 0 0 4px;
+}
+/* Which project it is, is said by the list in Build. */
+.t3-beside .pj-chip {
+  display: none;
+}
+.sh[data-page-fullscreen] :is(.t3-page, .t3-beside > .sh-strip) {
+  display: none;
+}
 /* What stands at the window's edge is not covered. */
 .t3-page[data-left] {
   margin-left: 0;

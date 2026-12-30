@@ -65,7 +65,8 @@ export function buildSpaceHandlers(): Handlers {
       if (!page) {
         page = document.createElement("div");
         page.dataset.mockPage = "";
-        page.style.cssText = "position:fixed;z-index:-1;visibility:hidden";
+        // The real one is over the interface while it is up.
+        page.style.cssText = "position:fixed;z-index:4;visibility:hidden";
         // The real one has the switch of modes in it.
         page.onclick = () => void emit("t3:mode", { mode: "browse" });
         document.body.append(page);
