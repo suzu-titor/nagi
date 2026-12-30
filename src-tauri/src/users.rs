@@ -465,7 +465,7 @@ pub fn user_change(
                 return Err(missing);
             }
             folder(root, &id).map_err(|_| missing)?;
-            if !stop && busy(&store).map_err(|_| failed)? {
+            if !stop && (busy(&store).map_err(|_| failed)? || crate::t3::busy(&app)) {
                 return Err("busy");
             }
             // Who was only suggested by the question was not here.

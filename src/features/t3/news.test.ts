@@ -15,9 +15,14 @@ describe("news from Build", () => {
     expect(wording(newsOf(before, now))).toBe("2 conversations in Build finished or need you");
   });
 
+  it("speaks of one that was over before it was seen at work", () => {
+    expect(newsOf([], [thread("a", "done", { createdAt: 5 })], 2).map((t) => t.id)).toEqual(["a"]);
+  });
+
   it("says each thing once, and nothing of what was there at the start or has been read", () => {
     const done = thread("a", "done");
-    expect(newsOf([], [done])).toEqual([]);
+    expect(newsOf(null, [done])).toEqual([]);
+    expect(newsOf([], [done], 2)).toEqual([]);
     expect(newsOf([done], [done])).toEqual([]);
     expect(newsOf([thread("a", "working")], [thread("a", "done", { unread: false })])).toEqual([]);
     expect(wording([thread("a", "question")])).toBe("Has a question: Fix a");

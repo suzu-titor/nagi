@@ -66,7 +66,7 @@ const tab = (id: string, patch: Partial<Tab> = {}): Tab => ({
   ...patch,
 });
 
-const actions = { openWorkspace: vi.fn(), newTab: vi.fn(), closeTab: vi.fn() };
+const actions = { openWorkspace: vi.fn(), newTab: vi.fn(), selectTab: vi.fn(), closeTab: vi.fn() };
 
 function start(changes: Partial<Settings> = {}) {
   setSettings({ ...structuredClone(SETTINGS), ...changes });
@@ -195,6 +195,7 @@ describe("opening and moving around", () => {
       ["new tab seconds", "New tab", "Seconds"],
       ["rail side", "Applications", "Side of the window"],
       ["app rail", "Keyboard", "Show or hide the app rail"],
+      ["mode 1", "Keyboard", "Mode 1 in the sidebar"],
     ] as const) {
       fireEvent.input(searchField(), { target: { value: words } });
       const found = await screen.findByRole("region", { name: category });
@@ -202,6 +203,8 @@ describe("opening and moving around", () => {
         expect(within(found).getByText(row).closest("[data-hit]"), words).toBeTruthy(),
       );
     }
+    // "Mode" also begins "model", but the row of that name is what Enter opens.
+    expect(document.querySelector("[data-active]")?.textContent).toContain("Mode 1 in the sidebar");
   });
 
   it("leads from Performance to the apps that may run in the background", () => {
@@ -508,5 +511,16 @@ describe("starting", () => {
     expect(actions.closeTab.mock.calls).toEqual([["a"], ["c"]]);
     await freshStart(actions);
     expect(actions.newTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("begins with a new tab where all the others are pinned", async () => {
+    setSettings({
+      ...structuredClone(SETTINGS),
+      general: { ...SETTINGS.general, restoreTabs: false },
+    });
+    setTabs(reconcile([tab("a", { pinned: true })]));
+    await freshStart(actions);
+    expect(actions.newTab).toHaveBeenCalledTimes(1);
+    expect(actions.closeTab).not.toHaveBeenCalled();
   });
 });

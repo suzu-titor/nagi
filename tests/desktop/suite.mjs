@@ -107,8 +107,8 @@ export function suite(name) {
       });
       return app;
     },
-    async close() {
-      const code = await app.close();
+    async close(how) {
+      const code = await app.close(how);
       app = null;
       return code;
     },

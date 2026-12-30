@@ -668,3 +668,6 @@
   grid-template-columns: 20px minmax(0, 1fr) auto;
   gap: 10px;
 }
+.se-now {
+  display: contents;
+}

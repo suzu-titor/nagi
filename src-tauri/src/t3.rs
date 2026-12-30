@@ -24,7 +24,7 @@ pub(crate) use ahead::begin as prepare_ahead;
 pub(crate) use asks::{may_search, May};
 pub(crate) use older::bring as bring_older;
 pub(crate) use page::is_copy;
-pub(crate) use server::{close, is_here, projects_changed, Server};
+pub(crate) use server::{busy, close, is_here, projects_changed, require_idle, Server};
 pub(crate) use view::{hide_now, View, VIEW};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +36,13 @@ pub enum ThreadState {
     Question,
     Failed,
     Done,
+}
+
+impl ThreadState {
+    /// Its turn is not over: the agent works, or stands still until it has an answer.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Working | Self::Permission | Self::Question)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +104,8 @@ pub enum Permissions {
 pub enum Place {
     Project,
     Worktree,
+    /// A copy where the project can have one, and its folder where it can't.
+    Apart,
 }
 
 /// Nagi's look, for the page to wear: its tokens by name, as computed values.
@@ -107,12 +116,32 @@ pub struct Look {
     modes: Vec<Mode>,
     /// Projects of another mode of Nagi than the one the person is in, by workspace.
     aside: Vec<String>,
+    /// Projects in Build that are off Nagi's list. The core knows them, and nobody else says so.
+    #[serde(default)]
+    left: Vec<String>,
     /// What waits for the person in a new conversation, as in the settings.
     #[serde(default)]
     waits: Option<String>,
     /// The assistant that is usual in Nagi's settings, by Nagi's name for it.
     #[serde(default)]
     usual: Option<String>,
+    /// The side the person has the sidebar on, and whether it hides itself.
+    #[serde(default)]
+    side: Option<String>,
+    #[serde(default)]
+    hides: bool,
+    /// The sides where something of Nagi's stands beside the page, with a margin of its own.
+    #[serde(default)]
+    flush: Option<String>,
+    /// How large the person has the text, where 1 is the usual size.
+    #[serde(default)]
+    scale: Option<f64>,
+    /// Nothing moves.
+    #[serde(default)]
+    still: bool,
+    /// The model that goes with the usual assistant, if one was chosen.
+    #[serde(default)]
+    model: Option<String>,
 }
 
 /// Another mode of Nagi, for the switch in the page.
@@ -177,6 +206,7 @@ pub fn t3_start(
     model: Option<Model>,
     permissions: Option<Permissions>,
     place: Option<Place>,
+    request: Option<String>,
 ) -> Result<String> {
     check(&attachments)?;
     if message.trim().is_empty() && attachments.is_empty() {
@@ -186,7 +216,7 @@ pub fn t3_start(
     let project = server::project_for(&app, &workspace_id)?;
     let body = json!({
         "projectId": project, "title": title, "message": message, "attachments": attachments,
-        "model": model, "permissions": permissions, "place": place,
+        "model": model, "permissions": permissions, "place": place, "request": request,
     });
     let answer = server::post(&live, "/api/nagi/launch", &body)?;
     started(&answer)
@@ -205,6 +235,17 @@ fn started(answer: &Value) -> Result<String> {
             "Build did not start the conversation. Try again.".into(),
         )),
     }
+}
+
+/// An assistant was set up. Build learns of it without starting again.
+pub(crate) fn assistants_changed(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || server::add_assistants(&app));
+}
+
+/// The window Build's page is in, if `page` is what that page is called.
+pub(crate) fn window_of(app: &AppHandle, page: &str) -> Option<String> {
+    (page == view::VIEW).then(|| view::host(app)).flatten()
 }
 
 /// A scheduled task of Nagi, as its conversation in Build is.
@@ -263,6 +304,7 @@ pub fn start_task(app: &AppHandle, task: &str, start: TaskStart) -> Result<()> {
             }),
             Some(start.permissions),
             Some(start.place),
+            None,
         )?,
     };
     server::remember_task(app, task, &thread);
@@ -326,6 +368,7 @@ pub fn t3_go(
     thread_id: Option<String>,
     workspace_id: Option<String>,
     draft: Option<Draft>,
+    here: Option<bool>,
 ) -> Result<()> {
     if let Some(draft) = &draft {
         check(&draft.attachments)?;
@@ -335,7 +378,13 @@ pub fn t3_go(
         (None, Some(workspace)) => {
             server::reach(&app)?;
             let project = server::project_for(&app, &workspace)?;
-            json!({ "project": project, "draft": draft })
+            // Into the message box that is on screen, whichever conversation it is in.
+            let place = if here == Some(true) && draft.is_some() {
+                "here"
+            } else {
+                "project"
+            };
+            json!({ place: project, "draft": draft })
         }
         (None, None) => return Ok(()),
     };
@@ -357,6 +406,21 @@ pub fn t3_assistant(app: AppHandle, provider: String) -> Result<()> {
     Ok(())
 }
 
+/// Has Build show a page of its own settings.
+#[tauri::command(async)]
+pub fn t3_settings(app: AppHandle, page: String) -> Result<()> {
+    if page.is_empty() || !page.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+        return Err(AppError::Invalid("There is no such page.".into()));
+    }
+    view::go(&app, &json!({ "at": format!("/settings/{page}") }));
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn t3_ready(app: AppHandle) -> bool {
+    view::is_ready(&app)
+}
+
 #[tauri::command(async)]
 pub fn t3_show(app: AppHandle, window: tauri::Window, bounds: Bounds, under: bool) -> Result<bool> {
     view::show(&app, &window, bounds, under)
@@ -375,6 +439,11 @@ pub fn t3_hide(app: AppHandle, window: tauri::Window) -> Result<()> {
 #[tauri::command(async)]
 pub fn t3_sidebar(app: AppHandle) {
     view::toggle_sidebar(&app);
+}
+
+#[tauri::command(async)]
+pub fn t3_peek(app: AppHandle, out: bool) {
+    view::peek(&app, out);
 }
 
 #[tauri::command(async)]

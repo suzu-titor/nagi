@@ -15,13 +15,23 @@ import { conversationInSight } from "../conversation/seen";
 import { handoffs } from "../handoff/state";
 import { settingsOpen } from "../settings/state";
 import { attempt } from "../shell/data";
-import { goToLayout } from "../shell/navigate";
+import { goToLayout, showInBuild } from "../shell/navigate";
 import { comesToCorner } from "../shell/requests";
 import { runCombo } from "../shell/shortcuts";
+import { pageBeside } from "../shell/view";
 import { nagiInFront } from "../windows/sight";
 import { followLook } from "./look";
 import { newsOf, wording } from "./news";
-import { attachT3, isNewTo, listThreads, newBuild, openPagesWith, openThread } from "./state";
+import {
+  attachT3,
+  forgetSent,
+  isNewTo,
+  knownThreads,
+  listThreads,
+  newBuild,
+  openPagesWith,
+  openThread,
+} from "./state";
 
 const inSight = () => session.layout === "build" && !settingsOpen() && !!workspace();
 
@@ -32,11 +42,6 @@ const cardInSight = (threadId: string) =>
     (h) =>
       h.detail.serviceId === threadId && !!h.fromThreadId && conversationInSight(h.fromThreadId),
   );
-
-async function show(threadId: string) {
-  if (!goToLayout("build")) return;
-  await openThread(threadId);
-}
 
 interface Options {
   openTab: (url: string) => unknown;
@@ -60,6 +65,8 @@ async function showPageOf(asked: { threadId: string; path: string }, options: Op
 
 /** Call once, in the main window, which is the one with Build's page. */
 export function useBuild(options: Options): void {
+  const started = Date.now();
+  forgetSent();
   followLook();
   openPagesWith((asked) => showPageOf(asked, options));
   onCleanup(() => openPagesWith(null));
@@ -83,10 +90,13 @@ export function useBuild(options: Options): void {
   );
   // Back at a page whose files were changed meanwhile, such as by an undo, it is as they are now.
   createEffect(
-    on([() => session.layout, () => session.activeTabId], ([layout, id]) => {
-      const url = tabs.find((tab) => tab.id === id)?.url;
-      if (layout === "browse" && url?.startsWith("http://127.0.0.1:")) freshen(url);
-    }),
+    on(
+      [() => session.layout === "browse" || pageBeside(), () => session.activeTabId],
+      ([seen, id]) => {
+        const url = tabs.find((tab) => tab.id === id)?.url;
+        if (seen && url?.startsWith("http://127.0.0.1:")) freshen(url);
+      },
+    ),
   );
   // Someone who went there without the button has no use for it any more.
   const [spoken, setSpoken] = createSignal<string[]>([]);
@@ -96,13 +106,13 @@ export function useBuild(options: Options): void {
     dismissKey("build");
   });
   createEffect(
-    on(listThreads, (now, before) => {
-      const news = newsOf(before ?? [], now);
+    on(knownThreads, (now, before) => {
+      const news = newsOf(before ?? null, now ?? [], started);
       const [first] = news;
       if (!first || !newBuild() || !settings()?.ai.notices) return;
       const open = () =>
         void attempt("Couldn't open that conversation", () =>
-          show((news.find((one) => !cardInSight(one.id)) ?? first).id),
+          showInBuild((news.find((one) => !cardInSight(one.id)) ?? first).id),
         );
       // What asks comes to the corner by itself, and can be answered there.
       const cornered = (one: T3Thread) => (one.asks?.length ?? 0) > 0 && comesToCorner();
@@ -132,6 +142,14 @@ export function useBuild(options: Options): void {
       });
     }),
   ];
+  onCleanup(() => {
+    for (const stop of stops) void stop.then((off) => off());
+  });
+}
+
+/** The same for every other window. The main one follows the news, the look and the tabs. */
+export function useBuildAside(): void {
+  const stops = [attachT3(), listen("t3:shortcut", ({ combo }) => void runCombo(combo))];
   onCleanup(() => {
     for (const stop of stops) void stop.then((off) => off());
   });

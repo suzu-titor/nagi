@@ -21,7 +21,8 @@ vi.mock("../../lib/ipc", () => ({
 
 const { setRuntime, setSettings } = await import("../../lib/app-state");
 const { SETTINGS } = await import("../../lib/settings");
-const { attachFind, closeFind, findStep, openFind } = await import("./find");
+const { attachFind, closeFind, findStep, openFind, pageMoved } = await import("./find");
+const { setCovered } = await import("./on-screen");
 const { FindBar } = await import("./FindBar");
 const { zoomed, zoomPage } = await import("./zoom");
 
@@ -36,6 +37,12 @@ const page = (over: Partial<TabRuntime> = {}) =>
   }) as TabRuntime;
 const sent = (command: string) => core.calls.filter(([c]) => c === command).map(([, args]) => args);
 const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Find in page" });
+/** What the core says of the page, as `attachBrowserEvents` takes it in. */
+const moves = (over: Partial<TabRuntime>) => {
+  const now = page(over);
+  pageMoved(now);
+  setRuntime("t", now);
+};
 const found = (count: number, at: number) =>
   core.heard["browser:find"]?.({ tabId: "t", count, at });
 
@@ -109,13 +116,32 @@ describe("finding on a page", () => {
     openFind("t");
     type("tide");
     const before = sent("browser_find").length;
-    setRuntime("t", "loading", true);
-    setRuntime("t", "loading", false);
+    moves({ loading: true });
+    moves({ loading: false, url: "https://a.example/x#part" });
     expect(sent("browser_find")).toHaveLength(before + 1);
-    setRuntime("t", { loading: true, url: "https://a.example/other" });
-    setRuntime("t", "loading", false);
+    moves({ loading: true, url: "https://a.example/other" });
+    moves({ loading: false, url: "https://a.example/other" });
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(sent("browser_focus")).toEqual([]);
+  });
+
+  it("follows a page that loads while another tab is looked at", () => {
+    const { unmount } = render(() => <FindBar tabId="t" />);
+    openFind("t");
+    type("tide");
+    unmount();
+    moves({ loading: true });
+    moves({ loading: false, url: "https://a.example/other" });
+    render(() => <FindBar tabId="t" />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("looks for nothing behind an app that fills the window", () => {
+    render(() => <FindBar tabId="t" />);
+    setCovered(true);
+    expect(openFind("t")).toBe(false);
+    setCovered(false);
+    expect(openFind("t")).toBe(true);
   });
 
   it("zooms the page in sight, and names a size only when it is not the usual one", () => {

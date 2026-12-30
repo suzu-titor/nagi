@@ -1,7 +1,7 @@
 import { createSignal, type JSX, onCleanup, onMount, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 import { place as placeUnder } from "./menu-place";
-import { leave } from "./motion";
+import { comesBack, leave } from "./motion";
 import { cutPages, holdOverlay } from "./overlay";
 
 /** A small sheet under the button that opened it. It leaves on Escape or a press elsewhere. */
@@ -70,6 +70,7 @@ export function Popover(props: {
   };
 
   onMount(() => {
+    comesBack(root);
     place();
     if (!quiet) root.focus();
     const outside = (e: Event) => {

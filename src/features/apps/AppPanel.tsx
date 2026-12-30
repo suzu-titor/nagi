@@ -8,7 +8,7 @@ import { appMenu } from "./menu";
 import {
   answer,
   appById,
-  asks,
+  askOf,
   changeApp,
   closePanel,
   live,
@@ -107,7 +107,7 @@ export function AppPanel(props: { id: string }) {
             />
             <IconButton icon="close" label="Close panel" onClick={closePanel} />
           </header>
-          <Show when={asks[props.id]}>
+          <Show when={askOf(props.id)}>
             {(ask) => (
               <div class="ap-ask" role="alert">
                 <p>

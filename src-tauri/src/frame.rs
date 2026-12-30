@@ -503,6 +503,16 @@ pub struct Hole {
     pub radius: f64,
     /// Physical pixels to one of the interface's.
     pub scale: f64,
+    /// The side it came in from, where its corners are square.
+    #[serde(default)]
+    pub flat: Option<Flat>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Flat {
+    Left,
+    Right,
 }
 
 impl Hole {
@@ -519,6 +529,29 @@ impl Hole {
         let some = area.right > area.left && area.bottom > area.top;
         some.then_some((area, at(self.radius.clamp(0.0, 64.0))))
     }
+
+    /// The same as what is cut out: one area, and a square one over its flat side.
+    fn cuts(&self) -> Vec<(Area, i32)> {
+        let Some((area, radius)) = self.area() else {
+            return Vec::new();
+        };
+        let reach = radius.min(area.right - area.left);
+        let square = self.flat.map(|flat| match flat {
+            Flat::Left => Area {
+                right: area.left + reach,
+                ..area
+            },
+            Flat::Right => Area {
+                left: area.right - reach,
+                ..area
+            },
+        });
+        let square = square.filter(|_| radius > 0).map(|area| (area, 0));
+        [Some((area, radius)), square]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
 }
 
 /// The openings in each window that has any, each with what it is for, and the pages that are cut.
@@ -528,13 +561,16 @@ struct Holes {
     cut: HashSet<String>,
 }
 
-/// Something that came by itself and the sticky note can be over a page at the same time.
+/// Something that came by itself, the sticky note, the sidebar and the rail of apps can be over a
+/// page at the same time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HoleFor {
     #[default]
     Sheet,
     Note,
+    Sidebar,
+    Apps,
 }
 
 impl Holes {
@@ -571,15 +607,34 @@ pub fn frame_hole(window: Window, hole: Option<Hole>, of: Option<HoleFor>) {
     }
     let app = window.app_handle();
     for id in pages {
-        if windowing::window_of(app, &id) == window.label() {
+        if host_of(app, &id) == window.label() {
             cut(app, &id);
         }
     }
 }
 
+/// Makes every page of a window whole again, when the interface that cut them has gone.
+pub(crate) fn close_holes(app: &AppHandle, window: &str) {
+    let pages = {
+        let mut holes = lock_hole();
+        if holes.open.remove(window).is_none() {
+            return;
+        }
+        holes.cut.clone()
+    };
+    for id in pages {
+        cut(app, &id);
+    }
+}
+
+/// Which window a page is in, also Build's, which is no tab.
+pub(crate) fn host_of(app: &AppHandle, page: &str) -> String {
+    crate::t3::window_of(app, page).unwrap_or_else(|| windowing::window_of(app, page))
+}
+
 /// Gives one page the openings there are now in its window, or makes it whole again.
 fn cut(app: &AppHandle, id: &str) {
-    let window = windowing::window_of(app, id);
+    let window = host_of(app, id);
     let open: Vec<_> = {
         let mut holes = lock_hole();
         let open = holes.open.get(&window).cloned().unwrap_or_default();
@@ -588,7 +643,7 @@ fn cut(app: &AppHandle, id: &str) {
         } else {
             holes.cut.insert(id.to_owned());
         }
-        open.iter().filter_map(|(_, h)| h.area()).collect()
+        open.iter().flat_map(|(_, h)| h.cuts()).collect()
     };
     #[cfg(windows)]
     {
@@ -610,10 +665,29 @@ fn cut(app: &AppHandle, id: &str) {
     let _ = (app, open);
 }
 
+/// Says when a page that was shown under the interface has drawn itself and can come up.
+#[tauri::command(async)]
+pub fn frame_painted(app: AppHandle, id: String) -> bool {
+    #[cfg(windows)]
+    if let Some(page) = native_page(&app, &id) {
+        return crate::browser::painted(&page);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, id);
+    false
+}
+
+/// Asked by the window a page is in. One that has just lost it to another window is late, and
+/// must not lower it there.
+#[tauri::command(async)]
+pub fn frame_under(app: AppHandle, window: Window, id: String, under: bool) -> bool {
+    let here = window_with(&app, &id).is_some_and(|w| w.label() == window.label());
+    here && slide_under(app, id, under)
+}
+
 /// Slides a page under the interface, or back over it. Under it, the page goes on and keeps
 /// what it shows, so it is whole again at once. A page that was hidden comes back empty first.
-#[tauri::command(async)]
-pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
+pub(crate) fn slide_under(app: AppHandle, id: String, under: bool) -> bool {
     #[cfg(windows)]
     if let (Some(page), Some(window)) = (native_page(&app, &id), window_with(&app, &id)) {
         // It may have been placed or moved while it was under the interface.
@@ -658,6 +732,14 @@ pub fn frame_under(app: AppHandle, id: String, under: bool) -> bool {
     #[cfg(not(windows))]
     let _ = (app, id, under);
     false
+}
+
+/// Forgets what was noted about a tab that is closed for good.
+pub(crate) fn forget_corners(app: &AppHandle, id: &str) {
+    drop_corners(app, id);
+    let mut sheets = sheets();
+    sheets.of.remove(id);
+    sheets.laid.remove(id);
 }
 
 /// Takes a page's corners away with the page.
@@ -708,20 +790,31 @@ pub(crate) unsafe fn watch_page(
             if let Some(sender) = sender {
                 let mut on = BOOL::default();
                 sender.ContainsFullScreenElement(&mut on)?;
-                windowing::tell_about(
-                    &app,
-                    &tab,
-                    "frame:page-fullscreen",
-                    PageFullscreen {
-                        tab_id: tab.clone(),
-                        on: on.as_bool(),
-                    },
-                );
+                let (app, tab, on) = (app.clone(), tab.clone(), on.as_bool());
+                // Not in the callback, where asking for the window again could wait for this.
+                std::thread::spawn(move || page_fills(&app, tab, on));
             }
             Ok(())
         })),
         &mut 0,
     )
+}
+
+/// A page of Nagi's tells the interface of the window it is in, wherever that is now. An app in a
+/// window of its own has no interface around it, so its window follows by itself.
+#[cfg(windows)]
+fn page_fills(app: &AppHandle, tab: String, on: bool) {
+    if let Some(window) = crate::apps::own_window(app, &tab) {
+        let _ = window.set_fullscreen(on);
+        return;
+    }
+    let host = host_of(app, &tab);
+    windowing::tell_window(
+        app,
+        &host,
+        "frame:page-fullscreen",
+        PageFullscreen { tab_id: tab, on },
+    );
 }
 
 #[cfg(test)]
@@ -946,6 +1039,7 @@ mod tests {
             height: 10.0,
             radius: 0.0,
             scale: 1.0,
+            flat: None,
         };
         let mut holes = Holes::default();
         assert!(holes.set("main", HoleFor::Note, Some(hole(1.0))));
@@ -970,6 +1064,7 @@ mod tests {
             height: 20.0,
             radius: 8.0,
             scale,
+            flat: None,
         };
         let (area, radius) = hole(100.0, 1.5).area().unwrap();
         let sides = [area.left, area.top, area.right, area.bottom];
@@ -977,5 +1072,39 @@ mod tests {
         assert_eq!(hole(0.0, 1.0).area(), None);
         assert_eq!(hole(-5.0, 1.0).area(), None);
         assert_eq!(hole(f64::NAN, 1.0).area(), None);
+    }
+
+    #[test]
+    fn an_opening_is_square_where_it_slides_in_from() {
+        let hole = |flat, width| Hole {
+            x: 100.0,
+            y: 0.0,
+            width,
+            height: 50.0,
+            radius: 20.0,
+            scale: 1.0,
+            flat,
+        };
+        let sides = |flat, width| {
+            let cuts = hole(flat, width).cuts();
+            cuts.iter()
+                .map(|(a, radius)| (a.left, a.right, *radius))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sides(None, 80.0), [(100, 180, 20)]);
+        assert_eq!(
+            sides(Some(Flat::Left), 80.0),
+            [(100, 180, 20), (100, 120, 0)]
+        );
+        assert_eq!(
+            sides(Some(Flat::Right), 80.0),
+            [(100, 180, 20), (160, 180, 0)]
+        );
+        // Barely out, it reaches no further than it is.
+        assert_eq!(
+            sides(Some(Flat::Right), 6.0),
+            [(100, 106, 20), (100, 106, 0)]
+        );
+        assert!(sides(Some(Flat::Left), 0.0).is_empty());
     }
 }

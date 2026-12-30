@@ -609,10 +609,10 @@ index 0000000000000000000000000000000000000000..ef1c59e9010e7a038b6c90cd3db15b3c
 +}
 diff --git a/apps/server/src/nagi/http.ts b/apps/server/src/nagi/http.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f55c72bacc
+index 0000000000000000000000000000000000000000..d62dead05bb2890b0d50de1929d6109a0f15fd41
 --- /dev/null
 +++ b/apps/server/src/nagi/http.ts
-@@ -0,0 +1,597 @@
+@@ -0,0 +1,628 @@
 +/**
 + * The routes Nagi's core calls: projects kept the same on both sides, threads started and followed
 + * while no page is open, older conversations brought in, and Nagi's look. Each needs the secret
@@ -623,6 +623,7 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 +import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
 +import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
++import type { Project } from "@t3tools/contracts/project";
 +import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 +import {
 +  isListedThreadLineage,
@@ -631,6 +632,8 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 +import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 +import type { ServerProvider } from "@t3tools/contracts/server";
++import type { ServerSettings as ServerSettingsValues } from "@t3tools/contracts/settings";
++import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 +import * as DateTime from "effect/DateTime";
 +import * as Effect from "effect/Effect";
 +import * as FileSystem from "effect/FileSystem";
@@ -651,6 +654,7 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 +import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 +import * as ProjectService from "../project/ProjectService.ts";
++import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 +import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 +import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 +import * as ServerSettings from "../serverSettings.ts";
@@ -869,12 +873,17 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +  // The same folder may be here already, from an import: that project is the one to use.
 +  const there = yield* projects.getByWorkspaceRoot(change.path);
 +  if (Option.isSome(there)) return { id: there.value.id };
-+  const made = yield* projects.create({
-+    commandId,
-+    projectId: change.id,
-+    title: change.title,
-+    workspaceRoot: change.path,
-+  });
++  const create = (projectId: ProjectId) =>
++    projects.create({
++      commandId: CommandId.make(`nagi:${NodeCrypto.randomUUID()}`),
++      projectId,
++      title: change.title,
++      workspaceRoot: change.path,
++    });
++  // One that was removed here keeps its id for good, so the folder comes back under a new one.
++  const made = yield* create(change.id).pipe(
++    Effect.catch(() => create(ProjectId.make(NodeCrypto.randomUUID()))),
++  );
 +  return { id: made.id };
 +});
 +
@@ -894,7 +903,10 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +    Schema.Struct({ provider: Schema.String, model: Schema.NullOr(Schema.String) }),
 +  ),
 +  permissions: Schema.NullOr(Schema.Literals(["ask", "edits", "full"])),
-+  place: Schema.NullOr(Schema.Literals(["project", "worktree"])),
++  /** "apart" is a copy where the project can have one, and its folder where it can't. */
++  place: Schema.NullOr(Schema.Literals(["project", "worktree", "apart"])),
++  /** Names this one request, so that asking again after a lost answer starts nothing twice. */
++  request: Schema.optional(Schema.NullOr(Schema.String)),
 +});
 +
 +/**
@@ -1001,6 +1013,20 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +  }
 +}
 +
++/** Where a new conversation works: as this project has it, then its t3.json, then the usual. */
++const usualPlace = Effect.fn("nagi.usualPlace")(function* (
++  settings: ServerSettingsValues,
++  project: Option.Option<Project>,
++) {
++  if (Option.isNone(project)) return "project" as const;
++  const { id, workspaceRoot } = project.value;
++  const file = yield* (yield* T3ProjectFileLoader.make).load(workspaceRoot);
++  const own = resolveProjectSettings(settings, id, project.value, Option.getOrNull(file));
++  return own.settings.defaultThreadEnvMode === "worktree"
++    ? ("worktree" as const)
++    : ("project" as const);
++});
++
 +const launch = Effect.fn("nagi.launch")(function* (input: typeof Launch.Type) {
 +  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
 +  const launches = yield* ThreadLaunchService.ThreadLaunchService;
@@ -1010,11 +1036,16 @@ index 0000000000000000000000000000000000000000..63e10748b61baa87e511678166f7b8f5
 +      ? { problem: "no-agent" as const }
 +      : yield* notReady(input.model.provider);
 +  }
-+  const threadId = ThreadId.make(NodeCrypto.randomUUID());
++  const threadId = ThreadId.make(input.request ?? NodeCrypto.randomUUID());
++  if (input.request) {
++    const threads = yield* ThreadManagementService.ThreadManagementService;
++    const shell = yield* yield* threads.readShellSnapshot({ location: "active" });
++    if (shell.threads.some((one) => one.id === threadId)) return { threadId };
++  }
 +  const commandId = CommandId.make(`nagi:${threadId}`);
-+  const wanted =
-+    input.place ?? (settings.defaultThreadEnvMode === "worktree" ? "worktree" : "project");
 +  const project = yield* (yield* ProjectService.ProjectService).getById(input.projectId);
++  const wanted =
++    input.place === "apart" ? "worktree" : (input.place ?? (yield* usualPlace(settings, project)));
 +  const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
 +  const hasGit =
 +    wanted === "worktree" &&

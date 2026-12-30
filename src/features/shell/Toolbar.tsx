@@ -4,6 +4,7 @@ import { tabsOnly } from "../../lib/windows";
 import { Icon, IconButton } from "../../ui";
 import { openTrail } from "../browser/trail";
 import { ManagerButton } from "../passwords/ManagerButton";
+import { PlayingButton } from "../player/PlayingButton";
 import { DownloadsButton } from "../settings/downloads/DownloadsButton";
 import { AddressField } from "./AddressField";
 import { BackgroundButton } from "./BackgroundButton";
@@ -15,9 +16,8 @@ import { arrangement } from "./view";
 
 type Press = MouseEvent & { currentTarget: HTMLElement };
 
-/** Browse and Research: moving through pages, the address, and what opens beside the page. */
-export function Toolbar(props: {
-  shell: ShellController;
+/** What the mode on screen has the bar say and do. */
+export interface Bar {
   narrow: boolean;
   railOpen: boolean;
   splitOn: boolean;
@@ -27,16 +27,25 @@ export function Toolbar(props: {
   onNotebook: () => void;
   onAsk: () => void;
   onMore: (e: Press) => void;
-}) {
+  /** Build has its conversation where the others have Ask, and one page beside it. */
+  build?: { ready: boolean; beside: boolean; fits: boolean; page: boolean };
+}
+
+/** One for every mode: moving through pages, the address, and what opens beside the page. */
+export function Toolbar(props: Bar & { shell: ShellController }) {
   const shown = (item: ToolbarItem) => arrangement().toolbar.includes(item);
   const mirrored = () => sidebarSide(arrangement()) === "right";
   /** Stands at the sidebar's own end of the bar. */
   const railButton = () => (
     <IconButton
       icon="rail"
-      label={props.railOpen ? "Hide sidebar" : "Show sidebar"}
-      aria-expanded={props.railOpen}
-      aria-controls="nagi-rail"
+      label={
+        props.build ? "Show or hide sidebar" : props.railOpen ? "Hide sidebar" : "Show sidebar"
+      }
+      aria-expanded={props.build ? undefined : props.railOpen}
+      aria-controls={props.build ? undefined : "nagi-rail"}
+      data-rail-toggle=""
+      disabled={props.build && !props.build.ready}
       onClick={() => props.shell.toggleRail()}
     />
   );
@@ -89,6 +98,18 @@ export function Toolbar(props: {
         onToggleBookmark={() => void props.shell.toggleBookmark()}
       />
       <div class="sh-tools" data-end>
+        {/* Build has fewer buttons here. Their room stays, so the address is where it always is. */}
+        <Show when={props.build && !props.narrow}>
+          <span
+            class="sh-room"
+            data-notebook={shown("notebook") ? "" : undefined}
+            data-ask={shown("ask") && !props.build?.page ? "" : undefined}
+            data-split={shown("split") && !props.build?.fits ? "" : undefined}
+          />
+        </Show>
+        <Show when={props.build}>
+          <PlayingButton actions={props.shell.actions} onSelectTab={props.shell.selectTab} />
+        </Show>
         <Show when={!tabsOnly()}>
           <BackgroundButton actions={props.shell.actions} />
         </Show>
@@ -99,16 +120,22 @@ export function Toolbar(props: {
         <Show when={!props.narrow}>
           <NoteButton />
         </Show>
-        <Show when={!props.narrow && shown("split")}>
+        <Show when={!props.narrow && (props.build ? props.build.fits : shown("split"))}>
           <IconButton
             icon="split"
-            label={props.splitOn ? "Close split view" : "Split view"}
+            label={
+              props.build
+                ? `${props.build.beside ? "Hide the" : "Show a"} page beside Build`
+                : props.splitOn
+                  ? "Close split view"
+                  : "Split view"
+            }
             keys={keysOf("split")}
-            pressed={props.splitOn}
+            pressed={props.build ? props.build.beside : props.splitOn}
             onClick={() => props.onSplit()}
           />
         </Show>
-        <Show when={!props.narrow && shown("notebook")}>
+        <Show when={!props.narrow && !props.build && shown("notebook")}>
           <IconButton
             icon="notebook"
             label="Notebook"
@@ -116,18 +143,22 @@ export function Toolbar(props: {
             onClick={() => props.onNotebook()}
           />
         </Show>
-        <Show when={!props.narrow && shown("ask")}>
+        <Show when={!props.narrow && (props.build ? props.build.page : shown("ask"))}>
           <button
             type="button"
             class="ui-icon-button sh-ask-btn"
-            aria-label="Ask Nagi"
-            aria-pressed={props.askOpen}
-            title={`Ask Nagi (${keysOf("ask")})`}
+            aria-label={props.build ? "Add this page to your message" : "Ask Nagi"}
+            aria-pressed={props.build ? undefined : props.askOpen}
+            title={
+              props.build
+                ? "Adds what you selected, or the whole page, to your message in Build"
+                : `Ask Nagi (${keysOf("ask")})`
+            }
             onClick={() => props.onAsk()}
           >
-            <Icon name="agent" />
+            <Icon name={props.build ? "plus" : "agent"} />
             <span class="sh-ask-label" aria-hidden="true">
-              Ask
+              {props.build ? "Add" : "Ask"}
             </span>
           </button>
         </Show>

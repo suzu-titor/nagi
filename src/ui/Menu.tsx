@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Icon, type IconName } from "./Icon";
 import { type Anchor, type Box, heading, type Point, place, type Spot } from "./menu-place";
-import { leave } from "./motion";
+import { comesBack, leave } from "./motion";
 import { holdOverlay } from "./overlay";
 import { createTypeahead } from "./typeahead";
 
@@ -169,6 +169,7 @@ function Panel(props: {
 
   onMount(() => {
     props.register(root);
+    if (props.depth === 0) comesBack(root);
     const anchor = props.anchor();
     if (!anchor) return;
     // Not the box on screen, which is smaller while the menu grows into place.

@@ -6,6 +6,7 @@ import type { PlayingMedia, Tab, TabRuntime } from "../../lib/contracts";
 import { comesOnScreen } from "../browser/on-screen";
 import type { ShellActions } from "../shell/types";
 import { Player } from "./Player";
+import { PlayingButton } from "./PlayingButton";
 import { attachPlayer, clock, dismiss, now, placeOf, refresh } from "./state";
 
 const core = vi.hoisted(() => ({
@@ -161,4 +162,19 @@ it("ignores a reply from a tab that has closed", async () => {
   reply(song("Too late"));
   await new Promise((done) => setTimeout(done, 10));
   expect(now()).toBeNull();
+});
+
+it("is a button over Build, whose card never opens by itself", async () => {
+  cleanup();
+  render(() => <PlayingButton actions={{} as ShellActions} onSelectTab={go} />);
+  tell("radio", true);
+  const button = () => screen.findByRole("button", { name: "Now playing: Harbour song" });
+  fireEvent.click(await button());
+  fireEvent.click(await screen.findByRole("button", { name: "Stop playing" }));
+  await waitFor(() => expect(card()).toBeNull());
+  tell("radio", false);
+  core.plays.radio = song("Harbour song");
+  tell("radio", true);
+  await button();
+  expect(card()).toBeNull();
 });

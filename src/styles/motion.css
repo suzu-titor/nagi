@@ -349,3 +349,41 @@
 .sh {
   overflow: clip;
 }
+
+/* What each part leaves out for reduced motion, for those who chose it here. */
+:root[data-motion="less"] .bf-tab,
+:root[data-motion="less"] .bf-tab-x,
+:root[data-motion="less"] .bf-surface-row {
+  transition: none;
+}
+:root[data-motion="less"] .dictation[data-phase="listening"]::after {
+  transform: none;
+  opacity: calc(0.25 + 0.75 * var(--level));
+}
+:root[data-motion="less"] .ho-pages li {
+  animation: none;
+}
+:root[data-motion="less"] .bag-art,
+:root[data-motion="less"] .bag-book:hover .bag-art,
+:root[data-motion="less"] .bag-book:focus-visible .bag-art,
+:root[data-motion="less"] .bag-book:hover .out-page {
+  transition: none;
+  transform: none;
+}
+:root[data-motion="less"] .rl-hover-actions,
+:root[data-motion="less"] .rl-icon-btn,
+:root[data-motion="less"] .rl-row,
+:root[data-motion="less"] .rl-shelf-head {
+  transition: none;
+}
+:root[data-motion="less"] .wn-switch .ui-segmented [data-state="held"] {
+  scale: none;
+}
+
+/* A change of theme fades as one picture. Nothing in it fades by itself meanwhile. */
+:root[data-crossing],
+:root[data-crossing] *,
+:root[data-crossing] *::before,
+:root[data-crossing] *::after {
+  transition: none !important;
+}

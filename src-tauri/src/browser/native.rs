@@ -601,17 +601,18 @@ pub(super) fn eval_isolated(
         .cloned()
         .unwrap_or(Value::Null))
 }
+/// Waits until a page that comes back has drawn itself, and says whether it has. That takes two
+/// frames, where a picture of a large page takes half a second. It is never waited for long.
+pub(crate) fn painted(w: &Webview) -> bool {
+    const TWO_FRAMES: &str =
+        "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))";
+    let params = json!({ "expression": TWO_FRAMES, "awaitPromise": true, "returnByValue": true });
+    let deadline = Instant::now() + Duration::from_millis(250);
+    call_cdp(w, "Runtime.evaluate", &params, deadline, 4096).is_ok()
+}
+/// What a page looks like now. Something waits for it each time, and a PNG of a large page takes
+/// ten times as long as this.
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
-    picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, "png")
-}
-pub(crate) fn keepsake(w: &Webview) -> Result<Option<String>> {
-    picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, "jpeg")
-}
-fn picture(
-    w: &Webview,
-    format: COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT,
-    kind: &str,
-) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     dispatch(w, move |_, core| unsafe {
         let Some(stream) = SHCreateMemStream(None) else {
@@ -619,7 +620,7 @@ fn picture(
         };
         let output = stream.clone();
         core.CapturePreview(
-            format,
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
             &stream,
             &CapturePreviewCompletedHandler::create(Box::new(move |status| {
                 status?;
@@ -643,7 +644,7 @@ fn picture(
     Ok(rx
         .recv_timeout(Duration::from_millis(650))
         .ok()
-        .map(|bytes| format!("data:image/{kind};base64,{}", STANDARD.encode(bytes))))
+        .map(|bytes| format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes))))
 }
 pub(crate) unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
     let _ = stream.Seek(0, STREAM_SEEK_SET, None);
@@ -1277,8 +1278,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
                     COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
                         | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
                 ) {
-                    let mut key = 0;
-                    a.VirtualKey(&mut key)?;
+                    let key = crate::keys::key_of(&a)?;
                     let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
                     // Ctrl with the right Alt is AltGr, which types characters.
                     let altgr = down(VK_CONTROL) && down(VK_RMENU);

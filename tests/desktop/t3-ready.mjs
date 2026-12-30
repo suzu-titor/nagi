@@ -105,7 +105,9 @@ part("t3-ready", async ({ run, ui, step }) => {
       // After a start Nagi looks at each assistant first, and the interface knows them only then.
       const { length } = await run.app.invoke("agent_providers");
       assert.ok(length > 0);
-      await ui.layout("Browse").click();
+      // Build itself is there after the second start, with the modes in its own page.
+      if (theme === "light") await ui.layout("Browse").click();
+      else await (await b.page()).getByRole("radio", { name: "Browse" }).click();
       await ui.showConversation();
       await ui.newConversation();
       const words = "build me a page about herbs";
@@ -141,7 +143,6 @@ part("t3-ready", async ({ run, ui, step }) => {
     await run.app.ui
       .getByRole("button", { name: `Resume ${project.name}`, exact: true })
       .click({ timeout: 60_000 });
-    await ui.layout("Build").click();
     await run.app.invoke("t3_go", { workspaceId: project.id });
     const page = await b.shown();
     await page.getByText("Supervised").first().waitFor();

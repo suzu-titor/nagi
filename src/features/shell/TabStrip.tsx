@@ -50,13 +50,18 @@ export function TabStrip(props: {
       inline: "nearest",
     });
   createEffect(
-    on([() => shownTabs().length, focusedTabId, () => arrangement().compactTabs], () =>
-      queueMicrotask(() => {
-        measure();
-        reveal();
-      }),
+    on(
+      [() => shownTabs().length, focusedTabId, () => arrangement().compactTabs],
+      ([count, id], before) =>
+        queueMicrotask(() => {
+          measure();
+          // One closed elsewhere in the strip is no reason to leave the place looked at.
+          if (!before || before[1] !== id || count > before[0]) reveal();
+        }),
     ),
   );
+  // The button for all of them takes its room from the tabs, the one in use among them.
+  createEffect(on(over, (now) => now && queueMicrotask(reveal), { defer: true }));
   const all = (e: MouseEvent & { currentTarget: HTMLElement }) =>
     openMenu(
       e.currentTarget,

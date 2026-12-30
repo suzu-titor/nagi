@@ -1,6 +1,6 @@
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionState, Workspace } from "./contracts";
+import type { SessionState, Tab, Workspace } from "./contracts";
 import { defaultSession } from "./session";
 
 vi.mock("./ipc", () => ({
@@ -17,11 +17,15 @@ vi.mock("./ipc", () => ({
 }));
 
 import {
+  closingTabs,
   flushSession,
   openWorkspace,
   session,
   setSession,
+  setTabs,
   setWorkspace,
+  syncTabs,
+  tabs,
   workspace,
 } from "./app-state";
 import { call } from "./ipc";
@@ -86,5 +90,60 @@ describe("workspace switching", () => {
 
     expect(workspace()?.id).toBe("b");
     expect(session.layout).toBe("build");
+  });
+});
+
+describe("the tabs of a project", () => {
+  const tab = (id: string, lastActiveAt = 0) =>
+    ({ id, workspaceId: "a", position: 0, lastActiveAt, pinned: false }) as Tab;
+  const answers = (list: () => Promise<Tab[]> | Tab[], activeTabId: string | null) =>
+    vi.mocked(call).mockImplementation((async (command: string) => {
+      if (command === "workspace_touch") return project("a");
+      if (command === "session_load") return { ...defaultSession(), activeTabId };
+      if (command === "tab_list") return list();
+      return [];
+    }) as never);
+  beforeEach(() => {
+    vi.mocked(call).mockReset();
+    setWorkspace(null);
+  });
+  afterEach(async () => {
+    await flushSession().catch(() => {});
+    setWorkspace(null);
+  });
+
+  it("opens on the one used last when the one it was left on is gone", async () => {
+    answers(() => [tab("old", 1), tab("newer", 5)], "closed-elsewhere");
+    await openWorkspace(project("a"));
+    expect(session.activeTabId).toBe("newer");
+  });
+
+  it("keeps a tab that was opened while the list was being read", async () => {
+    answers(() => [tab("one")], "one");
+    await openWorkspace(project("a"));
+    const slow = deferred<Tab[]>();
+    let reads = 0;
+    answers(() => {
+      reads += 1;
+      return reads === 1 ? slow.promise : [tab("one"), tab("two")];
+    }, "one");
+    const synced = syncTabs();
+    await Promise.resolve();
+    setTabs([tab("one"), tab("two")]);
+    setSession("activeTabId", "two");
+    slow.resolve([tab("one")]);
+    await synced;
+    expect(tabs.map((t) => t.id)).toEqual(["one", "two"]);
+    expect(session.activeTabId).toBe("two");
+  });
+
+  it("does not bring back a tab that is just being closed", async () => {
+    answers(() => [tab("one"), tab("two")], "one");
+    await openWorkspace(project("a"));
+    closingTabs.add("two");
+    setTabs([tab("one")]);
+    await syncTabs();
+    expect(tabs.map((t) => t.id)).toEqual(["one"]);
+    closingTabs.delete("two");
   });
 });

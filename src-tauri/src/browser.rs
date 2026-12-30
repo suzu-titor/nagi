@@ -22,7 +22,7 @@ pub use lookup::*;
 pub use media::*;
 /// What the application rail and other `pages` webviews share with tabs.
 pub(crate) use native::{
-    apply_reputation_check, disable_ui_reputation_check, keepsake, read_stream_capped, scheme,
+    apply_reputation_check, disable_ui_reputation_check, painted, read_stream_capped, scheme,
     set_memory_low, snapshot, Course, Outcome,
 };
 pub use read::*;
@@ -1317,7 +1317,8 @@ const PAGE_INIT: &str = r#"(() => {
   } catch {}
 })()"#;
 
-fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
+/// A page that begins at once, with the size it is going to have: its scripts ask for that early.
+fn create(app: &AppHandle, t: &Tab, place: Option<Rect>) -> Result<Webview> {
     let moved = crate::preview::again(app, &t.url);
     let url = web_url(moved.as_deref().unwrap_or(&t.url))?;
     let id = t.id.clone();
@@ -1375,6 +1376,9 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
         native::prepare_sound(&w, t, instance)?;
         #[cfg(windows)]
         crate::shield::webview::prepare(&w, app, &t.id, url.as_str());
+        if let Some(place) = place {
+            let _ = w.set_bounds(place);
+        }
         w.navigate(url)?;
         Ok(())
     })();
@@ -1423,7 +1427,7 @@ pub fn browser_show(
                 let _ = stale.close();
             }
             b.pages().remove(&id);
-            (create(&app, &t)?, true)
+            (create(&app, &t, Some(rect))?, true)
         }
     };
     if b.is_closing(&id) {
@@ -1447,7 +1451,7 @@ pub fn browser_show(
         .and_then(|()| Ok(w.set_bounds(rect)?))
         .and_then(|()| {
             if under {
-                crate::frame::frame_under(app.clone(), id.clone(), true);
+                crate::frame::slide_under(app.clone(), id.clone(), true);
             } else {
                 // Before the page, which would otherwise be square for a moment.
                 crate::frame::fit_corners(&app, &id);
@@ -1497,10 +1501,8 @@ pub fn browser_prepare(app: AppHandle, window: Window, id: String, beside: Strin
     if gate.of(window.label()) != Some(&t.workspace_id) {
         return Err(missing());
     }
-    let w = create(&app, &t)?;
-    if let Ok(place) = view(&app, &beside).and_then(|page| Ok(page.bounds()?)) {
-        let _ = w.set_bounds(place);
-    }
+    let place = view(&app, &beside).and_then(|page| Ok(page.bounds()?));
+    create(&app, &t, place.ok())?;
     tools::fit_zoom(&app, &id);
     Ok(())
 }
@@ -1583,7 +1585,7 @@ pub fn browser_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
 /// A smaller picture, to stand in for a page that is not there yet when its tab is chosen.
 #[tauri::command(async)]
 pub fn browser_keepsake(app: AppHandle, id: String) -> Result<Option<String>> {
-    native::keepsake(&view(&app, &id)?)
+    native::snapshot(&view(&app, &id)?)
 }
 /// As much as a page of a notebook quotes.
 const MAX_PASSAGE_CHARS: usize = 20_000;

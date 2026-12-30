@@ -3,10 +3,13 @@ import { settings, workspaces } from "../../lib/app-state";
 import type { T3Look } from "../../lib/commands/t3";
 import { call } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
+import { sidebarSide } from "../../lib/prefs/frame";
 import { isAway } from "../../lib/windows";
+import { reducedMotion } from "../../ui";
 import { projectDefaults } from "../conversation/project-defaults";
 import { providers } from "../providers/state";
 import { waitingModes } from "../shell/rail";
+import { arrangement, standsAt } from "../shell/view";
 import { INTERNET, lookOf, spaceHere, spaceOf } from "../spaces/state";
 import { painted } from "../themes";
 
@@ -45,6 +48,7 @@ const TOKENS = [
   "selected",
   "selection",
   "surface",
+  "t-side",
 ];
 
 /** As the window has them now, whatever theme or change of the person they come from. */
@@ -90,11 +94,33 @@ const usual = () =>
 const waits = () =>
   projectDefaults()?.defaultPermission ?? settings()?.ai?.approvals ?? AI.approvals;
 
-/** Has Build wear Nagi's theme, from its first picture on and with every change. */
+const model = () => settings()?.ai?.buildModel ?? null;
+const scale = () => settings()?.look?.textSize ?? 1;
+/** As in the settings, or else as Windows says. */
+const still = () => {
+  painted();
+  return reducedMotion();
+};
+
+const side = () => sidebarSide(arrangement());
+const hides = () => arrangement().compact;
+/** Where Build's sheet needs no margin of its own, since what stands there has one. */
+const flush = () => (["left", "right"] as const).filter(standsAt).join(" ");
+
+/** Has Build wear Nagi's theme and arrangement, from its first picture on and with every change. */
 export function followLook(): void {
+  let sent = "";
   createEffect(
-    on([painted, modes, aside, usual, waits], ([, offered, others, first, before]) => {
-      const look = { ...lookNow(), modes: offered, aside: others, usual: first, waits: before };
+    on([painted, modes, aside, usual, waits, side, hides, model, scale, still, flush], (now) => {
+      const [, modes, aside, usual, waits, side, hides, model, scale, still, flush] = now;
+      const look = {
+        ...{ ...lookNow(), modes, aside, usual, waits, side, hides },
+        ...{ model, scale, still, flush },
+      };
+      // The lists are made anew each time, also when nothing in them has changed.
+      const saying = JSON.stringify(look);
+      if (saying === sent) return;
+      sent = saying;
       void call("t3_look", { look }).catch(() => {});
     }),
   );

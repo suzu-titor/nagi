@@ -32,6 +32,8 @@ struct Inner {
     /// The page has drawn, and takes Nagi's calls.
     ready: bool,
     shown: bool,
+    /// The window it is in, kept here because asking the page for it can wait for the main thread.
+    host: Option<String>,
     bounds: Option<Bounds>,
     look: Look,
     /// Where to go once it can. Only the last wish counts.
@@ -53,6 +55,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn page(app: &AppHandle) -> Option<Webview> {
     app.get_webview(VIEW)
+}
+
+/// The window that Build is in, which may be one of its own.
+pub(super) fn host(app: &AppHandle) -> Option<String> {
+    lock(&app.try_state::<View>()?.inner).host.clone()
+}
+
+/// Tells the interface around the page.
+pub(super) fn tell_host(app: &AppHandle, event: &'static str, what: serde_json::Value) {
+    let host = host(app).unwrap_or_else(|| MAIN_WINDOW.into());
+    crate::windowing::tell_window(app, &host, event, what);
 }
 
 fn inside(url: &Url, origin: &str) -> bool {
@@ -163,7 +176,8 @@ fn create(app: &AppHandle, live: &Live) -> Result<Webview> {
 const HAS_ARRIVED: &str =
     "!!window.__nagi && !!document.body && document.body.innerText.trim().length > 0";
 
-/// Puts the page on screen as soon as it has drawn, or when it has taken too long.
+/// Puts the page on screen as soon as it has drawn. One that takes too long says so, and what it was
+/// asked for stays until it is there.
 fn arrive(app: &AppHandle) {
     let life = app.state::<View>().life.fetch_add(1, Ordering::Relaxed) + 1;
     lock(&app.state::<View>().inner).ready = false;
@@ -172,6 +186,7 @@ fn arrive(app: &AppHandle) {
     let end = Instant::now() + ARRIVE_WITHIN;
     std::thread::spawn(move || {
         let state = app.state::<View>();
+        let mut said = false;
         loop {
             if state.life.load(Ordering::Relaxed) != life {
                 return;
@@ -180,10 +195,15 @@ fn arrive(app: &AppHandle) {
             let limit = Duration::from_millis(1500);
             let drawn =
                 browser::script_with_limit(&w, HAS_ARRIVED, limit, 16).is_ok_and(|v| v == true);
-            if drawn || Instant::now() >= end {
+            if drawn {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(60));
+            let late = Instant::now() >= end;
+            if late && !said {
+                said = true;
+                let _ = app.emit("t3:view", json!({ "ready": false, "late": true }));
+            }
+            std::thread::sleep(Duration::from_millis(if late { 500 } else { 60 }));
         }
         let _gate = lock(&state.gate);
         lock(&state.inner).ready = true;
@@ -206,6 +226,7 @@ fn arrive(app: &AppHandle) {
 fn look(app: &AppHandle) -> Look {
     let mut look = lock(&app.state::<View>().inner).look.clone();
     look.aside = server::projects_of(app, &look.aside);
+    look.left = server::projects_left(app);
     look.usual = look
         .usual
         .map(|name| super::assistants::agent_named(&name).to_owned());
@@ -231,6 +252,11 @@ fn follow_wish(app: &AppHandle) {
     if let (Some(wish), Some(w)) = (wish, page(app)) {
         let _ = w.eval(format!("window.__nagi?.go({wish})"));
     }
+}
+
+/// Whether the page has drawn, for a window that comes to it later.
+pub fn is_ready(app: &AppHandle) -> bool {
+    lock(&app.state::<View>().inner).ready
 }
 
 /// The server answers under a new secret. A page that is open signs in again and stays where it
@@ -281,9 +307,10 @@ pub fn show(app: &AppHandle, window: &tauri::Window, bounds: Bounds, under: bool
     if w.window().label() != window.label() {
         crate::apps::move_to(app, &w, window)?;
     }
+    lock(&state.inner).host = Some(window.label().to_owned());
     w.set_bounds(placed(bounds, ready)?)?;
     if under {
-        frame::frame_under(app.clone(), VIEW.into(), true);
+        frame::slide_under(app.clone(), VIEW.into(), true);
     } else {
         frame::fit_corners(app, VIEW);
     }
@@ -339,6 +366,13 @@ pub fn toggle_sidebar(app: &AppHandle) {
     }
 }
 
+/// The pointer is at the edge of the window beside the page, where the page cannot hear it.
+pub fn peek(app: &AppHandle, out: bool) {
+    if let Some(w) = page(app) {
+        let _ = w.eval(format!("window.__nagi?.peek?.({out})"));
+    }
+}
+
 pub fn snapshot(app: &AppHandle) -> Result<Option<String>> {
     let ready = lock(&app.state::<View>().inner).ready;
     match page(app) {
@@ -351,7 +385,7 @@ pub fn snapshot(app: &AppHandle) -> Result<Option<String>> {
 pub fn keepsake(app: &AppHandle) -> Result<Option<String>> {
     let ready = lock(&app.state::<View>().inner).ready;
     match page(app) {
-        Some(w) if ready => browser::keepsake(&w),
+        Some(w) if ready => browser::snapshot(&w),
         _ => Ok(None),
     }
 }
@@ -427,8 +461,15 @@ mod tests {
             tokens: [("accent".into(), "\"; alert(1); //</script>".into())].into(),
             modes: Vec::new(),
             aside: Vec::new(),
+            left: Vec::new(),
             usual: None,
             waits: None,
+            side: None,
+            hides: false,
+            flush: None,
+            scale: None,
+            still: false,
+            model: None,
         };
         let script = first_look(&look);
         assert!(script.contains(r#"\"; alert(1)"#), "{script}");

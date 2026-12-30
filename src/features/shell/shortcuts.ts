@@ -6,7 +6,7 @@
 import { session, settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { modalOpen } from "../../ui/overlay";
-import { settingsOpen } from "../settings/state";
+import { closeSettings, settingsOpen } from "../settings/state";
 import { windowCombo } from "./window-frame";
 
 export type ShortcutId =
@@ -466,7 +466,12 @@ function dispatch(id: ShortcutId, fromPage: boolean, tabId: string | null = null
   const handlers = handlerFor(id);
   if (!handlers) return false;
   // Behind Settings or a dialog, tabs and pages must not change unseen.
-  if (settingsOpen() || (modalOpen() && id !== "palette")) return true;
+  if (settingsOpen() && !document.querySelector("dialog[open]")) {
+    // Settings and the history look like pages, so these two mean what they do on one.
+    if (id !== "newTab" && id !== "closeTab") return true;
+    closeSettings();
+    if (id === "closeTab") return true;
+  } else if (settingsOpen() || (modalOpen() && id !== "palette")) return true;
   if (fromPage && TAKES_FOCUS.has(id)) void call("browser_focus_ui").catch(() => {});
   const [, kind, number] = NUMBERED.exec(id) ?? [];
   if (kind === "tab") handlers.tabNumber?.(Number(number));

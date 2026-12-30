@@ -175,6 +175,7 @@ export function openGroupMenu(
           await actions.newTab();
           const added = tabs.find((t) => t.id === session.activeTabId);
           if (added) await addToGroup(added, group.id);
+          document.getElementById("nagi-address")?.focus();
         }),
     },
     { label: "Rename", icon: "edit", onSelect: () => setNaming(group.id) },

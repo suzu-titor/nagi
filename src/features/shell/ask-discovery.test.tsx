@@ -24,6 +24,7 @@ import { onPages } from "../conversation/page";
 import { patchDraft, setProviders } from "../conversation/state";
 import { BrowseShell } from "./BrowseShell";
 import { createShell } from "./controller";
+import { type Bar, Toolbar } from "./Toolbar";
 import type { ShellActions, ShellPanes } from "./types";
 
 const browsing: Workspace = {
@@ -145,7 +146,12 @@ describe("Ask discovery", () => {
   it("shows the Ask word and shortcut in the toolbar and shows the one-line article hint once", async () => {
     render(() => {
       const shell = createShell({ actions, onSettings: noop });
-      return <BrowseShell shell={shell} panes={panes} shown={true} />;
+      return (
+        <>
+          <Toolbar shell={shell} {...(shell.bar() as Bar)} />
+          <BrowseShell shell={shell} panes={panes} shown={true} />
+        </>
+      );
     });
 
     const askBtn = screen.getByRole("button", { name: "Ask Nagi" });

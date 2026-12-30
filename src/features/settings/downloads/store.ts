@@ -34,6 +34,11 @@ function upsert(next: Download): void {
   }
 }
 
+function drop(ids: string[]): void {
+  revision += 1;
+  setDownloads((all) => all.filter((d) => !ids.includes(d.id)));
+}
+
 export async function refreshDownloads(): Promise<void> {
   const before = revision;
   await attempt("Couldn't read your downloads", async () => {
@@ -51,9 +56,11 @@ export async function refreshDownloads(): Promise<void> {
 
 /** Follows downloads for as long as the app is on screen. Returns how to stop. */
 export function followDownloads(): () => void {
-  const stop = on("download:updated", upsert);
+  const stops = [on("download:updated", upsert), on("downloads:removed", drop)];
   void refreshDownloads();
-  return () => void stop.then((off) => off());
+  return () => {
+    for (const stop of stops) void stop.then((off) => off());
+  };
 }
 
 export function act(
@@ -75,7 +82,7 @@ export function forget(list: Download[]): void {
   void attempt("Couldn't update the list", async () => {
     for (const download of list.filter((d) => !running(d))) {
       await call("download_remove", { id: download.id });
-      setDownloads((all) => all.filter((d) => d.id !== download.id));
+      drop([download.id]);
     }
   });
 }

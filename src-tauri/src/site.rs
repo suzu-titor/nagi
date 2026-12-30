@@ -991,7 +991,7 @@ pub fn clear_browsing_data(
         crate::browser::clear_zoom(app, since)?;
     }
     if kinds.contains(&BrowsingDataKind::Downloads) {
-        crate::downloads::clear_list(store, since)?;
+        crate::downloads::let_go(app, crate::downloads::clear_list(store, since)?);
     }
     #[cfg(windows)]
     {
@@ -1028,6 +1028,8 @@ pub fn clear_on_close_if_enabled(app: &AppHandle) {
         BrowsingDataSpan::All,
         CLEAR_ON_CLOSE_LIMIT,
     );
+    // Also one that was still coming in, which would be in the list as interrupted.
+    let _ = crate::downloads::clear_all(&store);
 }
 
 #[tauri::command(async)]

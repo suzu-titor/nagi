@@ -10,11 +10,11 @@ import { call, on as hear } from "../../lib/ipc";
 import { shell } from "../conversation/page";
 import { stepWords } from "../conversation/steps";
 import { spaceOf } from "../spaces/state";
-import { buildWork, isInBuild, openThread } from "../t3";
+import { buildWork, isInBuild } from "../t3";
 import { continueIn, enterProject } from "./between";
 import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
-import { goToLayout } from "./navigate";
+import { showInBuild } from "./navigate";
 import { rail, useRail } from "./rail";
 import { isWorking, STATE_WORD, type ThreadState, threadState } from "./threads";
 import type { ShellActions } from "./types";
@@ -147,13 +147,13 @@ const placeOf = (t: ThreadSummary): Origin => t.origin ?? (t.mode === "build" ? 
 /** Goes to a conversation where it belongs. From another project there is a way back. */
 export function goTo(t: ThreadSummary, actions: Opens): void {
   if (isInBuild(t.id)) {
-    return void attempt("Couldn't open that conversation", async () => {
-      if (t.workspaceId) {
+    return void attempt("Couldn't open that conversation", () =>
+      showInBuild(t.id, () => {
+        if (!t.workspaceId) return;
         visit(t.workspaceId);
-        await enterProject(t, actions);
-      }
-      if (goToLayout("build")) await openThread(t.id);
-    });
+        return enterProject(t, actions);
+      }),
+    );
   }
   visit(t.workspaceId);
   const lookup = lookupIn(t.id);

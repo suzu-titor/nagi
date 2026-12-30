@@ -10,9 +10,10 @@ import type { ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import { showToast } from "../../ui";
 import { exactText } from "../conversation/exact";
+import { projectDefaults } from "../conversation/project-defaults";
 import { isSource } from "../conversation/turn";
 import { isUpload } from "../conversation/uploads";
-import { listThreads, newBuild, openAssistant, startThread } from "../t3";
+import { knownThreads, newBuild, openAssistant, startThread } from "../t3";
 import type { Request, Starting } from "./build";
 import { besideResearch, pageMeant } from "./plan";
 import { handoffs, save, setHandoffs, update } from "./state";
@@ -117,6 +118,10 @@ export const wayTo = (cause: unknown, provider: string) =>
     ? { label: "Open in Build", run: () => void showAssistant(provider) }
     : undefined;
 
+/** What waits for the person in this project, or else in all of them. */
+const waitsIn = (workspaceId: string) =>
+  projectDefaults(workspaceId)?.defaultPermission ?? settings()?.ai?.approvals;
+
 /** Starts it there, and keeps it among what was handed on. */
 export async function startInService(r: Starting, title: string): Promise<string> {
   const id = crypto.randomUUID();
@@ -155,7 +160,7 @@ export async function startInService(r: Starting, title: string): Promise<string
       // The files of its project it may change, since every change can be undone there. Words from
       // the web may go along, so nothing runs before the person has seen it. Whoever wants to be
       // asked about everything is asked.
-      permissions: settings()?.ai?.approvals === "all" ? "ask" : "edits",
+      permissions: waitsIn(workspaceId) === "all" ? "ask" : "edits",
       send: true,
     });
     setHandoffs((h) => h.id === id, "detail", "serviceId", threadId);
@@ -198,8 +203,11 @@ export function stateFrom(
 export function followService(): void {
   const worked = new Set<string>();
   createEffect(() => {
-    const threads = newBuild() ? listThreads() : [];
-    if (!threads.length) return;
+    const threads = newBuild() ? knownThreads() : null;
+    // One that is only now told which conversation it has may have missed how that one ended.
+    for (const h of handoffs) h.detail.serviceId;
+    // Not told yet, which is not the same as none.
+    if (!threads) return;
     untrack(() => {
       for (const h of handoffs) {
         const { serviceId } = h.detail;

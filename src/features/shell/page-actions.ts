@@ -22,13 +22,14 @@ import {
   samePage,
   setNotice,
 } from "../conversation";
+import { pageIntoBuild } from "../handoff/into-build";
 import { handoffs } from "../handoff/state";
 import { openPage } from "../notebook";
-import { openThread } from "../t3";
+import { newBuild } from "../t3";
 import { continueIn, enterProject, openTalk, openTalkOf } from "./between";
 import { attempt } from "./data";
 import { askProjectForBuild } from "./move";
-import { goToBuild, goToLayout } from "./navigate";
+import { goToBuild, goToLayout, showInBuild } from "./navigate";
 import { sortTabs } from "./reorder";
 import { NEW_TAB } from "./sites";
 import type { ShellActions } from "./types";
@@ -64,8 +65,9 @@ export function createPageActions(shell: {
   const [choosing, setChoosing] = createSignal(false);
 
   /** The page on screen, or null on a new tab and in Build without Browser or a live Preview. */
+  const inBuild = () => session.layout === "build" && newBuild();
   const tabId = () => {
-    if (session.layout === "build") {
+    if (session.layout === "build" && !inBuild()) {
       if (session.buildTool === "preview") return previewTabId();
       if (session.buildTool !== "browser") return null;
     }
@@ -75,7 +77,8 @@ export function createPageActions(shell: {
   /** Other open pages. A second tab with the same address has nothing to add. */
   const others = () => {
     const here = tabs.find((t) => t.id === tabId());
-    if (!here) return [];
+    // Nagi's own conversation compares pages, and it is not on screen in Build.
+    if (!here || inBuild()) return [];
     return sortTabs(tabs).filter(
       (t) => t.id !== here.id && urlOf(t) !== NEW_TAB && !samePage(urlOf(t), urlOf(here)),
     );
@@ -95,6 +98,8 @@ export function createPageActions(shell: {
     if (!id) return;
     if (id === session.splitTabId) setFocusedSide("side");
     else if (id === session.activeTabId) setFocusedSide("main");
+    // Next to Build the page goes to the agent that is there.
+    if (inBuild()) return void pageIntoBuild(id, what);
     void prepare(() => askAbout(id, what));
   };
   run = (id, what) => ask(what, id);
@@ -127,10 +132,11 @@ export function createPageActions(shell: {
   const openHandoff = (item: Handoff) => {
     const { serviceId } = item.detail;
     if (item.kind === "build" && serviceId) {
-      return void attempt("Couldn't open the build", async () => {
-        await enterProject({ id: serviceId, workspaceId: item.workspaceId }, shell.actions());
-        if (goToLayout("build")) await openThread(serviceId);
-      });
+      return void attempt("Couldn't open the build", () =>
+        showInBuild(serviceId, () =>
+          enterProject({ id: serviceId, workspaceId: item.workspaceId }, shell.actions()),
+        ),
+      );
     }
     if (!item.threadId) return;
     const talk = { id: item.threadId, workspaceId: item.workspaceId };

@@ -3,8 +3,8 @@ import type { ScheduledTask } from "../../lib/commands/tasks";
 import { Icon } from "../../ui";
 import type { Opener } from "../settings/startup";
 import { continueIn } from "../shell/between";
-import { goToLayout } from "../shell/navigate";
-import { listThreads, openThread } from "../t3";
+import { showInBuild } from "../shell/navigate";
+import { listThreads } from "../t3";
 import { followTasks, missed, onOpenResult, showTasks, tasks } from "./state";
 import { TaskDialog } from "./TaskDialog";
 import { shortly } from "./when";
@@ -16,7 +16,7 @@ export function TaskLayers(props: { actions: Opener }) {
   onOpenResult((talk) => {
     // What a task did stands in Build, wherever that keeps its conversations.
     if (listThreads().some((thread) => thread.id === talk.id)) {
-      if (goToLayout("build")) void openThread(talk.id).catch(() => {});
+      void showInBuild(talk.id).catch(() => {});
     } else void continueIn(talk, "build", props.actions as never);
   });
   onMount(() => onCleanup(followTasks()));

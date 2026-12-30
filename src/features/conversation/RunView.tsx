@@ -1,4 +1,5 @@
 import { createResource, createSignal, For, Show } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { session, workspace } from "../../lib/app-state";
 import type { AgentRun } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
@@ -172,7 +173,7 @@ export function RunView(props: {
   };
 
   const retry = () => {
-    patchDraft({ text: props.run.text, attachments: structuredClone(props.run.context) });
+    patchDraft({ text: props.run.text, attachments: structuredClone(unwrap(props.run.context)) });
     focusComposer();
   };
 
@@ -315,6 +316,14 @@ export function RunView(props: {
             >
               {STATE[props.run.state]}
               <Show when={props.run.message}>. {props.run.message}</Show>
+              <Show
+                when={props.run.state !== "running" && props.run.state !== "queued" && !activeRun()}
+              >
+                {" "}
+                <Button kind="quiet" onClick={retry}>
+                  Retry
+                </Button>
+              </Show>
             </p>
           }
         >

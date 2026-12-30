@@ -209,12 +209,19 @@ export function leave(
   }
   if (veil) play(veil, [{ opacity: 1 }, { opacity: 0 }], time, { fill: "forwards" });
   if (options.overlay) setOverlays((n) => n + 1);
-  after(animation, () => {
+  const key = el.classList[0] ?? "";
+  const done = after(animation, () => {
     copy.remove();
     veil?.remove();
+    if (copies.get(key) === done) copies.delete(key);
     if (options.overlay) setOverlays((n) => Math.max(0, n - 1));
   });
+  copies.set(key, done);
 }
+/** What is on its way out, by the first class of what it is a copy of. */
+const copies = new Map<string, () => void>();
+/** It is back before its copy has gone, which would lie over it. */
+export const comesBack = (el: HTMLElement): void => copies.get(el.classList[0] ?? "")?.();
 
 /**
  * A copy of an element, standing where the element is now, for a movement between two
@@ -290,7 +297,13 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
   });
   const inner = ghostOf(el);
   inner.hidden = false;
-  place(inner, { width: "100%", height: "100%", margin: "0" });
+  // What had the desk behind it takes that along, or its words would lie over what is there now.
+  const paper = getComputedStyle(el).backgroundColor;
+  const bare = paper === "transparent" || /,\s*0\)$/.test(paper);
+  place(inner, {
+    ...{ width: "100%", height: "100%", margin: "0" },
+    ...(bare ? { background: "var(--chrome)" } : {}),
+  });
   clip.append(inner);
   (el.closest(".sh") ?? document.body).append(clip);
   keepScroll(el, inner);
@@ -300,7 +313,7 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
     inner,
     [
       { translate: "0 0", opacity: 1 },
-      { translate: away, opacity: 0 },
+      { translate: away, opacity: 1 },
     ],
     "--t-side-out",
     { fill: "forwards" },
@@ -328,14 +341,30 @@ export function slideIn(el: HTMLElement, edge: "left" | "right") {
   }
   if (reducedMotion()) return;
   const interrupted = panels.get(keyOf(el, edge));
-  const from = interrupted
-    ? {
-        translate: getComputedStyle(interrupted.inner).translate,
-        opacity: getComputedStyle(interrupted.inner).opacity,
-      }
-    : { translate: `${edge === "left" ? "-" : ""}100% 0`, opacity: 0.4 };
+  const box = el.getBoundingClientRect();
+  const far = beyond(el, box, edge);
+  const out = edge === "left" ? -1 : 1;
+  const copy = interrupted && getComputedStyle(interrupted.inner);
+  const start = copy
+    ? { shift: Number.parseFloat(copy.translate) || 0, opacity: copy.opacity }
+    : { shift: out * (box.width + far), opacity: 0.4 };
+  /** Cut where the rail at its side begins, which it comes out from under and not over. */
+  const at = (shift: number) => {
+    const cut = `${out * shift - far}px`;
+    return {
+      translate: `${shift}px 0`,
+      clipPath: `inset(-24px ${edge === "right" ? cut : "-24px"} -24px ${edge === "left" ? cut : "-24px"})`,
+    };
+  };
   interrupted?.done();
-  play(el, [from, { translate: "0 0", opacity: 1 }], "--t-side");
+  play(
+    el,
+    [
+      { ...at(start.shift), opacity: start.opacity },
+      { ...at(0), opacity: 1 },
+    ],
+    "--t-side",
+  );
 }
 
 /**
@@ -373,6 +402,8 @@ export function panelMotion(panel: {
   });
 }
 
+const MANY = 80;
+
 /** Where the selected look was, and its colour, when the old choice has changed since. */
 export interface GlideStart {
   box: DOMRect;
@@ -385,29 +416,44 @@ export interface GlideStart {
  */
 export function glide(from: HTMLElement, to: HTMLElement, at?: GlideStart): void {
   const parent = to.parentElement;
-  if (!parent || typeof to.animate !== "function" || reducedMotion()) return;
+  if (!parent || typeof to.animate !== "function" || reducedMotion() || crossing) return;
+  // Every row is styled anew for it, which costs more than it gives once there are this many.
+  if (parent.childElementCount > MANY) return;
+  /*
+   * Everything is read here, together, and only then is anything changed. With many tabs each
+   * turn from one to the other has the whole window's style worked out anew.
+   */
+  parent.setAttribute("data-glide", "");
   // A glide cut short carries on from where it had got to.
   const running = parent.querySelector<HTMLElement>(":scope > * > .ui-glide");
   const start = at?.box ?? (running ?? from).getBoundingClientRect();
+  const look = getComputedStyle(to);
+  // The new choice gives its own colour away to the copy.
+  const background = look.backgroundColor;
+  const [shadow, radius] = [look.boxShadow, look.borderRadius];
+  const shape = look.getPropertyValue("corner-shape");
+  const around = to.getBoundingClientRect();
+  // The copy lies within the border.
+  const end = {
+    left: around.left + to.clientLeft,
+    top: around.top + to.clientTop,
+    width: around.width - (to.offsetWidth - to.clientWidth),
+    height: around.height - (to.offsetHeight - to.clientHeight),
+  };
   running?.parentElement?.removeAttribute("data-glide-to");
   running?.remove();
 
-  parent.setAttribute("data-glide", "");
-  const look = getComputedStyle(to);
-  // Read now: the new choice gives its own colour away to the copy.
-  const background = look.backgroundColor;
   const pill = document.createElement("span");
   pill.className = "ui-glide";
   pill.setAttribute("aria-hidden", "true");
   place(pill, {
     background,
-    "box-shadow": look.boxShadow,
-    "border-radius": look.borderRadius,
-    "corner-shape": look.getPropertyValue("corner-shape"),
+    "box-shadow": shadow,
+    "border-radius": radius,
+    "corner-shape": shape,
   });
   to.setAttribute("data-glide-to", "");
   to.append(pill);
-  const end = pill.getBoundingClientRect();
   const animation = end.width
     ? play(
         pill,
@@ -544,8 +590,23 @@ export function crossfade(update: () => void): void {
     update();
     return;
   }
-  const transition = document.startViewTransition(update);
+  const root = document.documentElement;
+  const transition = document.startViewTransition(() => {
+    crossing = true;
+    // What fades by itself would still be in its old colours in the picture of the new ones.
+    root.setAttribute("data-crossing", "");
+    try {
+      update();
+      void getComputedStyle(root).color;
+    } finally {
+      crossing = false;
+    }
+  });
+  const over = () => root.removeAttribute("data-crossing");
   // Skipped or interrupted, the change has still been made.
-  transition.ready.catch(() => {});
+  transition.ready.then(over, over);
   transition.finished.catch(() => {});
 }
+let crossing = false;
+/** Whether a crossfade is making its change right now, which needs no movement of its own. */
+export const isCrossing = () => crossing;

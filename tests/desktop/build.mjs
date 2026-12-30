@@ -104,6 +104,15 @@ export function build(run) {
       ]);
       throw new Error(`Build draws nothing: ${JSON.stringify({ state, ui })}`);
     },
+    /** Goes to Build, which stays where it is when a link from it opens next to it. */
+    async back() {
+      const { ui } = run.app;
+      const way = ui
+        .getByRole("radiogroup", { name: "Layout" })
+        .getByRole("radio", { name: "Build" });
+      if (!(await ui.locator(".t3-page").isVisible())) await way.click();
+      return self.shown();
+    },
     port: () => JSON.parse(readFileSync(join(run.data, "build/nagi.json"), "utf8")).port,
     threads: () => run.app.invoke("t3_threads"),
     /** The conversation with this id, once `ready` says it is as expected. */

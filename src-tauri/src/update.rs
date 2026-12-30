@@ -103,11 +103,12 @@ pub async fn update_check(app: AppHandle, updates: State<'_, Updates>) -> Result
     }
     let closing = app.clone();
     let mut builder = app.updater_builder().on_before_exit(move || {
+        // Here, and not on the main thread, which what it waits for needs.
+        crate::leave(&closing);
         // The parts that end with Nagi belong to the main thread.
         let (done, wait) = mpsc::channel();
         let app = closing.clone();
         let _ = closing.run_on_main_thread(move || {
-            crate::leave(&app);
             crate::shut(&app);
             let _ = done.send(());
         });

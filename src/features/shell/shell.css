@@ -9,14 +9,27 @@
 .sh-toolbar {
   /* Equal sides keep the address in the middle of the window, whatever the sides hold. */
   --more: 0px;
+  --play: 0px;
   --keeper: 0px;
   --ask-word: 34px;
-  --side: calc(var(--caption-room) + 125px + var(--more) + var(--keeper) + var(--ask-word));
+  --side: calc(
+    var(--caption-room) +
+    125px +
+    var(--more) +
+    var(--play) +
+    var(--keeper) +
+    var(--ask-word)
+  );
   position: absolute;
+  /* Over the desk, which comes after it. */
+  z-index: 1;
   inset: 0 0 auto;
   display: grid;
   /* The end also never gets less than it holds, since what is said there has no fixed length. */
-  grid-template-columns: minmax(var(--side), 1fr) minmax(200px, 560px) minmax(max-content, 1fr);
+  /* With little room the address keeps some, and the side that is nearly empty gives it. */
+  grid-template-columns:
+    minmax(min(var(--side), 100% - var(--side) - 402px), 1fr) minmax(200px, 560px)
+    minmax(max-content, 1fr);
   align-items: center;
   gap: 12px;
   height: var(--toolbar);
@@ -29,6 +42,8 @@
   justify-content: center;
   gap: 6px;
   width: auto;
+  /* One word or the other, the bar around it stays as it is. */
+  min-width: 66px;
   padding: 0 10px 0 8px;
   font-size: var(--text-s);
   font-weight: 500;
@@ -36,16 +51,34 @@
 .sh-ask-label {
   white-space: nowrap;
 }
+.sh-room {
+  --word: 66px;
+  flex: none;
+  box-sizing: content-box;
+}
+.sh-room[data-notebook] {
+  padding-left: 32px;
+}
+.sh-room[data-split] {
+  padding-right: 32px;
+}
+.sh-room[data-ask] {
+  width: var(--word);
+}
 @media (max-width: 979px) {
   .sh-toolbar {
     --ask-word: 0px;
   }
   .sh-ask-btn {
     width: var(--control);
+    min-width: 0;
     padding: 0;
   }
   .sh-ask-label {
     display: none;
+  }
+  .sh-room {
+    --word: 30px;
   }
 }
 /* The downloads button joins the end only while there is something to show. */
@@ -58,6 +91,16 @@
 }
 .sh-toolbar:has(.aw-button):has(.dl-button) {
   --more: 140px;
+}
+/* And in Build, the one with what plays in a tab. It takes room that is kept free. */
+.sh-toolbar:has(.mp-button) {
+  --play: 34px;
+}
+.sh-toolbar:has(.sh-room:is([data-ask], [data-notebook], [data-split]) + .mp-button) {
+  --play: 0px;
+}
+.sh-room:is([data-ask], [data-notebook], [data-split]) + .mp-button {
+  margin-left: -32px;
 }
 .sh-toolbar:has(.pw-button) {
   --keeper: 32px;
@@ -73,7 +116,14 @@
 }
 /* With the sidebar on the right, its button joins the others at that end. */
 .sh[data-sidebar="right"] .sh-toolbar {
-  --side: calc(var(--caption-room) + 157px + var(--more) + var(--keeper) + var(--ask-word));
+  --side: calc(
+    var(--caption-room) +
+    157px +
+    var(--more) +
+    var(--play) +
+    var(--keeper) +
+    var(--ask-word)
+  );
 }
 /* Equal sides would push the buttons under the window's own while that button is there. */
 @media (max-width: 1180px) {
@@ -103,7 +153,7 @@
   min-height: 0;
   padding: var(--bar) var(--desk) var(--desk);
 }
-.sh-frame:has(> .sh-layout > .sh-strip) {
+.sh-frame:has(> .sh-strip) {
   --bar: calc(var(--toolbar) + var(--strip));
 }
 .sh-layout {
@@ -264,11 +314,16 @@
   }
 }
 .sh-foot {
+  transition: opacity var(--t-fade) var(--ease);
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--desk);
   padding-top: var(--desk);
+}
+/* The sidebar takes its own along as it goes, so this one waits until that is out of sight. */
+.sh:has(> [data-leaving] > .sb) .sh-foot {
+  opacity: 0;
 }
 .sh[data-sidebar="right"] .sh-foot {
   flex-direction: row-reverse;

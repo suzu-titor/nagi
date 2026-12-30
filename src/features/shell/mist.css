@@ -215,14 +215,14 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .mi-plot svg {
+  :root:not([data-motion="less"]) .mi-plot svg {
     transform-origin: bottom;
     animation: mi-rise 0.7s var(--ease) backwards;
   }
-  .mi-haze {
+  :root:not([data-motion="less"]) .mi-haze {
     animation: mi-drift 1.4s var(--ease) backwards;
   }
-  .mi-day {
+  :root:not([data-motion="less"]) .mi-day {
     animation: ui-fade-in 0.3s 0.35s var(--ease) backwards;
   }
 }

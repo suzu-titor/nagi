@@ -3,6 +3,73 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.1, 30 December 2026
+
+### 🧭 One place, three modes
+
+- The browser comes along into Build. Type an address, open a tab or press a link there, and the page stands next to your agents instead of taking you away.
+- The bar at the top is the same in Browse, Research and Build, with the address, your downloads and your notes in the same place. Tabs along the top stay there too.
+- What plays in a tab can be paused from the bar while you are in Build.
+- **Add** puts the page next to Build, or only what you selected on it, into the message you are writing. You read it before you send it.
+- In a window too narrow for both, the page opens in Browse as before.
+
+### 🪟 The sidebar that hides itself
+
+- The page goes on while the sidebar is out. A video keeps playing beside it, where it stood still before.
+- It slides out and back. Turn around halfway and it follows.
+- On the right it opens from the edge of the window, also where your apps stand there. An app under the pointer is still only that app.
+- Build has its sidebar where you have yours, on the left or the right, and hides it when you do.
+- A rail of apps that hides itself slides too, and leaves the page alone.
+- Moved to the other side, the sidebar comes out from beside your apps and not over them.
+
+### ⚡ Less waiting
+
+- Tabs change at once. Nagi no longer takes a picture of a page before it shows it.
+- A page stays until the next one is drawn, so there is no black flash in between.
+- Long conversations open quickly, everywhere you can read them.
+- Many tabs no longer make every click slower.
+- A slow folder for downloads no longer holds up the window.
+
+### 🗂️ Tabs and pages
+
+- Ctrl+W, Ctrl+R and find are about the page you are in, also in a split and beside an app.
+- Pinned sites stay one tab, also when the site leads elsewhere.
+- In a split, a link opens in the half you pressed it in, and each half has its own title.
+- Close a tab and the next one in the list is there. The list stays where you were looking.
+- A dragged tab scrolls a long list and lands where you let go.
+- The keyboard goes along when you change tabs, and what you typed in the address stays behind its menu.
+- Fullscreen in an app's own window stays in that window.
+- A new tab takes what you type at once, and the words stay when you look at another window.
+- Words with a colon are searched for, and an address on your home network opens.
+- Ctrl+T and Ctrl+W work from Settings and History.
+
+### 💾 Nothing lost
+
+- A window that is still saving is waited for, and asks you if it takes long.
+- Closing Nagi asks first while an agent works, an answer is being written or a download is not finished.
+- Pages with words you have not sent, and calls that are quiet, are not put to sleep.
+- A broken download can go on where it stopped.
+- Ask and notebooks have Try again after a reply that stopped or failed.
+
+### 🛠️ Build
+
+- Taking a project off the list keeps its conversations.
+- Build in its own window is the same Build, with your drafts and layout.
+- After a crash there is a button to start it again, and a build you sent is never run twice.
+- If it takes longer than it should, Build says so and can be loaded again.
+- F11 shows Build on the whole screen. It went away before.
+- A build works in the project folder or in a copy of its own, as you set it for that project.
+- Text size, density and motion reach Build at once, and settings that belong to Build lead there.
+
+### ⚙️ Settings
+
+- Mist stays off when you turn it off, in every window.
+- Keep history off means none is offered in the address field either.
+- The keys for your modes can be seen and changed.
+- Shortcuts sit on the same keys with a German keyboard.
+- Settings, history and bookmarks open from a private window too.
+- Less motion now reaches everything that moves.
+
 ## 0.10.0, 30 December 2026
 
 ### 🚪 Modes
