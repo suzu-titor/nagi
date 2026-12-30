@@ -185,28 +185,14 @@
   margin-right: calc(-1 * var(--desk));
   margin-left: 0;
 }
-.sh-peek {
-  position: absolute;
-  z-index: 30;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  background: var(--chrome);
-  box-shadow: var(--float-shadow);
+.sh-peek > .ui-drawer-panel {
   padding: 0 var(--desk);
-  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
-  corner-shape: var(--curve);
 }
-.sh-edge[data-side="right"] .sh-peek {
-  right: 0;
-  left: auto;
-  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
-}
-.sh-peek > .sb {
+.sh-peek .sb {
   flex: 1;
   min-width: 0;
 }
+
 /* Split, one above the other ------------------------------------------- */
 .sh-documents[data-rows] {
   flex-direction: column;
@@ -377,7 +363,7 @@
   .lp-away {
     border: 1px solid CanvasText;
   }
-  .sh-peek {
+  .sh-peek > .ui-drawer-panel {
     border: 1px solid CanvasText;
   }
 }

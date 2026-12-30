@@ -153,24 +153,7 @@
   width: 100%;
   height: 100%;
 }
-.ap-out {
-  position: absolute;
-  z-index: 30;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  background: var(--chrome);
-  box-shadow: var(--float-shadow);
-  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
-  corner-shape: var(--curve);
-}
-.ap-edge[data-side="right"] .ap-out {
-  right: 0;
-  left: auto;
-  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
-}
-.ap-out > .ap-rail {
+.ap-out .ap-rail {
   margin: 6px 0;
   background: none;
 }
@@ -420,7 +403,7 @@
     background: CanvasText;
     forced-color-adjust: none;
   }
-  .ap-out {
+  .ap-out > .ui-drawer-panel {
     border: 1px solid;
   }
 }

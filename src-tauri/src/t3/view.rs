@@ -339,6 +339,13 @@ pub fn toggle_sidebar(app: &AppHandle) {
     }
 }
 
+/// The pointer is at the edge of the window beside the page, where the page cannot hear it.
+pub fn peek(app: &AppHandle, out: bool) {
+    if let Some(w) = page(app) {
+        let _ = w.eval(format!("window.__nagi?.peek?.({out})"));
+    }
+}
+
 pub fn snapshot(app: &AppHandle) -> Result<Option<String>> {
     let ready = lock(&app.state::<View>().inner).ready;
     match page(app) {
@@ -429,6 +436,8 @@ mod tests {
             aside: Vec::new(),
             usual: None,
             waits: None,
+            side: None,
+            hides: false,
         };
         let script = first_look(&look);
         assert!(script.contains(r#"\"; alert(1)"#), "{script}");

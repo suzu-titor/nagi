@@ -503,6 +503,16 @@ pub struct Hole {
     pub radius: f64,
     /// Physical pixels to one of the interface's.
     pub scale: f64,
+    /// The side it came in from, where its corners are square.
+    #[serde(default)]
+    pub flat: Option<Flat>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Flat {
+    Left,
+    Right,
 }
 
 impl Hole {
@@ -519,6 +529,29 @@ impl Hole {
         let some = area.right > area.left && area.bottom > area.top;
         some.then_some((area, at(self.radius.clamp(0.0, 64.0))))
     }
+
+    /// The same as what is cut out: one area, and a square one over its flat side.
+    fn cuts(&self) -> Vec<(Area, i32)> {
+        let Some((area, radius)) = self.area() else {
+            return Vec::new();
+        };
+        let reach = radius.min(area.right - area.left);
+        let square = self.flat.map(|flat| match flat {
+            Flat::Left => Area {
+                right: area.left + reach,
+                ..area
+            },
+            Flat::Right => Area {
+                left: area.right - reach,
+                ..area
+            },
+        });
+        let square = square.filter(|_| radius > 0).map(|area| (area, 0));
+        [Some((area, radius)), square]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
 }
 
 /// The openings in each window that has any, each with what it is for, and the pages that are cut.
@@ -528,13 +561,16 @@ struct Holes {
     cut: HashSet<String>,
 }
 
-/// Something that came by itself and the sticky note can be over a page at the same time.
+/// Something that came by itself, the sticky note, the sidebar and the rail of apps can be over a
+/// page at the same time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HoleFor {
     #[default]
     Sheet,
     Note,
+    Sidebar,
+    Apps,
 }
 
 impl Holes {
@@ -588,7 +624,7 @@ fn cut(app: &AppHandle, id: &str) {
         } else {
             holes.cut.insert(id.to_owned());
         }
-        open.iter().filter_map(|(_, h)| h.area()).collect()
+        open.iter().flat_map(|(_, h)| h.cuts()).collect()
     };
     #[cfg(windows)]
     {
@@ -946,6 +982,7 @@ mod tests {
             height: 10.0,
             radius: 0.0,
             scale: 1.0,
+            flat: None,
         };
         let mut holes = Holes::default();
         assert!(holes.set("main", HoleFor::Note, Some(hole(1.0))));
@@ -970,6 +1007,7 @@ mod tests {
             height: 20.0,
             radius: 8.0,
             scale,
+            flat: None,
         };
         let (area, radius) = hole(100.0, 1.5).area().unwrap();
         let sides = [area.left, area.top, area.right, area.bottom];
@@ -977,5 +1015,39 @@ mod tests {
         assert_eq!(hole(0.0, 1.0).area(), None);
         assert_eq!(hole(-5.0, 1.0).area(), None);
         assert_eq!(hole(f64::NAN, 1.0).area(), None);
+    }
+
+    #[test]
+    fn an_opening_is_square_where_it_slides_in_from() {
+        let hole = |flat, width| Hole {
+            x: 100.0,
+            y: 0.0,
+            width,
+            height: 50.0,
+            radius: 20.0,
+            scale: 1.0,
+            flat,
+        };
+        let sides = |flat, width| {
+            let cuts = hole(flat, width).cuts();
+            cuts.iter()
+                .map(|(a, radius)| (a.left, a.right, *radius))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sides(None, 80.0), [(100, 180, 20)]);
+        assert_eq!(
+            sides(Some(Flat::Left), 80.0),
+            [(100, 180, 20), (100, 120, 0)]
+        );
+        assert_eq!(
+            sides(Some(Flat::Right), 80.0),
+            [(100, 180, 20), (160, 180, 0)]
+        );
+        // Barely out, it reaches no further than it is.
+        assert_eq!(
+            sides(Some(Flat::Right), 6.0),
+            [(100, 106, 20), (100, 106, 0)]
+        );
+        assert!(sides(Some(Flat::Left), 0.0).is_empty());
     }
 }

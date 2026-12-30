@@ -1,9 +1,10 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
+import { type Side, sidebarSide } from "../../lib/prefs/frame";
 import { isAway, isMain } from "../../lib/windows";
 import { Button, IconButton, type MenuItem, openMenu } from "../../ui";
-import { apps, setShown } from "../apps";
+import { apps, panel, setShown } from "../apps";
 import { BrowserPane, isUp, type Surface } from "../browser";
 import { handoffs } from "../handoff/state";
 import { startingBuild } from "../handoff/words";
@@ -13,7 +14,9 @@ import type { ShellController } from "../shell/controller";
 import { LAYOUTS } from "../shell/layouts";
 import { NoteButton, noteItem } from "../shell/NoteButton";
 import { goToLayout } from "../shell/navigate";
+import { OPEN_AFTER_RAIL, watchRim } from "../shell/rim";
 import { keysOf } from "../shell/shortcuts";
+import { arrangement } from "../shell/view";
 import { isBrowsing } from "../shell/workspaces";
 import { userMenu } from "../users/state";
 import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
@@ -131,6 +134,36 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
     openMenu(e.currentTarget, "More", items, "end");
   };
 
+  const side = () => sidebarSide(arrangement());
+  /** The rail of apps, or an app, stands between the page and the edge of the window. */
+  const beside = (at: Side) =>
+    apps().shown && arrangement().apps === at && (!apps().autoHide || panel() !== null);
+  const RailButton = () => (
+    <IconButton
+      icon="rail"
+      label="Show or hide sidebar"
+      hidden={!viewReady()}
+      onClick={() => void call("t3_sidebar").catch(() => {})}
+    />
+  );
+  /** Over the rail of apps the pointer is at the edge too, and only Nagi can tell. */
+  const Rim = () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const peek = (out: boolean) => void call("t3_peek", { out }).catch(() => {});
+    watchRim({
+      side,
+      enter: () => {
+        timer = setTimeout(peek, OPEN_AFTER_RAIL, true);
+      },
+      leave: () => {
+        clearTimeout(timer);
+        peek(false);
+      },
+    });
+    onCleanup(() => clearTimeout(timer));
+    return null;
+  };
+
   const untrusted = () => {
     const here = workspace();
     return here?.path && !here.trusted ? here : null;
@@ -140,20 +173,23 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
     <div class="bw t3">
       <Show when={props.shown}>
         <header class="bw-head" data-region="toolbar">
-          <IconButton
-            icon="rail"
-            label="Show or hide sidebar"
-            hidden={!viewReady()}
-            onClick={() => void call("t3_sidebar").catch(() => {})}
-          />
+          <Show when={side() === "left"}>
+            <RailButton />
+          </Show>
           <BackgroundButton actions={props.shell.actions} />
           <h1 class="ui-hidden">Build</h1>
           <div class="bw-end">
             <DownloadsButton />
             <NoteButton />
             <IconButton icon="more" label="More" aria-haspopup="menu" onClick={more} />
+            <Show when={side() === "right"}>
+              <RailButton />
+            </Show>
           </div>
         </header>
+        <Show when={arrangement().compact}>
+          <Rim />
+        </Show>
         <Show when={untrusted()}>
           {(project) => (
             <div class="t3-trust" role="status">
@@ -162,7 +198,15 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
             </div>
           )}
         </Show>
-        <section class="t3-page" data-region="document" aria-label="Build" tabIndex={-1}>
+        <section
+          class="t3-page"
+          data-region="document"
+          data-sidebar={side()}
+          data-left={beside("left") ? "" : undefined}
+          data-right={beside("right") ? "" : undefined}
+          aria-label="Build"
+          tabIndex={-1}
+        >
           <Show when={status().state === "ready"} fallback={<Waiting onRetry={start} />}>
             <BrowserPane tabId={VIEW} surface={PAGE}>
               <Show when={!viewReady() || !isUp(VIEW)}>
@@ -183,10 +227,12 @@ export function T3Shell(props: { shell: ShellController; shown: boolean }) {
 function Waiting(props: { onRetry: () => void }) {
   const failed = () => status().state === "failed";
   return (
-    <div class="t3-frame">
-      <div class="t3-side">
-        <ModeSwitch />
-      </div>
+    <div class="t3-frame" data-hides={arrangement().compact ? "" : undefined}>
+      <Show when={!arrangement().compact}>
+        <div class="t3-side">
+          <ModeSwitch />
+        </div>
+      </Show>
       <div class="t3-sheet">
         <div class="t3-wait" role={failed() ? "alert" : "status"} hidden={viewReady()}>
           <Show when={!failed()}>

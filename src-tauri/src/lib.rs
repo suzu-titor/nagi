@@ -626,6 +626,7 @@ pub fn run() {
             t3::t3_bounds,
             t3::t3_hide,
             t3::t3_sidebar,
+            t3::t3_peek,
             t3::t3_snapshot,
             t3::t3_keepsake,
             t3::t3_reload,

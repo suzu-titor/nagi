@@ -1,15 +1,16 @@
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { overlays } from "../../lib/app-state";
 import { APP_WIDTH } from "../../lib/prefs/apps";
-import type { Side } from "../../lib/prefs/frame";
-import { holdOverlay, modalOpen, panelMotion, play, Splitter, useAppear } from "../../ui";
+import { type Side, sidebarSide } from "../../lib/prefs/frame";
+import { Drawer, modalOpen, panelMotion, Splitter, useAppear } from "../../ui";
+import { arrangement, peek } from "../shell/view";
 import { AddApp } from "./AddApp";
 import { AppPanel } from "./AppPanel";
 import { AppRail } from "./AppRail";
 import "./apps.css";
 import { knownApp } from "./catalogue";
 import { panelFit } from "./model";
-import { appById, apps, changeApp, closePanel, openId, panel } from "./state";
+import { appById, apps, changeApp, closePanel, openId, panel, setRailOut } from "./state";
 
 const OPEN_AFTER = 80;
 const CLOSE_AFTER = 320;
@@ -106,35 +107,15 @@ export function AppDock(props: {
   return [rail, column, bar];
 }
 
-/** The rail, out over the page. */
-function Out(props: { side: Side; keys: boolean }) {
-  let box!: HTMLDivElement;
-  // A native page draws above everything, so it is put away while the rail lies over it.
-  holdOverlay();
-  queueMicrotask(() => {
-    const from = props.side === "left" ? "-16px 0" : "16px 0";
-    const frames = [
-      { translate: from, opacity: 0.4 },
-      { translate: "0 0", opacity: 1 },
-    ];
-    play(box, frames, "--t-tab");
-    if (props.keys) box.querySelector<HTMLElement>("button")?.focus();
-  });
-  return (
-    <div ref={box} class="ap-out">
-      <AppRail side={props.side} />
-    </div>
-  );
-}
-
 /** A sliver at the window's edge that brings the hidden rail out, for the mouse or the keyboard. */
 function Edge(props: { side: Side }) {
   let root!: HTMLDivElement;
   const [out, setOut] = createSignal<"pointer" | "keys">();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const cancel = () => clearTimeout(timer);
-  // A menu or a dialog of the rail's own is open.
-  const busy = () => overlays() > 1;
+  /** A menu or a dialog is open, or the sidebar has come out beside the rail. */
+  const busy = () =>
+    overlays() > 0 || (peek() !== null && sidebarSide(arrangement()) === props.side);
   const close = () => {
     cancel();
     setOut(undefined);
@@ -143,7 +124,11 @@ function Edge(props: { side: Side }) {
     cancel();
     timer = setTimeout(() => (busy() ? leaving() : close()), CLOSE_AFTER);
   };
-  onCleanup(cancel);
+  createEffect(() => setRailOut(!!out()));
+  onCleanup(() => {
+    cancel();
+    setRailOut(false);
+  });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hears the pointer and Escape for what it holds
     <div
@@ -163,7 +148,7 @@ function Edge(props: { side: Side }) {
         if (!busy() && !root.contains(e.relatedTarget as Node | null)) close();
       }}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented || busy() || !out()) return;
+        if (e.key !== "Escape" || e.defaultPrevented || overlays() > 0 || !out()) return;
         e.preventDefault();
         close();
       }}
@@ -177,11 +162,12 @@ function Edge(props: { side: Side }) {
           // Or the pointer that came to press it would bring the rail out a second time.
           cancel();
           setOut("keys");
+          root.querySelector<HTMLElement>(".ap-out button")?.focus({ preventScroll: true });
         }}
       />
-      <Show when={out()} keyed>
-        {(how) => <Out side={props.side} keys={how === "keys"} />}
-      </Show>
+      <Drawer of="apps" side={props.side} out={!!out()} class="ap-out">
+        <AppRail side={props.side} />
+      </Drawer>
     </div>
   );
 }

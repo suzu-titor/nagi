@@ -37,7 +37,12 @@ export interface Hole {
   radius: number;
   /** Pixels of the screen to one of CSS. */
   scale: number;
+  /** The side it slides in from, where its corners are square. */
+  flat?: "left" | "right";
 }
+
+/** What an opening in the pages is for. Each has one of its own. */
+export type HoleFor = "sheet" | "note" | "sidebar" | "apps";
 
 // --- Native browser services types (K) ---
 
@@ -262,8 +267,8 @@ export interface SystemCommands {
   frame_end_page_fullscreen: [{ id: string }, null];
   /** Says how a page's sheet is rounded, before or while it is on screen. None is square. */
   frame_corners: [{ id: string; sheet: Sheet | null }, null];
-  /** An opening in every page on screen, one for sheets and one for the note. Null closes it. */
-  frame_hole: [{ hole: Hole | null; of?: "sheet" | "note" }, null];
+  /** An opening in every page on screen, one for each thing that lies there. Null closes it. */
+  frame_hole: [{ hole: Hole | null; of?: HoleFor }, null];
   /** Slides a page under the interface, where it goes on, or back over it. */
   /** True when the page had the keyboard, which is Nagi's then. */
   frame_under: [{ id: string; under: boolean }, boolean];

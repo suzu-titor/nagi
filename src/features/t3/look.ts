@@ -3,10 +3,12 @@ import { settings, workspaces } from "../../lib/app-state";
 import type { T3Look } from "../../lib/commands/t3";
 import { call } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
+import { sidebarSide } from "../../lib/prefs/frame";
 import { isAway } from "../../lib/windows";
 import { projectDefaults } from "../conversation/project-defaults";
 import { providers } from "../providers/state";
 import { waitingModes } from "../shell/rail";
+import { arrangement } from "../shell/view";
 import { INTERNET, lookOf, spaceHere, spaceOf } from "../spaces/state";
 import { painted } from "../themes";
 
@@ -90,11 +92,15 @@ const usual = () =>
 const waits = () =>
   projectDefaults()?.defaultPermission ?? settings()?.ai?.approvals ?? AI.approvals;
 
-/** Has Build wear Nagi's theme, from its first picture on and with every change. */
+const side = () => sidebarSide(arrangement());
+const hides = () => arrangement().compact;
+
+/** Has Build wear Nagi's theme and arrangement, from its first picture on and with every change. */
 export function followLook(): void {
   createEffect(
-    on([painted, modes, aside, usual, waits], ([, offered, others, first, before]) => {
-      const look = { ...lookNow(), modes: offered, aside: others, usual: first, waits: before };
+    on([painted, modes, aside, usual, waits, side, hides], (now) => {
+      const [, modes, aside, usual, waits, side, hides] = now;
+      const look = { ...lookNow(), modes, aside, usual, waits, side, hides };
       void call("t3_look", { look }).catch(() => {});
     }),
   );

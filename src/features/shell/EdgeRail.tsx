@@ -1,47 +1,28 @@
-import { createEffect, type JSX, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, on, onCleanup, onMount } from "solid-js";
 import { overlays } from "../../lib/app-state";
 import type { Side } from "../../lib/prefs/frame";
-import { holdOverlay, play } from "../../ui";
+import { Drawer } from "../../ui";
+import { panel, railOut } from "../apps";
+import { OPEN_AFTER_RAIL, watchRim } from "./rim";
 import { peek, setPeek } from "./view";
 
 const OPEN_AFTER = 80;
 const CLOSE_AFTER = 320;
 
-/** Puts the page away while the sidebar lies over it: a native page draws above everything. */
-function Held(props: { side: Side; width: number; keys: boolean; children: JSX.Element }) {
-  let panel!: HTMLDivElement;
-  holdOverlay();
-  queueMicrotask(() => {
-    const from = props.side === "left" ? "-16px 0" : "16px 0";
-    play(
-      panel,
-      [
-        { translate: from, opacity: 0.4 },
-        { translate: "0 0", opacity: 1 },
-      ],
-      "--t-tab",
-    );
-    if (props.keys) panel.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
-  });
-  return (
-    <div ref={panel} class="sh-peek" style={{ width: `${props.width}px` }}>
-      {props.children}
-    </div>
-  );
-}
-
 /**
- * The compact sidebar: a sliver at the window's edge that brings it out over the page. It also
- * comes out for the sidebar button, and for Ctrl+B while a page does not have the keyboard. It
- * leaves on Escape or a press elsewhere.
+ * The compact sidebar: a sliver at the window's edge that brings it out over the page, which goes
+ * on. It also comes out for the sidebar button, and for Ctrl+B while a page does not have the
+ * keyboard. It leaves on Escape or a press elsewhere.
  */
 export function EdgeRail(props: { side: Side; width: number; children: JSX.Element }) {
   let root!: HTMLDivElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let came: HTMLElement | null = null;
+  /** Whether the pointer is in the sidebar or its sliver. */
+  let inside = false;
   const cancel = () => clearTimeout(timer);
   /** Something of the sidebar's own is open, such as a menu or a dialog. */
-  const busy = () => overlays() > 1;
+  const busy = () => overlays() > 0;
 
   const close = () => {
     cancel();
@@ -53,15 +34,46 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
     cancel();
     timer = setTimeout(() => (busy() ? leaving() : close()), CLOSE_AFTER);
   };
-  const enter = () => {
+  const enter = (after: number) => {
     cancel();
-    if (!peek()) timer = setTimeout(() => setPeek("pointer"), OPEN_AFTER);
+    if (!peek()) timer = setTimeout(() => setPeek("pointer"), after);
   };
   const leave = () => {
     if (peek() === "keys") return;
     if (peek()) leaving();
     else cancel();
   };
+
+  /** It comes out beside the rail of apps, over the app that is open between the two. */
+  const [shift, setShift] = createSignal(0);
+  const measure = () => {
+    const { left, right } = root.getBoundingClientRect();
+    const rail = document
+      .querySelector(`:is(.ap-out, .sh-frame > .ap-rail)[data-side="${props.side}"]`)
+      ?.getBoundingClientRect();
+    setShift(
+      props.side === "left" ? left - (rail?.right ?? 0) : (rail?.left ?? innerWidth) - right,
+    );
+  };
+  createEffect(
+    on([peek, railOut, panel, () => props.side], ([out]) => {
+      if (out) measure();
+    }),
+  );
+  createEffect(() => {
+    if (peek() !== "keys") return;
+    queueMicrotask(() =>
+      root
+        .querySelector<HTMLElement>(".sh-peek button:not(:disabled)")
+        ?.focus({ preventScroll: true }),
+    );
+  });
+
+  watchRim({
+    side: () => props.side,
+    enter: () => enter(OPEN_AFTER_RAIL),
+    leave: () => !inside && leave(),
+  });
 
   createEffect(() => {
     if (!peek()) return;
@@ -71,8 +83,18 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
       // The sidebar button answers for itself.
       if (!busy() && !root.contains(at) && !at.closest('[aria-controls="nagi-rail"]')) close();
     };
+    // A press on a page is not heard here, only that the page has the keyboard then.
+    const away = () => !busy() && close();
     document.addEventListener("pointerdown", outside, true);
-    onCleanup(() => document.removeEventListener("pointerdown", outside, true));
+    addEventListener("blur", away);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", outside, true);
+      removeEventListener("blur", away);
+    });
+  });
+  onMount(() => {
+    addEventListener("resize", measure);
+    onCleanup(() => removeEventListener("resize", measure));
   });
   onCleanup(() => {
     cancel();
@@ -85,19 +107,30 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
       ref={root}
       class="sh-edge"
       data-side={props.side}
-      onPointerEnter={enter}
-      onPointerLeave={leave}
+      onPointerEnter={() => {
+        inside = true;
+        enter(OPEN_AFTER);
+      }}
+      onPointerLeave={() => {
+        inside = false;
+        leave();
+      }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented || busy() || !peek()) return;
         e.preventDefault();
         close();
       }}
     >
-      <Show when={peek()}>
-        <Held side={props.side} width={props.width} keys={peek() === "keys"}>
-          {props.children}
-        </Held>
-      </Show>
+      <Drawer
+        of="sidebar"
+        side={props.side}
+        out={peek() !== null}
+        class="sh-peek"
+        width={props.width}
+        shift={shift()}
+      >
+        {props.children}
+      </Drawer>
     </div>
   );
 }

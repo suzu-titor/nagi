@@ -104,7 +104,7 @@ index a5334f641944fabaa1ef182dec16c435df945a03..8f2437200b062e923149c7759a823236
        ),
      );
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d5709540f 100644
+index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..fdb2fe7a15bcfff7b3e62c9c14cf3fb991ccead2 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
 @@ -23,7 +23,6 @@ import {
@@ -132,7 +132,7 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
  import {
    clampThreadSidebarWidth,
    resolveInitialThreadSidebarWidth,
-@@ -60,15 +58,13 @@ import {
+@@ -60,15 +58,14 @@ import {
    Sidebar,
    SidebarProvider,
    SidebarRail,
@@ -141,7 +141,8 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
    useSidebar,
 -  useSidebarVisibility,
  } from "./ui/sidebar";
-+import { NAGI_SIDEBAR } from "../nagi/nagi";
++import { NAGI_SIDEBAR, nagiSidebar } from "../nagi/nagi";
++import { NagiEdge } from "../nagi/NagiEdge";
  import { appAtomRegistry } from "../rpc/atomRegistry";
  import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
  import { resolveThreadRouteRef } from "../threadRoutes";
@@ -149,7 +150,7 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
  
  const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
  
-@@ -323,7 +319,6 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
+@@ -323,7 +320,6 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): ()
  }
  
  function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
@@ -157,7 +158,7 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
    const router = useRouter();
    const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
    // Wrapped fills the window under the dialogs, where this control would sit on top of it.
-@@ -331,12 +326,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -331,12 +327,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
    const keybindings = useAtomValue(primaryServerKeybindingsAtom);
    const { toggleSidebar } = useSidebar();
    const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
@@ -170,7 +171,7 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
  
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
    useEffect(() => {
-@@ -380,8 +369,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -380,8 +370,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
      const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
        if (action === "sidebar.toggle") toggleSidebar();
      });
@@ -182,7 +183,7 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
        unsubscribe?.();
      };
    }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
-@@ -402,26 +394,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+@@ -402,26 +395,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
        )}
        data-sidebar-control=""
      >
@@ -209,6 +210,31 @@ index 2ba9a7b424a7197427c5712b3bdbc2ec55bed1ee..8f9d4b51b48d87357dcf01c24da45b8d
      </div>
    );
  }
+@@ -434,6 +407,7 @@ export function AppSidebarLayout({
+   showSidebar?: boolean;
+ }) {
+   const gt = useGT();
++  const { side: sidebarSide } = useSyncExternalStore(nagiSidebar.watch, nagiSidebar.read);
+   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
+   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
+     observedKey: null,
+@@ -493,7 +467,7 @@ export function AppSidebarLayout({
+           <>
+             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+             <Sidebar
+-              side="left"
++              side={sidebarSide}
+               collapsible="offcanvas"
+               data-app-sidebar=""
+               {...sidebarArea}
+@@ -514,6 +488,7 @@ export function AppSidebarLayout({
+               <ThreadSidebar routeReveal={sidebarRouteReveal} />
+               <SidebarRail onDoubleClick={resetSidebarWidth} />
+             </Sidebar>
++            <NagiEdge />
+           </>
+         ) : null}
+         {children}
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
 index c2dc3f3c383f5b756708fc1df458dbbf924a33a1..cf9b5d45a9889fcae9d8b65648e8fba0bbc8fe37 100644
 --- a/apps/web/src/components/ChatView.tsx
@@ -1530,6 +1556,135 @@ index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c6451
 +      </SettingsSection>
 +    </SettingsPageContainer>
 +  );
++}
+diff --git a/apps/web/src/nagi/NagiEdge.tsx b/apps/web/src/nagi/NagiEdge.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c3fcdcbd14741d8693c2cde99ac7db9bc97d2b0
+--- /dev/null
++++ b/apps/web/src/nagi/NagiEdge.tsx
+@@ -0,0 +1,123 @@
++import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
++
++import { useSidebar } from "../components/ui/sidebar";
++import { NAGI_PEEK, nagiSidebar } from "./nagi";
++
++/** As in Nagi's other modes. */
++const EDGE = 8;
++const OPEN_AFTER = 80;
++const CLOSE_AFTER = 320;
++
++const SIDEBAR = '[data-slot="sidebar"]';
++const FLOATING = '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]';
++
++/** Something of the sidebar's own is open, or the person is writing in it. */
++function inUse(): boolean {
++  if (document.querySelector(FLOATING) !== null) return true;
++  const { activeElement } = document;
++  return (
++    activeElement instanceof HTMLElement &&
++    activeElement.closest(SIDEBAR) !== null &&
++    activeElement.matches("input, textarea, [contenteditable='true']")
++  );
++}
++
++/**
++ * Has the sidebar hide itself when it does in Nagi, and come out over the sheet while the pointer
++ * is at its edge. One that was opened with its button stays until the pointer has been in it.
++ */
++export function NagiEdge() {
++  const { side, hides } = useSyncExternalStore(nagiSidebar.watch, nagiSidebar.read);
++  const { isMobile, open, setOpen } = useSidebar();
++  const active = hides && !isMobile;
++  const isOpen = useRef(open);
++  const wasHiding = useRef(false);
++
++  useLayoutEffect(() => {
++    isOpen.current = open;
++  }, [open]);
++
++  // Before the first picture, so that it is not seen leaving when the page opens.
++  useLayoutEffect(() => {
++    if (hides) document.documentElement.dataset.nagiHides = side;
++    if (active) setOpen(false);
++    else if (wasHiding.current && !hides) setOpen(true);
++    wasHiding.current = hides;
++    return () => {
++      delete document.documentElement.dataset.nagiHides;
++    };
++  }, [active, hides, side, setOpen]);
++
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the pointer across the whole page
++  useEffect(() => {
++    if (!active) return;
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    let wish: "come" | "go" | null = null;
++    let visited = false;
++    let pressed = false;
++    const settle = () => {
++      clearTimeout(timer);
++      wish = null;
++    };
++    const come = (after: number) => {
++      visited = true;
++      if (isOpen.current) return settle();
++      if (wish === "come") return;
++      settle();
++      wish = "come";
++      timer = setTimeout(() => {
++        wish = null;
++        setOpen(true);
++      }, after);
++    };
++    const go = () => {
++      if (!isOpen.current) return settle();
++      if (wish === "go" || !visited) return;
++      settle();
++      wish = "go";
++      timer = setTimeout(() => {
++        wish = null;
++        if (pressed || inUse()) return go();
++        visited = false;
++        setOpen(false);
++      }, CLOSE_AFTER);
++    };
++    const move = (event: PointerEvent) => {
++      pressed = event.buttons !== 0;
++      const { target, clientX } = event;
++      const away = side === "left" ? clientX : window.innerWidth - 1 - clientX;
++      const inside = target instanceof Element && target.closest(SIDEBAR) !== null;
++      if (inside || (away < EDGE && !pressed)) come(OPEN_AFTER);
++      else go();
++    };
++    const press = (event: PointerEvent) => {
++      const { target } = event;
++      if (!isOpen.current || !(target instanceof Element)) return;
++      if (target.closest(SIDEBAR) || target.closest(FLOATING) || inUse()) return;
++      settle();
++      visited = false;
++      setOpen(false);
++    };
++    const leave = () => {
++      pressed = false;
++      go();
++    };
++    const peek = (event: Event) => {
++      if ((event as CustomEvent<boolean>).detail) come(0);
++      else go();
++    };
++    const root = document.documentElement;
++    document.addEventListener("pointermove", move);
++    document.addEventListener("pointerdown", press, true);
++    root.addEventListener("pointerleave", leave);
++    window.addEventListener(NAGI_PEEK, peek);
++    return () => {
++      settle();
++      document.removeEventListener("pointermove", move);
++      document.removeEventListener("pointerdown", press, true);
++      root.removeEventListener("pointerleave", leave);
++      window.removeEventListener(NAGI_PEEK, peek);
++    };
++  }, [active, side, setOpen]);
++  return null;
 +}
 diff --git a/apps/web/src/nagi/NagiModes.tsx b/apps/web/src/nagi/NagiModes.tsx
 new file mode 100644

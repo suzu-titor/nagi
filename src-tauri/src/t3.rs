@@ -113,6 +113,11 @@ pub struct Look {
     /// The assistant that is usual in Nagi's settings, by Nagi's name for it.
     #[serde(default)]
     usual: Option<String>,
+    /// The side the person has the sidebar on, and whether it hides itself.
+    #[serde(default)]
+    side: Option<String>,
+    #[serde(default)]
+    hides: bool,
 }
 
 /// Another mode of Nagi, for the switch in the page.
@@ -375,6 +380,11 @@ pub fn t3_hide(app: AppHandle, window: tauri::Window) -> Result<()> {
 #[tauri::command(async)]
 pub fn t3_sidebar(app: AppHandle) {
     view::toggle_sidebar(&app);
+}
+
+#[tauri::command(async)]
+pub fn t3_peek(app: AppHandle, out: bool) {
+    view::peek(&app, out);
 }
 
 #[tauri::command(async)]

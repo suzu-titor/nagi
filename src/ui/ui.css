@@ -260,12 +260,39 @@
 
 /* A page is changing places with its picture. What floats comes in when that is done. */
 [data-stepping]
-  :is(.ui-menu, .ui-pop, .ui-dialog, .ui-palette, .sh-suggest, .se-ask, .sh-peek, .ap-out):not(
-    [data-quiet]
-  ),
+  :is(.ui-menu, .ui-pop, .ui-dialog, .ui-palette, .sh-suggest, .se-ask):not([data-quiet]),
 [data-stepping] :is(.ui-dialog, .ui-palette)::backdrop {
   opacity: 0 !important;
   animation: none !important;
+}
+
+/*
+ * What slides out of the window's edge over a page, see Drawer.tsx. The outer box stands where it
+ * will be and hides what has not come out yet; only the inner one moves.
+ */
+.ui-drawer {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--shift, 0px));
+  clip-path: inset(-64px -64px -64px 0);
+}
+.ui-drawer[data-side="right"] {
+  right: calc(-1 * var(--shift, 0px));
+  left: auto;
+  clip-path: inset(-64px 0 -64px -64px);
+}
+.ui-drawer-panel {
+  display: flex;
+  height: 100%;
+  background: var(--chrome);
+  box-shadow: var(--float-shadow);
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
+  corner-shape: var(--curve);
+}
+.ui-drawer[data-side="right"] > .ui-drawer-panel {
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
 }
 
 /* Everything that floats shares one material */

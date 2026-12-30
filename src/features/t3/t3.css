@@ -8,6 +8,13 @@
   margin: 0 0 calc(-1 * var(--desk)) calc(-1 * var(--desk));
   outline: none;
 }
+/* What stands at the window's edge is not covered. */
+.t3-page[data-left] {
+  margin-left: 0;
+}
+.t3-page[data-sidebar="right"]:not([data-right]) {
+  margin-right: calc(-1 * var(--desk));
+}
 .t3-page > * {
   flex: 1;
 }
@@ -17,6 +24,9 @@
   inset: 0;
   display: flex;
   background: var(--chrome);
+}
+.t3-page[data-sidebar="right"] .t3-frame {
+  flex-direction: row-reverse;
 }
 .t3-side {
   flex: none;
@@ -32,6 +42,14 @@
   place-items: center;
   min-width: 0;
   margin-bottom: 8px;
+  /* As in `look.css`, whether the sidebar is on that side or not there at all. */
+  .t3-page[data-sidebar="right"] &,
+  [data-hides] & {
+    margin-left: 8px;
+  }
+  .t3-page[data-sidebar="right"] [data-hides] & {
+    margin-right: 8px;
+  }
   border-radius: var(--radius-sheet);
   corner-shape: superellipse(1.4);
   background: var(--surface);

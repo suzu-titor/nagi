@@ -26,6 +26,8 @@ export const [live, setLive] = createStore<Record<string, AppState>>({});
 /** What a site is asking to use, by app. */
 export const [asks, setAsks] = createStore<Record<string, PermissionRequest | undefined>>({});
 /** What the panel beside the rail shows: an app, the list to add one from, or nothing. */
+/** Whether the rail that hides itself is out over the page. */
+export const [railOut, setRailOut] = createSignal(false);
 export const [panel, setPanel] = createSignal<{ app: string } | "add" | null>(null);
 export const openId = (): string | null => {
   const shown = panel();

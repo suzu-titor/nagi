@@ -76,10 +76,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..479143a6b6997106b3136fee279baf8c200b8f17
+index 0000000000000000000000000000000000000000..3f1b2d5a0079814ca0472b4f58b6d1ffced580df
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,210 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -210,8 +210,43 @@ index 0000000000000000000000000000000000000000..479143a6b6997106b3136fee279baf8c
 +  overflow: clip;
 +  margin-bottom: 8px;
 +}
-+[data-sidebar-state="collapsed"] [data-slot="sidebar-inset"] {
++[data-sidebar-state="collapsed"] [data-slot="sidebar-inset"],
++:root[data-nagi-hides] [data-slot="sidebar-inset"] {
 +  margin-left: 8px;
++}
++/* On the other side, as the person has it in Nagi. */
++[data-slot="sidebar"][data-side="right"] {
++  order: 1;
++}
++[data-slot="sidebar"][data-side="right"] ~ [data-slot="sidebar-inset"] {
++  margin-left: 8px;
++}
++[data-sidebar-state="collapsed"]
++  [data-slot="sidebar"][data-side="right"]
++  ~ [data-slot="sidebar-inset"],
++:root[data-nagi-hides="right"] [data-slot="sidebar-inset"] {
++  margin-right: 8px;
++}
++
++/* One that hides itself takes no room: it comes out over the sheet. */
++:root[data-nagi-hides] [data-slot="sidebar-gap"] {
++  width: 0 !important;
++}
++:root[data-nagi-hides] [data-slot="sidebar-container"] {
++  z-index: 30;
++}
++:root[data-nagi-hides] [data-slot="sidebar-inner"] {
++  border-radius: 0 var(--nagi-radius-sheet) var(--nagi-radius-sheet) 0;
++  corner-shape: superellipse(1.4);
++}
++:root[data-nagi-hides="right"] [data-slot="sidebar-inner"] {
++  border-radius: var(--nagi-radius-sheet) 0 0 var(--nagi-radius-sheet);
++}
++:root[data-nagi-hides] [data-state="expanded"] [data-slot="sidebar-inner"] {
++  box-shadow: var(--nagi-float-shadow-small);
++}
++:root[data-nagi-hides] [data-slot="sidebar-restore-edge"] {
++  display: none;
 +}
 +[data-slot="sidebar-wrapper"] {
 +  background: var(--nagi-chrome);
@@ -257,10 +292,10 @@ index 0000000000000000000000000000000000000000..479143a6b6997106b3136fee279baf8c
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..4439824e61e5fb48e2866eabc6e463269a13deaa
+index 0000000000000000000000000000000000000000..7ede5476b9975cfcc67fc5b414e22004bfdc9bd1
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,199 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -292,6 +327,14 @@ index 0000000000000000000000000000000000000000..4439824e61e5fb48e2866eabc6e46326
 +  readonly usual?: string | null;
 +  /** What waits for the person in a new conversation: "all", "edits" or "auto". */
 +  readonly waits?: string | null;
++  /** Where the person has the sidebar in Nagi, and whether it hides itself. */
++  readonly side?: "left" | "right";
++  readonly hides?: boolean;
++}
++
++export interface NagiSidebar {
++  readonly side: "left" | "right";
++  readonly hides: boolean;
 +}
 +
 +export interface NagiMode {
@@ -327,15 +370,20 @@ index 0000000000000000000000000000000000000000..4439824e61e5fb48e2866eabc6e46326
 +      /** A page of this client's own that was asked for in a new window. */
 +      at(path: string): void;
 +      sidebar(): void;
++      /** The pointer is at the window's edge beyond this page, or has left it again. */
++      peek(out: boolean): void;
 +    };
 +  }
 +}
 +
 +/** Sent when Nagi's bar is asked for the sidebar. */
 +export const NAGI_SIDEBAR = "nagi:sidebar";
++/** Sent with whether a sidebar that hides itself is wanted. */
++export const NAGI_PEEK = "nagi:peek";
 +
 +let modes: ReadonlyArray<NagiMode> = [];
 +let aside: ReadonlySet<string> = new Set();
++let sidebar: NagiSidebar = { side: "left", hides: false };
 +const watching = new Set<() => void>();
 +const watch = (changed: () => void) => {
 +  watching.add(changed);
@@ -343,13 +391,17 @@ index 0000000000000000000000000000000000000000..4439824e61e5fb48e2866eabc6e46326
 +};
 +export const nagiModes = { read: () => modes, watch };
 +export const nagiAside = { read: () => aside, watch };
++export const nagiSidebar = { read: () => sidebar, watch };
 +
 +/** Nagi takes this address for what it is, and opens no window. */
 +export const toNagiMode = (mode: NagiMode["name"]) => void window.open(`/nagi/mode/${mode}`);
 +
 +const TOKEN = /^[a-z0-9-]{1,40}$/;
 +
-+function wear({ dark, tokens, modes: offered, aside: others, usual, waits }: Look): void {
++function wear(look: Look): void {
++  const { dark, tokens, modes: offered, aside: others, usual, waits } = look;
++  const { side = "left", hides = false } = look;
++  if (side !== sidebar.side || hides !== sidebar.hides) sidebar = { side, hides };
 +  modes = offered;
 +  if (others.length !== aside.size || others.some((id) => !aside.has(id))) aside = new Set(others);
 +  nagiUsual.set(usual ?? null);
@@ -440,5 +492,6 @@ index 0000000000000000000000000000000000000000..4439824e61e5fb48e2866eabc6e46326
 +    go: (place) => void go(router, place),
 +    at: (path) => void router.navigate({ href: path }),
 +    sidebar: () => window.dispatchEvent(new Event(NAGI_SIDEBAR)),
++    peek: (out) => window.dispatchEvent(new CustomEvent(NAGI_PEEK, { detail: out })),
 +  };
 +}

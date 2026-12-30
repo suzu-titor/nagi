@@ -110,6 +110,9 @@ export interface T3Look {
   usual: string | null;
   /** What waits for the person in a new conversation, from the settings. */
   waits: "all" | "edits" | "auto" | null;
+  /** Where the sidebar is, and whether it hides itself until the pointer is at its edge. */
+  side: "left" | "right";
+  hides: boolean;
 }
 
 export interface T3Commands {
@@ -150,6 +153,8 @@ export interface T3Commands {
   t3_hide: [undefined, null];
   /** Opens or closes its sidebar. */
   t3_sidebar: [undefined, null];
+  /** The pointer is at the window's edge beside the page, or no longer. */
+  t3_peek: [{ out: boolean }, null];
   t3_snapshot: [undefined, string | null];
   /** A smaller one, to keep for when the person comes back. */
   t3_keepsake: [undefined, string | null];

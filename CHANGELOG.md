@@ -3,6 +3,16 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.1
+
+### 🪟 The sidebar that hides itself
+
+- The page goes on while the sidebar is out. A video keeps playing beside it, where it stood still before.
+- It slides out and back. Turn around halfway and it follows.
+- On the right it opens from the edge of the window, also where your apps stand there. An app under the pointer is still only that app.
+- Build has its sidebar where you have yours, on the left or the right, and hides it when you do.
+- A rail of apps that hides itself slides too, and leaves the page alone.
+
 ## 0.10.0, 30 December 2026
 
 ### 🚪 Modes
