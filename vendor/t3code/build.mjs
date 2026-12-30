@@ -206,8 +206,16 @@ const steps = {
   },
 };
 
-/** Tables that have rows before anybody has used it: which changes were made to it, and SQLite's own. */
-const STRUCTURE = [/^effect_sql_migrations$/, /^sqlite_/, /_(?:config|data|idx|docsize)$/];
+/**
+ * Tables that have rows before anybody has used it: which changes were made to the database, how far
+ * the lists of conversations are (at 0), and what SQLite keeps for itself and for its searches.
+ */
+const STRUCTURE = [
+  /^effect_sql_migrations$/,
+  /^orchestration_v2_projection_metadata$/,
+  /^sqlite_/,
+  /_search_(?:config|data|idx|docsize)$/,
+];
 
 /** Nagi's icon in place of upstream's, whose name and logo are their makers' own. */
 function wearIcon() {
