@@ -287,12 +287,38 @@
   display: flex;
   height: 100%;
   background: var(--chrome);
-  box-shadow: var(--float-shadow);
-  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
-  corner-shape: var(--curve);
+  /* The sheet under it has a fine edge that reaches out above and below. */
+  box-shadow:
+    0 -2px 0 var(--chrome),
+    0 4px 0 var(--chrome);
 }
-.ui-drawer[data-side="right"] > .ui-drawer-panel {
+/*
+ * It is of the desk, so what it lies over ends beside it as a sheet does, with round corners of its
+ * own. The strip is a sheet's end, and only what lies outside its curve is painted. Over a native
+ * page the core does the same.
+ */
+.ui-drawer-panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: var(--radius-sheet);
   border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+  corner-shape: var(--curve);
+  box-shadow: 0 0 0 var(--radius-sheet) var(--chrome);
+  clip-path: inset(-2px 0 -4px);
+  pointer-events: none;
+}
+.ui-drawer[data-side="right"] > .ui-drawer-panel::before {
+  right: 100%;
+  left: auto;
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
+}
+@media (forced-colors: active) {
+  .ui-drawer-panel::before {
+    content: none;
+  }
 }
 
 /* Everything that floats shares one material */

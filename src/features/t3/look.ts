@@ -1,5 +1,5 @@
 import { createEffect, on } from "solid-js";
-import { settings, workspaces } from "../../lib/app-state";
+import { session, settings, workspaces } from "../../lib/app-state";
 import type { T3Look } from "../../lib/commands/t3";
 import { call } from "../../lib/ipc";
 import { AI } from "../../lib/prefs/ai";
@@ -8,6 +8,7 @@ import { isAway } from "../../lib/windows";
 import { reducedMotion } from "../../ui";
 import { projectDefaults } from "../conversation/project-defaults";
 import { providers } from "../providers/state";
+import { clampSize } from "../shell/panels";
 import { waitingModes } from "../shell/rail";
 import { arrangement, standsAt } from "../shell/view";
 import { INTERNET, lookOf, spaceHere, spaceOf } from "../spaces/state";
@@ -62,6 +63,9 @@ export function lookNow(root: HTMLElement = document.documentElement) {
   return { dark: root.dataset.theme === "dark", tokens };
 }
 
+/** A list that hides itself is as wide as the sidebar that does, so the switch stays in its place. */
+export const listWidth = () => clampSize("rail", session.panels.browse.rail);
+
 /** What the switch in the page offers. In a window of its own there is nothing to switch to. */
 function modes(): T3Look["modes"] {
   if (isAway("build")) return [];
@@ -111,17 +115,22 @@ const flush = () => (["left", "right"] as const).filter(standsAt).join(" ");
 export function followLook(): void {
   let sent = "";
   createEffect(
-    on([painted, modes, aside, usual, waits, side, hides, model, scale, still, flush], (now) => {
-      const [, modes, aside, usual, waits, side, hides, model, scale, still, flush] = now;
-      const look = {
-        ...{ ...lookNow(), modes, aside, usual, waits, side, hides },
-        ...{ model, scale, still, flush },
-      };
-      // The lists are made anew each time, also when nothing in them has changed.
-      const saying = JSON.stringify(look);
-      if (saying === sent) return;
-      sent = saying;
-      void call("t3_look", { look }).catch(() => {});
-    }),
+    on(
+      [painted, listWidth, modes, aside, usual, waits, side, hides, model, scale, still, flush],
+      (now) => {
+        const [, wide, modes, aside, usual, waits, side, hides, model, scale, still, flush] = now;
+        const worn = lookNow();
+        worn.tokens["list-width"] = `${wide}px`;
+        const look = {
+          ...{ ...worn, modes, aside, usual, waits, side, hides },
+          ...{ model, scale, still, flush },
+        };
+        // The lists are made anew each time, also when nothing in them has changed.
+        const saying = JSON.stringify(look);
+        if (saying === sent) return;
+        sent = saying;
+        void call("t3_look", { look }).catch(() => {});
+      },
+    ),
   );
 }

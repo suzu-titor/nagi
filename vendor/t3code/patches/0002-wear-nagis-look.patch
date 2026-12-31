@@ -62,6 +62,79 @@ index 2857c743ab4158d93a84fe9d6f689178bef531a5..7080683e0af57743de94ec9d905a2cfa
  export const APP_STAGE_LABEL =
    injectedDesktopAppBranding?.stageLabel ??
    resolveWebAppStageLabel({
+diff --git a/apps/web/src/components/NoProjectsHero.tsx b/apps/web/src/components/NoProjectsHero.tsx
+index 3caafef60293ea29119e5c17408573c03e89535d..514d05f000915fdb9aa79a47a541fcb654655f72 100644
+--- a/apps/web/src/components/NoProjectsHero.tsx
++++ b/apps/web/src/components/NoProjectsHero.tsx
+@@ -30,8 +30,8 @@ export function NoProjectsHero() {
+         <Empty size="hero" className="flex-1">
+           <div className="w-full max-w-lg px-8 py-12">
+             <EmptyHeader className="max-w-none">
+-              <EmptyTitle>
+-                <T>What should we work on?</T>
++              <EmptyTitle className="nagi-ask">
++                <T>What should change?</T>
+               </EmptyTitle>
+               <EmptyDescription>
+                 {scratchTargetEnvironmentId === null
+diff --git a/apps/web/src/components/chat/DraftHeroHeadline.tsx b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+index 2e9d2f6a390da39f8afa6fa9b4c5975d13b1281b..0c5ada38fb7a7f0ff42f00b155dd46fd08bf8608 100644
+--- a/apps/web/src/components/chat/DraftHeroHeadline.tsx
++++ b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+@@ -57,7 +57,6 @@ import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { InlineButton } from "../ui/button";
+ import { DraftProjectName } from "./DraftProjectName";
+-import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
+ import { TriageDraftHero } from "./TriageDraftHero";
+ 
+ const ADD_PROJECT_VALUE = "add-project";
+@@ -249,24 +248,28 @@ export function DraftHeroHeadline({
+ 
+   return (
+     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
++      <h1 className="nagi-ask w-full text-center">
++        {hasResolvedProject || isScratchDraft ? (
++          <T>What should change?</T>
++        ) : canChooseProject ? (
++          <T>
++            <Var>{projectSelector}</Var> to start
++          </T>
++        ) : (
++          <T>Add a project to start</T>
++        )}
++      </h1>
+       {hasResolvedProject && !isScratchDraft ? (
+-        <DraftHeroProjectHeading projectName={resolvedProjectTitle ?? gt`Choose a project`}>
+-          {projectSelector}
+-        </DraftHeroProjectHeading>
+-      ) : (
+-        <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
+-          {isScratchDraft ? (
+-            <T>What should we work on?</T>
+-          ) : canChooseProject ? (
+-            <T>
+-              <Var>{projectSelector}</Var> to start
+-            </T>
+-          ) : (
+-            <T>Add a project to start</T>
+-          )}
+-        </h1>
+-      )}
+-      {scratchWorkspaceRoot === null ? null : (
++        // The project is still chosen here, a line below what is asked.
++        <p className="mt-2.5 flex h-6 w-full min-w-0 items-center justify-center gap-1.5 whitespace-nowrap text-muted-foreground text-sm">
++          <span className="shrink-0">{gt`in`}</span>
++          <span className="flex min-w-0">
++            <span className="min-w-0">{projectSelector}</span>
++            {orStartWithoutProject ? <span>,</span> : null}
++          </span>
++          {orStartWithoutProject ? <span className="shrink-0">{orStartWithoutProject}</span> : null}
++        </p>
++      ) : scratchWorkspaceRoot === null ? null : (
+         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
+           {isScratchDraft ? projectSelector : orStartWithoutProject}
+         </p>
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
 index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25713167c1 100644
 --- a/apps/web/src/main.tsx
@@ -76,10 +149,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..cb1a1641658e93bbc5360d16772ef8aec59ded1c
+index 0000000000000000000000000000000000000000..1c6a264f265741a3c598bfa977dfca6a2b4a0f1e
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,332 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -199,6 +272,28 @@ index 0000000000000000000000000000000000000000..cb1a1641658e93bbc5360d16772ef8ae
 +  --font-mono: var(--nagi-font-code, "Cascadia Code", Consolas, monospace);
 +}
 +
++/* What Nagi asks first is in its serif, as in Research. The file is Nagi's own, put here by build.mjs. */
++@font-face {
++  font-family: "Newsreader Variable";
++  font-display: block;
++  font-weight: 200 800;
++  src: url("./newsreader-latin.woff2") format("woff2-variations");
++}
++.nagi-ask.nagi-ask {
++  color: var(--nagi-ink);
++  font: 500 34px / 1.15 "Newsreader Variable", Georgia, "Yu Mincho", serif;
++  letter-spacing: -0.02em;
++  text-wrap: balance;
++}
++[data-draft-project-trigger]:focus-visible {
++  border-radius: 6px;
++}
++@media (max-width: 640px) {
++  .nagi-ask.nagi-ask {
++    font-size: 28px;
++  }
++}
++
 +/* The desk around a sheet, as in the other modes. Nagi's bar is above this page. */
 +body {
 +  background: var(--nagi-chrome);
@@ -242,6 +337,30 @@ index 0000000000000000000000000000000000000000..cb1a1641658e93bbc5360d16772ef8ae
 +  margin-right: 0 !important;
 +}
 +
++/* The buttons at the sheet's end stay on the sheet, as far from its edge as what is below them. */
++[data-slot="sidebar"][data-side="right"] ~ [data-slot="sidebar-inset"] {
++  --workspace-controls-right: calc(var(--sidebar-width) + 0.75rem);
++}
++[data-sidebar-state="collapsed"]
++  [data-slot="sidebar"][data-side="right"]
++  ~ [data-slot="sidebar-inset"],
++:root[data-nagi-hides="right"] [data-slot="sidebar-inset"] {
++  --workspace-controls-right: calc(0.75rem + 8px);
++}
++:root[data-nagi-flush~="right"] [data-sidebar-state="collapsed"] [data-slot="sidebar-inset"],
++:root[data-nagi-flush~="right"][data-nagi-hides="right"] [data-slot="sidebar-inset"] {
++  --workspace-controls-right: 0.75rem !important;
++}
++/* No button of the sidebar stands before the title, so it needs no room and never moves. */
++[data-slot="sidebar-inset"] {
++  --workspace-titlebar-content-left: var(--workspace-gutter-start);
++}
++/* The list is of the desk, which is plain. */
++[data-slot="sidebar-inner"],
++[data-sidebar="sidebar"] {
++  background-image: none !important;
++}
++
 +/* One that hides itself takes no room: it comes out over the sheet. */
 +:root[data-nagi-hides] [data-slot="sidebar-gap"] {
 +  width: 0 !important;
@@ -250,19 +369,58 @@ index 0000000000000000000000000000000000000000..cb1a1641658e93bbc5360d16772ef8ae
 +  z-index: 30;
 +  /* Its line at the edge would stand beside the rounded corner. */
 +  border-width: 0;
-+  transition-property: left, right;
++  transition-property: left, right, visibility;
 +  transition-duration: var(--nagi-t-side, 280ms);
 +  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 +}
-+:root[data-nagi-hides] [data-slot="sidebar-inner"] {
-+  border-radius: 0 var(--nagi-radius-sheet) var(--nagi-radius-sheet) 0;
-+  corner-shape: superellipse(1.4);
-+}
-+:root[data-nagi-hides="right"] [data-slot="sidebar-inner"] {
++/*
++ * It is of the desk, so the sheet ends beside it with round corners of its own, as beside one that
++ * stays. The strip is that end of the sheet, and only what lies outside its curve is painted.
++ */
++:root[data-nagi-hides] [data-slot="sidebar-container"]::before {
++  content: "";
++  position: absolute;
++  top: 0;
++  bottom: 8px;
++  left: 100%;
++  width: var(--nagi-radius-sheet);
 +  border-radius: var(--nagi-radius-sheet) 0 0 var(--nagi-radius-sheet);
++  corner-shape: superellipse(1.4);
++  box-shadow: 0 0 0 var(--nagi-radius-sheet) var(--nagi-chrome);
++  clip-path: inset(0 0 -4px);
++  pointer-events: none;
 +}
-+:root[data-nagi-hides] [data-state="expanded"] [data-slot="sidebar-inner"] {
-+  box-shadow: var(--nagi-float-shadow-small);
++:root[data-nagi-hides="right"] [data-slot="sidebar-container"]::before {
++  right: 100%;
++  left: auto;
++  border-radius: 0 var(--nagi-radius-sheet) var(--nagi-radius-sheet) 0;
++}
++:root[data-nagi-hides] [data-slot="sidebar"][data-state="collapsed"] [data-slot="sidebar-container"] {
++  visibility: hidden;
++}
++/* As wide as it is in the other modes, so that the switch in it stays under the pointer. */
++:root[data-nagi-hides] [data-slot="sidebar-wrapper"] {
++  --sidebar-width: var(--nagi-list-width, 256px) !important;
++}
++:root[data-nagi-hides] [data-slot="sidebar-rail"] {
++  display: none;
++}
++:root[data-nagi-at-once] [data-slot^="sidebar"] {
++  transition: none !important;
++}
++/* It covers what the sheet has at its end. A card half under it would only look broken. */
++:root[data-nagi-hides] [data-workspace-titlebar-controls] {
++  z-index: 20;
++}
++[data-thread-details-card] {
++  transition: opacity 140ms;
++}
++:root[data-nagi-hides="right"]
++  [data-slot="sidebar"][data-state="expanded"]
++  ~ [data-slot="sidebar-inset"]
++  [data-thread-details-card] {
++  opacity: 0;
++  pointer-events: none;
 +}
 +:root[data-nagi-hides] [data-slot="sidebar-restore-edge"] {
 +  display: none;
@@ -329,10 +487,10 @@ index 0000000000000000000000000000000000000000..cb1a1641658e93bbc5360d16772ef8ae
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d2d41a790b3cf4c53d7d8cf17820c11eb32f14bf
+index 0000000000000000000000000000000000000000..6249179e838739364b7a1d7c7800e2d9d89958e9
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,238 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -420,16 +578,23 @@ index 0000000000000000000000000000000000000000..d2d41a790b3cf4c53d7d8cf17820c11e
 +      /** A page of this client's own that was asked for in a new window. */
 +      at(path: string): void;
 +      sidebar(): void;
-+      /** The pointer is at the window's edge beyond this page, or has left it again. */
-+      peek(out: boolean): void;
++      /**
++       * The pointer is at the window's edge beyond this page, or has left it again. With `now` the
++       * sidebar is there or gone at once, as it was in the mode before.
++       */
++      peek(out: boolean, now?: boolean): void;
 +    };
 +  }
 +}
 +
 +/** Sent when Nagi's bar is asked for the sidebar. */
 +export const NAGI_SIDEBAR = "nagi:sidebar";
-+/** Sent with whether a sidebar that hides itself is wanted. */
++/** Sent with whether a sidebar that hides itself is wanted, and whether at once. */
 +export const NAGI_PEEK = "nagi:peek";
++export interface NagiPeek {
++  readonly out: boolean;
++  readonly now: boolean;
++}
 +
 +let modes: ReadonlyArray<NagiMode> = [];
 +let aside: ReadonlySet<string> = new Set();
@@ -560,6 +725,7 @@ index 0000000000000000000000000000000000000000..d2d41a790b3cf4c53d7d8cf17820c11e
 +    go: (place) => void go(router, place),
 +    at: (path) => void router.navigate({ href: path }),
 +    sidebar: () => window.dispatchEvent(new Event(NAGI_SIDEBAR)),
-+    peek: (out) => window.dispatchEvent(new CustomEvent(NAGI_PEEK, { detail: out })),
++    peek: (out, now = false) =>
++      window.dispatchEvent(new CustomEvent<NagiPeek>(NAGI_PEEK, { detail: { out, now } })),
 +  };
 +}

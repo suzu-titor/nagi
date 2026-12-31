@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { saveSession, session, setSession, settings, workspace } from "../../lib/app-state";
-import type { BuildTool, RightPanel } from "../../lib/contracts";
+import type { BuildTool, Layout, RightPanel } from "../../lib/contracts";
 import { FRAME, type Frame, type Side, sidebarSide } from "../../lib/prefs/frame";
 import { elsewhere, isAway, tabsOnly } from "../../lib/windows";
 import { apps, closePanel, dockWidth, panel } from "../apps/state";
@@ -28,6 +28,22 @@ export const arrangement = (): Frame => {
  * back, keys or a button keep it until it is dismissed.
  */
 export const [peek, setPeek] = createSignal<"pointer" | "keys" | null>(null);
+
+/**
+ * Whether Build has its list out from the start, because the sidebar was out in the mode before.
+ * Null once that has been done: from there on the list follows the pointer by itself.
+ */
+export const [listOut, setListOut] = createSignal<boolean | null>(null);
+/** Whether the list was out when Build was left, as it is in the picture kept of it then. */
+let leftOut = false;
+export const pictureFits = () => !arrangement().compact || leftOut === (listOut() ?? false);
+
+/** Another mode takes the place of this one. A sidebar that is out stays out. */
+export function carrySidebar(to: Layout): void {
+  const out = arrangement().compact && peek() !== null;
+  if (session.layout === "build") leftOut = out;
+  if (to === "build") setListOut(out);
+}
 
 /** Set when the conversation must be on screen, which only Build's layout can tell. */
 export const [talkWanted, setTalkWanted] = createSignal(false);

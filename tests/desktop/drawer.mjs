@@ -72,6 +72,18 @@ part("drawer", async ({ run, ui, step }) => {
     ]);
     assert.ok(!isPage(inside), `it is seen: ${inside}`);
     assert.ok(isPage(beside), `the page is there right up to it: ${beside}`);
+    // It ends there with round corners, as a sheet does: what lies behind it shows in both.
+    const near = side === "left" ? at.x + at.width + 2 : at.x - 3;
+    const far = side === "left" ? at.x + at.width + 60 : at.x - 60;
+    const [top, bottom] = [at.y + 2, at.y + at.height - 3];
+    const [above, below, ...edges] = await colours([
+      [near, top],
+      [near, bottom],
+      [far, top],
+      [far, bottom],
+    ]);
+    assert.ok(!isPage(above) && !isPage(below), `round corners: ${above} and ${below}`);
+    assert.ok(edges.every(isPage), `and straight between them: ${edges.join(" and ")}`);
     await run.shot(`${what.slice(1)} ${side}`);
     const going = places(what);
     await page().mouse.move(width / 2, height / 2, { steps: 4 });
@@ -135,6 +147,8 @@ part("drawer", async ({ run, ui, step }) => {
         await page().locator("#nagi-rail button").first().focus();
         await page().keyboard.press("Escape");
         await gone("#nagi-rail");
+        // The menu's picture stays for a moment under the page that has come back.
+        await gone(".browser-pane img");
         await alive(tab, "once both are away");
         noProblems(run);
       },

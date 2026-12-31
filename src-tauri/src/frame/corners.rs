@@ -53,13 +53,42 @@ pub fn place(child: HWND, after: HWND) {
     };
 }
 
-/// The windows of one page's corners.
+/// The name of the corners a page has beside what lies over it, next to the page's own.
+fn beside_name(page: &str) -> String {
+    format!("{page} beside")
+}
+
+/// The windows of one page's corners, also of those beside what lies over it.
 pub fn each(page: &str, mut work: impl FnMut(HWND)) {
     CAPS.with_borrow(|caps| {
-        for (raw, _) in caps.get(page).into_iter().flatten() {
-            work(handle(*raw));
+        for name in [page, &beside_name(page)] {
+            for (raw, _) in caps.get(name).into_iter().flatten() {
+                work(handle(*raw));
+            }
         }
     });
+}
+
+/// Rounds a page beside what slides out over it. These stay right above the page, wherever it is
+/// among the others: a page that lies under the interface keeps them there.
+pub fn beside(host: HWND, page: &str, corners: &[Corner]) {
+    let name = beside_name(page);
+    let had = CAPS.with_borrow(|caps| caps.get(&name).map_or(0, Vec::len));
+    if had == 0 && corners.is_empty() {
+        return;
+    }
+    let Ok(parent) = (unsafe { GetParent(host) }) else {
+        return;
+    };
+    let above = unsafe { GetWindow(host, GW_HWNDPREV) }.unwrap_or(HWND_TOP);
+    set(parent, name.clone(), corners);
+    if had != corners.len() {
+        CAPS.with_borrow(|caps| {
+            for (raw, _) in caps.get(&name).into_iter().flatten() {
+                place(handle(*raw), above);
+            }
+        });
+    }
 }
 
 /// Whether two corners look the same, wherever they are.
@@ -113,6 +142,12 @@ pub fn set(parent: HWND, page: String, corners: &[Corner]) {
     if !new.is_empty() {
         CAPS.with_borrow_mut(|caps| caps.insert(page, new));
     }
+}
+
+/// Takes all of a page's corners away.
+pub fn gone(page: String) {
+    set(HWND::default(), beside_name(&page), &[]);
+    set(HWND::default(), page, &[]);
 }
 
 unsafe extern "system" fn cap_proc(

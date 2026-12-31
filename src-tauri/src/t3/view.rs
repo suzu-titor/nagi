@@ -366,10 +366,11 @@ pub fn toggle_sidebar(app: &AppHandle) {
     }
 }
 
-/// The pointer is at the edge of the window beside the page, where the page cannot hear it.
-pub fn peek(app: &AppHandle, out: bool) {
+/// The pointer is at the edge of the window beside the page, where the page cannot hear it. With
+/// `now` the list is there or gone at once, as the sidebar was in the mode before.
+pub fn peek(app: &AppHandle, out: bool, now: bool) {
     if let Some(w) = page(app) {
-        let _ = w.eval(format!("window.__nagi?.peek?.({out})"));
+        let _ = w.eval(format!("window.__nagi?.peek?.({out}, {now})"));
     }
 }
 

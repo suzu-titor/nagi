@@ -7,6 +7,7 @@ import { type RevealProblem, setNotice, startTask, takePrepared, threadId } from
 import { isNewTo, listThreads, newBuild, openThread } from "../t3";
 import type { ShellActions } from "./types";
 import {
+  carrySidebar,
   type NarrowPane,
   narrowPane,
   openTool,
@@ -24,6 +25,7 @@ import {
  */
 export function goToLayout(layout: Layout): boolean {
   if (elsewhere(layout)) return false;
+  if (layout !== session.layout) carrySidebar(layout);
   setSession("layout", layout);
   setNarrowPane("document");
   saveSession();

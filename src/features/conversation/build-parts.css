@@ -327,8 +327,7 @@
 }
 @container (max-width: 480px) {
   .bc-start {
-    font-size: 24px;
-    line-height: 30px;
+    font-size: 28px;
   }
   .bc-menu,
   .bc-drawer {

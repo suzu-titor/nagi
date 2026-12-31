@@ -128,6 +128,8 @@ const steps = {
       console.log(`patch ${name}`);
       git("apply", "--whitespace=nowarn", join(here, "patches", name));
     }
+    // A patch holds text only, and Nagi's own packages are not installed where this is built.
+    cpSync(join(here, "fonts"), join(work, "apps/web/src/nagi"), { recursive: true });
     console.log(`${rename(work)} files say Nagi`);
   },
 

@@ -6,6 +6,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  untrack,
 } from "solid-js";
 import { saveSession, session, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
@@ -25,7 +26,7 @@ import { goToLayout } from "../shell/navigate";
 import { pageTools } from "../shell/page-tools";
 import { NARROW } from "../shell/panels";
 import { useSize } from "../shell/parts";
-import { OPEN_AFTER_RAIL, watchRim } from "../shell/rim";
+import { leftMeanwhile, OPEN_AFTER_RAIL, watchRim } from "../shell/rim";
 import { keysOf } from "../shell/shortcuts";
 import { NEW_TAB } from "../shell/sites";
 import { TabStrip } from "../shell/TabStrip";
@@ -35,7 +36,10 @@ import {
   barRoom,
   fitsBeside,
   focusedTabId,
+  listOut,
   pageBeside,
+  pictureFits,
+  setListOut,
   standsAt,
 } from "../shell/view";
 import { pageFullscreen } from "../shell/window-frame";
@@ -43,6 +47,7 @@ import { isBrowsing } from "../shell/workspaces";
 import { painted } from "../themes";
 import { userMenu } from "../users/state";
 import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
+import { listWidth } from "./look";
 import {
   ensureRunning,
   isNewTo,
@@ -69,14 +74,28 @@ const worn = () => {
 /** The name the core and the window's frame know the page of Build by. */
 const VIEW = "build-view";
 
+/** Has Build's list there or not from the start, as the sidebar was. Once for each time it comes. */
+let settled = false;
+async function settleList(): Promise<void> {
+  const out = listOut();
+  if (out === null || settled || !arrangement().compact) return;
+  settled = true;
+  await call("t3_peek", { out, now: true }).catch(() => {});
+}
+
 const PAGE: Surface = {
-  show: (_, bounds, under) => call("t3_show", { bounds, under }),
+  show: async (_, bounds, under) => {
+    // Before anything of it is seen. One that is still loading is asked for again.
+    if (viewReady()) await settleList();
+    return call("t3_show", { bounds, under });
+  },
   move: (_, bounds) => call("t3_bounds", { bounds }),
   hide: () => call("t3_hide"),
   snapshot: async () => (viewReady() ? call("t3_snapshot") : null),
   keepsake: async () => (viewReady() ? call("t3_keepsake") : null),
   // Coming here in another project or theme, a picture of the last one would be wrong.
   scene: () => `${workspace()?.id} ${worn()}`,
+  fits: pictureFits,
   fades: true,
   lingers: 20_000,
   reload: () => call("t3_reload"),
@@ -219,6 +238,29 @@ export function T3Shell(props: {
     return null;
   };
 
+  /** Where Build has its list when it comes out over the sheet, in the interface's pixels. */
+  const listAt = () => {
+    const page = root.querySelector(".t3-page")?.getBoundingClientRect();
+    if (!page) return undefined;
+    const wide = listWidth();
+    return new DOMRect(
+      side() === "left" ? page.left : page.right - wide,
+      page.top,
+      wide,
+      page.height,
+    );
+  };
+  // From here on the list follows the pointer by itself.
+  createEffect(() => {
+    if (!props.shown || !viewReady() || !isUp(VIEW) || listOut() === null) return;
+    // Left only a moment ago, it is still up and was not shown anew.
+    void settleList();
+    settled = false;
+    if (untrack(listOut) && arrangement().compact)
+      leftMeanwhile(listAt, () => void call("t3_peek", { out: false }).catch(() => {}));
+    setListOut(null);
+  });
+
   const untrusted = () => {
     const here = workspace();
     return here?.path && !here.trusted ? here : null;
@@ -278,11 +320,11 @@ export function T3Shell(props: {
           >
             <Show
               when={status().state === "ready"}
-              fallback={<Waiting onRetry={start} bare={bare()} />}
+              fallback={<Waiting onRetry={start} bare={bare()} out={!!listOut()} />}
             >
               <BrowserPane tabId={VIEW} surface={PAGE}>
                 <Show when={!viewReady() || !isUp(VIEW)}>
-                  <Waiting onRetry={start} bare={bare()} />
+                  <Waiting onRetry={start} bare={bare()} out={!!listOut()} />
                 </Show>
               </BrowserPane>
             </Show>
@@ -337,11 +379,22 @@ export function T3Shell(props: {
  * The frame of the page, before it is there and under its picture as that fades in: the switch of
  * modes is where it is going to be, so it glides on, and nothing between two modes is empty.
  */
-function Waiting(props: { onRetry: () => void; bare: boolean }) {
+function Waiting(props: { onRetry: () => void; bare: boolean; out: boolean }) {
+  // Once Build is there it comes up over this, which is no pointer leaving.
+  const left = () => props.bare && !viewReady() && setListOut(false);
+  const held = (list: HTMLElement) => {
+    onCleanup(leftMeanwhile(() => list.getBoundingClientRect(), left));
+  };
   return (
     <div class="t3-frame" data-hides={props.bare ? "" : undefined}>
-      <Show when={!props.bare}>
-        <div class="t3-side">
+      <Show when={!props.bare || props.out}>
+        <div
+          ref={held}
+          class="t3-side"
+          onPointerLeave={left}
+          data-over={props.bare ? "" : undefined}
+          style={props.bare ? { width: `${listWidth()}px` } : undefined}
+        >
           <ModeSwitch />
         </div>
       </Show>

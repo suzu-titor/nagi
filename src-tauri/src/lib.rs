@@ -601,6 +601,7 @@ pub fn run() {
             frame::frame_hole,
             frame::frame_under,
             frame::frame_painted,
+            frame::frame_pointer,
             // The application rail.
             apps::apps_sync,
             apps::apps_open,

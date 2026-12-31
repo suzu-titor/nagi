@@ -3,6 +3,22 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.2, 1 January 2027
+
+### 🪟 The sidebar that hides itself
+
+- It stays out when you change to Build or back, until your pointer leaves it. Before, it was gone at once.
+- The page beside it has smooth round corners, with the same space around it as beside a sidebar that stays.
+- It is as wide in Build as in Browse and Research.
+- In Build, the buttons at the top and the card with the details no longer lie over the list.
+- A new conversation in Build asks "What should change?" in the same letters as Research, with the project on the line below.
+
+### 🖥️ Other computers in Build
+
+- Build can work on your other computers. Make a pairing link in T3 Code there, and paste it in Settings, **Other computers**.
+- Their projects then stand in the same list as yours, and beside the message box you see which computer you are on.
+- Both computers need the same network or the same Tailscale. Signing in to a T3 account is not possible in Nagi.
+
 ## 0.10.1, 30 December 2026
 
 ### 🧭 One place, three modes
