@@ -118,6 +118,8 @@ jobs:
         shell: pwsh
         run: |
           $folder = "$env:LOCALAPPDATA\nagi"
+          # The runner's own console would lie over Nagi, and be given what is dropped there.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           # This runner is an administrator, and there WebView2 takes test
           # settings from policy only. The machine is thrown away afterwards.
           $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
@@ -207,6 +209,8 @@ jobs:
         timeout-minutes: 25
         shell: pwsh
         run: |
+          # The runner's own console would lie over Nagi, and be given what is dropped there.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
@@ -255,6 +259,8 @@ jobs:
       - name: Install the old one, use it, update it, and look for everything
         shell: pwsh
         run: |
+          # The runner's own console would lie over Nagi, and be given what is dropped there.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null

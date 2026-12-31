@@ -147,6 +147,8 @@ part("drawer", async ({ run, ui, step }) => {
         await page().locator("#nagi-rail button").first().focus();
         await page().keyboard.press("Escape");
         await gone("#nagi-rail");
+        // The menu's picture stays for a moment under the page that has come back.
+        await gone(".browser-pane img");
         await alive(tab, "once both are away");
         noProblems(run);
       },

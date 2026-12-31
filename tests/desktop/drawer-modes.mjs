@@ -33,6 +33,9 @@ part("drawer-modes", async ({ run, ui, step }) => {
         await ui.openSample();
         await ui.layout("Build").click();
         list = await b.shown();
+        // Left while it still loads, it would have no list yet.
+        await until(() => run.app.invoke("t3_ready"), "Build to be ready", 60_000);
+        await list.locator(LIST).waitFor({ state: "attached" });
         await ui.layout("Research").click();
       }
       const settings = await run.app.invoke("settings_load");
