@@ -7,6 +7,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  untrack,
 } from "solid-js";
 import type { HoleFor } from "../lib/commands/system";
 import { duration } from "./motion";
@@ -52,21 +53,30 @@ const frame = () =>
  */
 export function Drawer(props: Props) {
   const [here, setHere] = createSignal(false);
+  /** Out from the start, it was out before it was made, and is not seen coming. */
+  let there = untrack(() => props.out);
   createComputed(() => {
     if (props.out) setHere(true);
   });
   return (
     <Show when={here()}>
-      <Panel {...props} onGone={() => setHere(false)} />
+      <Panel
+        {...props}
+        there={there}
+        onGone={() => {
+          there = false;
+          setHere(false);
+        }}
+      />
     </Show>
   );
 }
 
-function Panel(props: Props & { onGone: () => void }) {
+function Panel(props: Props & { there: boolean; onGone: () => void }) {
   let room!: HTMLDivElement;
   let panel!: HTMLDivElement;
   /** How much of it is out, from none to 1. */
-  let part = 0;
+  let part = untrack(() => props.there) ? 1 : 0;
   let turn = 0;
   let still = false;
 
@@ -78,14 +88,13 @@ function Panel(props: Props & { onGone: () => void }) {
   const open = (now: number) => {
     const { left, right, top, width, height } = room.getBoundingClientRect();
     const seen = width * now;
-    const { borderTopLeftRadius: one, borderTopRightRadius: other } = getComputedStyle(panel);
-    const radius = Number.parseFloat(props.side === "left" ? other : one) || 0;
     const hole = {
       x: props.side === "left" ? left : right - seen,
       y: top,
       width: seen,
       height,
-      radius,
+      // The page is what has round corners there, see `ui.css` and `edges` in the core.
+      radius: 0,
       scale: devicePixelRatio,
       flat: props.side,
     };
@@ -97,6 +106,13 @@ function Panel(props: Props & { onGone: () => void }) {
     const over = () => mine !== turn;
     const ms = duration(to ? "--t-side" : "--t-side-out");
     still = false;
+    if (part === to && to) {
+      // On screen with the first picture of what holds it.
+      await Promise.resolve();
+      if (over()) return;
+      still = true;
+      return void open(1);
+    }
     if (!ms) {
       show(to);
       if (!to) return props.onGone();
@@ -161,7 +177,7 @@ function Panel(props: Props & { onGone: () => void }) {
       <div
         ref={(el) => {
           panel = el;
-          show(0);
+          show(part);
         }}
         class="ui-drawer-panel"
       >

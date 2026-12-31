@@ -413,6 +413,50 @@ pub fn corners(page: (i32, i32, i32, i32), sheet: &Sheet) -> Vec<Corner> {
         .collect()
 }
 
+/// The corners a page has beside what slides out over it: it ends there as a sheet does, as if the
+/// panel had always stood beside it. `page` is where the page lies, in physical pixels.
+fn edges(page: Area, holes: &[Hole], sheet: &Sheet) -> Vec<Corner> {
+    let scale = sheet.scale.clamp(0.25, 8.0);
+    let Some(color) = color(&sheet.color) else {
+        return Vec::new();
+    };
+    let [one, two, three, four] = sheet.radii;
+    let mut all = Vec::new();
+    for hole in holes {
+        let (Some(from), Some((area, _))) = (hole.flat, hole.area()) else {
+            continue;
+        };
+        // The page goes on to the left of what came in from the right.
+        let right = from == Flat::Right;
+        let edge = if right { area.left } else { area.right };
+        let room = if right {
+            edge - page.left
+        } else {
+            page.right - edge
+        };
+        let beside = edge > page.left && edge < page.right;
+        if !beside || area.top >= page.bottom || area.bottom <= page.top {
+            continue;
+        }
+        let most = room.min(page.bottom - page.top) / 2;
+        for (bottom, radius) in [(false, one.max(two)), (true, three.max(four))] {
+            let size = ((radius.clamp(0.0, 64.0) * scale).round() as i32).min(most);
+            if size > 0 {
+                all.push(Corner {
+                    x: if right { edge - size } else { edge },
+                    y: if bottom { page.bottom - size } else { page.top },
+                    size,
+                    right,
+                    bottom,
+                    exponent: sheet.exponent.clamp(0.5, 16.0),
+                    color,
+                });
+            }
+        }
+    }
+    all
+}
+
 /// How much of each pixel of a top left corner lies outside the curve, row by row.
 pub fn corner_alpha(size: i32, exponent: f64) -> Vec<u8> {
     const SAMPLES: i32 = 4;
@@ -503,7 +547,7 @@ pub struct Hole {
     pub radius: f64,
     /// Physical pixels to one of the interface's.
     pub scale: f64,
-    /// The side it came in from, where its corners are square.
+    /// The side it slides in from. The page beside it keeps a sheet's corners, see `edges`.
     #[serde(default)]
     pub flat: Option<Flat>,
 }
@@ -528,29 +572,6 @@ impl Hole {
         };
         let some = area.right > area.left && area.bottom > area.top;
         some.then_some((area, at(self.radius.clamp(0.0, 64.0))))
-    }
-
-    /// The same as what is cut out: one area, and a square one over its flat side.
-    fn cuts(&self) -> Vec<(Area, i32)> {
-        let Some((area, radius)) = self.area() else {
-            return Vec::new();
-        };
-        let reach = radius.min(area.right - area.left);
-        let square = self.flat.map(|flat| match flat {
-            Flat::Left => Area {
-                right: area.left + reach,
-                ..area
-            },
-            Flat::Right => Area {
-                left: area.right - reach,
-                ..area
-            },
-        });
-        let square = square.filter(|_| radius > 0).map(|area| (area, 0));
-        [Some((area, radius)), square]
-            .into_iter()
-            .flatten()
-            .collect()
     }
 }
 
@@ -635,7 +656,7 @@ pub(crate) fn host_of(app: &AppHandle, page: &str) -> String {
 /// Gives one page the openings there are now in its window, or makes it whole again.
 fn cut(app: &AppHandle, id: &str) {
     let window = host_of(app, id);
-    let open: Vec<_> = {
+    let holes: Vec<_> = {
         let mut holes = lock_hole();
         let open = holes.open.get(&window).cloned().unwrap_or_default();
         if open.is_empty() {
@@ -643,26 +664,48 @@ fn cut(app: &AppHandle, id: &str) {
         } else {
             holes.cut.insert(id.to_owned());
         }
-        open.iter().flat_map(|(_, h)| h.cuts()).collect()
+        open.into_iter().map(|(_, hole)| hole).collect()
     };
     #[cfg(windows)]
     {
+        let sheet = {
+            let sheets = sheets();
+            let seen = sheets.shown.contains(id);
+            sheets.of.get(id).filter(|_| seen).cloned()
+        };
+        let open: Vec<_> = holes.iter().filter_map(Hole::area).collect();
         if let Some(page) = native_page(app, id) {
-            let open = open.clone();
+            let (open, id) = (open.clone(), id.to_owned());
             let _ = page.with_webview(move |platform| {
                 let mut host = windows::Win32::Foundation::HWND::default();
                 if unsafe { platform.controller().ParentWindow(&mut host) }.is_ok() {
-                    hole::cut(host, &open);
+                    let page = hole::cut(host, &open);
+                    let beside = page.zip(sheet);
+                    let beside = beside.map(|(page, sheet)| edges(page, &holes, &sheet));
+                    corners::beside(host, &id, &beside.unwrap_or_default());
                 }
             });
         }
         let id = id.to_owned();
         let _ = app.run_on_main_thread(move || {
-            corners::each(&id, |corner| hole::cut(corner, &open));
+            corners::each(&id, |corner| {
+                hole::cut(corner, &open);
+            });
         });
     }
     #[cfg(not(windows))]
-    let _ = (app, open);
+    let _ = (app, holes);
+}
+
+/// Where the pointer is in the window, in physical pixels. A page that has just come up under it
+/// says nothing until it moves.
+#[tauri::command(async)]
+pub fn frame_pointer(window: Window) -> Option<(f64, f64)> {
+    let (at, from) = (
+        window.cursor_position().ok()?,
+        window.inner_position().ok()?,
+    );
+    Some((at.x - f64::from(from.x), at.y - f64::from(from.y)))
 }
 
 /// Says when a page that was shown under the interface has drawn itself and can come up.
@@ -756,7 +799,7 @@ pub(crate) fn drop_corners(app: &AppHandle, id: &str) {
         let id = id.to_owned();
         let _ = app.run_on_main_thread(move || {
             if sheets().is_newest(&id, turn) {
-                corners::set(Default::default(), id, &[]);
+                corners::gone(id);
             }
         });
     }
@@ -1075,36 +1118,45 @@ mod tests {
     }
 
     #[test]
-    fn an_opening_is_square_where_it_slides_in_from() {
-        let hole = |flat, width| Hole {
-            x: 100.0,
-            y: 0.0,
+    fn a_page_ends_as_a_sheet_does_beside_what_slides_out_over_it() {
+        let sheet = Sheet {
+            radii: [20.0; 4],
+            scale: 1.0,
+            exponent: 2.639,
+            color: "#000000".into(),
+        };
+        let hole = |flat, x, width| Hole {
+            x,
+            y: 40.0,
             width,
-            height: 50.0,
-            radius: 20.0,
+            height: 600.0,
+            radius: 0.0,
             scale: 1.0,
             flat,
         };
-        let sides = |flat, width| {
-            let cuts = hole(flat, width).cuts();
-            cuts.iter()
-                .map(|(a, radius)| (a.left, a.right, *radius))
+        let page = area(8, 40, 1000, 640);
+        let at = |holes: &[Hole], sheet: &Sheet| {
+            edges(page, holes, sheet)
+                .iter()
+                .map(|c| (c.x, c.y, c.right, c.bottom))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(sides(None, 80.0), [(100, 180, 20)]);
+        // From the right it leaves the page its own left, and the other way round.
+        let out = hole(Some(Flat::Right), 750.0, 258.0);
+        let beside = [(730, 40, true, false), (730, 620, true, true)];
+        assert_eq!(at(&[out], &sheet), beside);
         assert_eq!(
-            sides(Some(Flat::Left), 80.0),
-            [(100, 180, 20), (100, 120, 0)]
+            at(&[hole(Some(Flat::Left), 0.0, 250.0)], &sheet),
+            [(250, 40, false, false), (250, 620, false, true)]
         );
-        assert_eq!(
-            sides(Some(Flat::Right), 80.0),
-            [(100, 180, 20), (160, 180, 0)]
-        );
-        // Barely out, it reaches no further than it is.
-        assert_eq!(
-            sides(Some(Flat::Right), 6.0),
-            [(100, 106, 20), (100, 106, 0)]
-        );
-        assert!(sides(Some(Flat::Left), 0.0).is_empty());
+        // Still at the end of the window, beyond the page, it leaves the page as it is.
+        assert!(at(&[hole(Some(Flat::Right), 1002.0, 6.0)], &sheet).is_empty());
+        // A note floats, and has corners of its own.
+        assert!(at(&[hole(None, 750.0, 200.0)], &sheet).is_empty());
+        let under_a_bar = Sheet {
+            radii: [0.0, 0.0, 20.0, 20.0],
+            ..sheet
+        };
+        assert_eq!(at(&[out], &under_a_bar), beside[1..]);
     }
 }

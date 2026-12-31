@@ -18,7 +18,7 @@ import { attempt } from "../shell/data";
 import { goToLayout, showInBuild } from "../shell/navigate";
 import { comesToCorner } from "../shell/requests";
 import { runCombo } from "../shell/shortcuts";
-import { pageBeside } from "../shell/view";
+import { arrangement, pageBeside, peek, setPeek } from "../shell/view";
 import { nagiInFront } from "../windows/sight";
 import { followLook } from "./look";
 import { newsOf, wording } from "./news";
@@ -126,7 +126,12 @@ export function useBuild(options: Options): void {
   );
   const stops = [
     attachT3(),
-    listen("t3:mode", ({ mode }) => void goToLayout(mode)),
+    listen("t3:mode", ({ mode }) => {
+      // Asked for in the list, which stands where the sidebar is going to be and is out.
+      const was = peek();
+      if (arrangement().compact) setPeek("pointer");
+      if (!goToLayout(mode)) setPeek(was);
+    }),
     listen("t3:link", ({ url }) => void options.openTab(url)),
     listen(
       "t3:page",

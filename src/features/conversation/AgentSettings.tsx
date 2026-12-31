@@ -231,6 +231,12 @@ export function AgentSettings() {
             also="work in place folder worktree copy queue steer follow up send enter steps activity helpers subagents model"
             page="general"
           />
+          <BuildSettingsRow
+            label="Other computers"
+            note="Build on another computer of yours that runs T3 Code. It is paired once, with a link from there, and its projects then stand in your list."
+            also="remote connect machine server environment pair tailscale ssh laptop t3"
+            page="connections"
+          />
         </Show>
       </Group>
       <Group title="Conversations">

@@ -68,6 +68,33 @@
   width: 256px;
   padding: 8px;
 }
+/* The sidebar was out in the mode before, and the list is going to be there: see `ui-drawer`. */
+.t3-side[data-over] {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 0;
+  background: var(--chrome);
+  .t3-page[data-sidebar="right"] & {
+    inset: 0 0 0 auto;
+  }
+}
+.t3-side[data-over]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 8px;
+  left: 100%;
+  width: var(--radius-sheet);
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+  corner-shape: superellipse(1.4);
+  box-shadow: 0 0 0 var(--radius-sheet) var(--chrome);
+  clip-path: inset(0 0 -4px);
+  .t3-page[data-sidebar="right"] & {
+    right: 100%;
+    left: auto;
+    border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
+  }
+}
 .t3-sheet {
   flex: 1;
   display: grid;

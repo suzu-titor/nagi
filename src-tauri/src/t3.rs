@@ -442,8 +442,8 @@ pub fn t3_sidebar(app: AppHandle) {
 }
 
 #[tauri::command(async)]
-pub fn t3_peek(app: AppHandle, out: bool) {
-    view::peek(&app, out);
+pub fn t3_peek(app: AppHandle, out: bool, now: Option<bool>) {
+    view::peek(&app, out, now.unwrap_or_default());
 }
 
 #[tauri::command(async)]

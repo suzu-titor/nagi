@@ -226,6 +226,11 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     if (props.shown && !showSplit()) setFocusedSide("main");
   });
 
+  // One that was out in Build stays out here, if this window has it at all.
+  createEffect(() => {
+    if (props.shown && !compact()) setPeek(null);
+  });
+
   const closeSplit = () => {
     setSession("splitTabId", null);
     saveSession();

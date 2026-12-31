@@ -3,7 +3,7 @@ import { overlays } from "../../lib/app-state";
 import type { Side } from "../../lib/prefs/frame";
 import { Drawer, modalOpen } from "../../ui";
 import { panel, railOut } from "../apps";
-import { OPEN_AFTER_RAIL, watchRim } from "./rim";
+import { leftMeanwhile, OPEN_AFTER_RAIL, watchRim } from "./rim";
 import { peek, setPeek } from "./view";
 
 const OPEN_AFTER = 80;
@@ -93,6 +93,11 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
     });
   });
   onMount(() => {
+    // It was out in the mode before, and the pointer may have left since.
+    if (peek()) {
+      const box = () => root.querySelector(".ui-drawer")?.getBoundingClientRect();
+      onCleanup(leftMeanwhile(box, () => !inside && leave()));
+    }
     addEventListener("resize", measure);
     onCleanup(() => removeEventListener("resize", measure));
   });

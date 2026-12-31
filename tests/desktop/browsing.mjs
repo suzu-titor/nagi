@@ -166,7 +166,9 @@ part("browsing", async ({ run, ui, step }) => {
         } finally {
           safe.close();
         }
-        await start.goto(`http://${web.host}/start`);
+        // Without its data the site is loaded again, and that can still be on its way.
+        const back = () => start.goto(`http://${web.host}/start`).then(Boolean, () => false);
+        await until(back, "the page from before");
       },
     );
 

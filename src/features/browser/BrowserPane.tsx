@@ -32,6 +32,8 @@ export interface Surface {
   keepsake?: (id: string) => Promise<string | null>;
   /** What a kept picture is of, besides the page and its size. It is not shown for anything else. */
   scene?: () => string;
+  /** Whether the page still looks as it does in its kept picture. */
+  fits?: () => boolean;
   /** Its kept picture fades in, for a page that takes the place of a whole mode. */
   fades?: boolean;
   /** How long it goes on under the interface once it is left, for whoever comes straight back. */
@@ -193,13 +195,14 @@ export function BrowserPane(props: {
       tries = 0;
     const shape = () => `${pane.clientWidth}x${pane.clientHeight} ${untrack(() => own.scene?.())}`;
     const size = shape();
-    const kept = own.keepsake
-      ? lastLook(
-          id,
-          size,
-          untrack(() => own.page(id)?.url),
-        )
-      : null;
+    const kept =
+      own.keepsake && untrack(() => own.fits?.() ?? true)
+        ? lastLook(
+            id,
+            size,
+            untrack(() => own.page(id)?.url),
+          )
+        : null;
     setSnapshot(kept);
     /** While the picture fades in the page stays under it, or it would cut the fade short. */
     let faded: Promise<void> | undefined;

@@ -172,8 +172,11 @@ export interface T3Commands {
   t3_hide: [undefined, null];
   /** Opens or closes its sidebar. */
   t3_sidebar: [undefined, null];
-  /** The pointer is at the window's edge beside the page, or no longer. */
-  t3_peek: [{ out: boolean }, null];
+  /**
+   * The pointer is at the window's edge beside the page, or no longer. With `now` its list is there
+   * or gone at once, without a movement.
+   */
+  t3_peek: [{ out: boolean; now?: boolean }, null];
   t3_snapshot: [undefined, string | null];
   /** A smaller one, to keep for when the person comes back. */
   t3_keepsake: [undefined, string | null];

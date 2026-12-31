@@ -895,6 +895,19 @@ index 4652ff28b8cf0d9ceac584897c5367d9e2e55480..fe30300fb7e0cda4f41e5dae5ef5aaa7
    const colorFilterId = useId();
    const iconUrl = resolveOfficialAcpRegistryIconUrl(icon);
    // Render only after the load pipeline resolves, so the fallback icon does
+diff --git a/apps/web/src/components/settings/AddEnvironmentDialog.tsx b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
+index 713f515e6d3dd93283c62d6e636dacf50af28990..682c4da64ff2b9e9ee0a59af0584471ecd93717e 100644
+--- a/apps/web/src/components/settings/AddEnvironmentDialog.tsx
++++ b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
+@@ -698,7 +698,7 @@ export function AddEnvironmentDialog({
+               ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
+               : prefill
+                 ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+-                : gt`Pair another environment to this client.`}
++                : gt`Open T3 Code on the other computer and create a pairing link in Settings → Sharing & access, or run t3 pair in a terminal there. Paste the link below. Both computers must be on the same network or the same Tailscale.`}
+           </DialogDescription>
+         </DialogHeader>
+         <DialogPanel>
 diff --git a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
 index 76633d97bb6f7fbbfc4398c6c193379fc6c1d1c3..87d62faf88ecb3b468f402b030e4660af08d8405 100644
 --- a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
@@ -1626,14 +1639,14 @@ index 0000000000000000000000000000000000000000..587c706167a0f05815033109a05c6451
 +}
 diff --git a/apps/web/src/nagi/NagiEdge.tsx b/apps/web/src/nagi/NagiEdge.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..8c3fcdcbd14741d8693c2cde99ac7db9bc97d2b0
+index 0000000000000000000000000000000000000000..e546c053f10af625fafc063f09f4968bbb4e5f8d
 --- /dev/null
 +++ b/apps/web/src/nagi/NagiEdge.tsx
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,138 @@
 +import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 +
 +import { useSidebar } from "../components/ui/sidebar";
-+import { NAGI_PEEK, nagiSidebar } from "./nagi";
++import { NAGI_PEEK, type NagiPeek, nagiSidebar } from "./nagi";
 +
 +/** As in Nagi's other modes. */
 +const EDGE = 8;
@@ -1734,8 +1747,23 @@ index 0000000000000000000000000000000000000000..8c3fcdcbd14741d8693c2cde99ac7db9
 +      pressed = false;
 +      go();
 +    };
++    /** Before this page is on screen, so that the sidebar is not seen coming or going. */
++    const atOnce = (out: boolean) => {
++      settle();
++      visited = out;
++      const { documentElement } = document;
++      documentElement.dataset.nagiAtOnce = "";
++      setOpen(out);
++      setTimeout(() => {
++        // Has it take its place now, which it would do with a movement once this is gone.
++        document.querySelector('[data-slot="sidebar-container"]')?.getBoundingClientRect();
++        delete documentElement.dataset.nagiAtOnce;
++      });
++    };
 +    const peek = (event: Event) => {
-+      if ((event as CustomEvent<boolean>).detail) come(0);
++      const { out, now } = (event as CustomEvent<NagiPeek>).detail;
++      if (now) atOnce(out);
++      else if (out) come(0);
 +      else go();
 +    };
 +    const root = document.documentElement;
@@ -2003,19 +2031,18 @@ index 0000000000000000000000000000000000000000..91895000b384914b36ed50546658829c
 +}
 diff --git a/apps/web/src/nagi/elsewhere.ts b/apps/web/src/nagi/elsewhere.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7829113e1d846b9cfea236c0d6ef3954fbf36145
+index 0000000000000000000000000000000000000000..cf15e44b791b036208203d996d3358b72b906007
 --- /dev/null
 +++ b/apps/web/src/nagi/elsewhere.ts
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,54 @@
 +import type { SettingsPath } from "../components/settings/settingsSearch";
 +
 +/**
-+ * Settings of things Nagi does itself or that are not part of it: other machines and who may reach
-+ * this one, scheduled tasks, captures of the desktop, phones, voice models that are not shipped, and trials of
++ * Settings of things Nagi does itself or that are not part of it: who may reach this machine,
++ * scheduled tasks, captures of the desktop, phones, voice models that are not shipped, and trials of
 + * upstream's own services.
 + */
 +const PAGES: ReadonlySet<SettingsPath> = new Set([
-+  "/settings/connections",
 +  "/settings/access",
 +  "/settings/snap-shot",
 +  "/settings/devices",
