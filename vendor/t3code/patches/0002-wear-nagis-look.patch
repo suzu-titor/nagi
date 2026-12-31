@@ -62,6 +62,79 @@ index 2857c743ab4158d93a84fe9d6f689178bef531a5..7080683e0af57743de94ec9d905a2cfa
  export const APP_STAGE_LABEL =
    injectedDesktopAppBranding?.stageLabel ??
    resolveWebAppStageLabel({
+diff --git a/apps/web/src/components/NoProjectsHero.tsx b/apps/web/src/components/NoProjectsHero.tsx
+index 3caafef60293ea29119e5c17408573c03e89535d..514d05f000915fdb9aa79a47a541fcb654655f72 100644
+--- a/apps/web/src/components/NoProjectsHero.tsx
++++ b/apps/web/src/components/NoProjectsHero.tsx
+@@ -30,8 +30,8 @@ export function NoProjectsHero() {
+         <Empty size="hero" className="flex-1">
+           <div className="w-full max-w-lg px-8 py-12">
+             <EmptyHeader className="max-w-none">
+-              <EmptyTitle>
+-                <T>What should we work on?</T>
++              <EmptyTitle className="nagi-ask">
++                <T>What should change?</T>
+               </EmptyTitle>
+               <EmptyDescription>
+                 {scratchTargetEnvironmentId === null
+diff --git a/apps/web/src/components/chat/DraftHeroHeadline.tsx b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+index 2e9d2f6a390da39f8afa6fa9b4c5975d13b1281b..0c5ada38fb7a7f0ff42f00b155dd46fd08bf8608 100644
+--- a/apps/web/src/components/chat/DraftHeroHeadline.tsx
++++ b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+@@ -57,7 +57,6 @@ import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { InlineButton } from "../ui/button";
+ import { DraftProjectName } from "./DraftProjectName";
+-import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
+ import { TriageDraftHero } from "./TriageDraftHero";
+ 
+ const ADD_PROJECT_VALUE = "add-project";
+@@ -249,24 +248,28 @@ export function DraftHeroHeadline({
+ 
+   return (
+     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
++      <h1 className="nagi-ask w-full text-center">
++        {hasResolvedProject || isScratchDraft ? (
++          <T>What should change?</T>
++        ) : canChooseProject ? (
++          <T>
++            <Var>{projectSelector}</Var> to start
++          </T>
++        ) : (
++          <T>Add a project to start</T>
++        )}
++      </h1>
+       {hasResolvedProject && !isScratchDraft ? (
+-        <DraftHeroProjectHeading projectName={resolvedProjectTitle ?? gt`Choose a project`}>
+-          {projectSelector}
+-        </DraftHeroProjectHeading>
+-      ) : (
+-        <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
+-          {isScratchDraft ? (
+-            <T>What should we work on?</T>
+-          ) : canChooseProject ? (
+-            <T>
+-              <Var>{projectSelector}</Var> to start
+-            </T>
+-          ) : (
+-            <T>Add a project to start</T>
+-          )}
+-        </h1>
+-      )}
+-      {scratchWorkspaceRoot === null ? null : (
++        // The project is still chosen here, a line below what is asked.
++        <p className="mt-2.5 flex h-6 w-full min-w-0 items-center justify-center gap-1.5 whitespace-nowrap text-muted-foreground text-sm">
++          <span className="shrink-0">{gt`in`}</span>
++          <span className="flex min-w-0">
++            <span className="min-w-0">{projectSelector}</span>
++            {orStartWithoutProject ? <span>,</span> : null}
++          </span>
++          {orStartWithoutProject ? <span className="shrink-0">{orStartWithoutProject}</span> : null}
++        </p>
++      ) : scratchWorkspaceRoot === null ? null : (
+         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
+           {isScratchDraft ? projectSelector : orStartWithoutProject}
+         </p>
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
 index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25713167c1 100644
 --- a/apps/web/src/main.tsx
@@ -76,10 +149,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..26614f923af1fba6def888824d2c15854ec2a45c
+index 0000000000000000000000000000000000000000..1c6a264f265741a3c598bfa977dfca6a2b4a0f1e
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,332 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -197,6 +270,28 @@ index 0000000000000000000000000000000000000000..26614f923af1fba6def888824d2c1585
 +:root:root {
 +  --font-sans: var(--nagi-font-ui, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
 +  --font-mono: var(--nagi-font-code, "Cascadia Code", Consolas, monospace);
++}
++
++/* What Nagi asks first is in its serif, as in Research. The file is Nagi's own, put here by build.mjs. */
++@font-face {
++  font-family: "Newsreader Variable";
++  font-display: block;
++  font-weight: 200 800;
++  src: url("./newsreader-latin.woff2") format("woff2-variations");
++}
++.nagi-ask.nagi-ask {
++  color: var(--nagi-ink);
++  font: 500 34px / 1.15 "Newsreader Variable", Georgia, "Yu Mincho", serif;
++  letter-spacing: -0.02em;
++  text-wrap: balance;
++}
++[data-draft-project-trigger]:focus-visible {
++  border-radius: 6px;
++}
++@media (max-width: 640px) {
++  .nagi-ask.nagi-ask {
++    font-size: 28px;
++  }
 +}
 +
 +/* The desk around a sheet, as in the other modes. Nagi's bar is above this page. */
