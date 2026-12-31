@@ -36,7 +36,9 @@ part("drawer-modes", async ({ run, ui, step }) => {
         // Left while it still loads, it would have no list yet.
         await until(() => run.app.invoke("t3_ready"), "Build to be ready", 60_000);
         await list.locator(LIST).waitFor({ state: "attached" });
-        await ui.layout("Research").click();
+        // Build is up, and has the switch in its own page.
+        await list.getByRole("radio", { name: "Research" }).click();
+        await ui.layout("Research").waitFor();
       }
       const settings = await run.app.invoke("settings_load");
       Object.assign(settings.frame, { compact: true, tabs: "top", sidebar: side });
@@ -56,31 +58,34 @@ part("drawer-modes", async ({ run, ui, step }) => {
       await list.evaluate(follow, LIST);
       await ui.layout("Build").click();
       await b.shown();
-      const first = (
-        await until(async () => {
-          const all = await seen(list);
-          return all.length > 3 && all;
-        }, "Build to be drawn")
-      ).slice(0, 3);
       const inside = await list.evaluate(() => innerWidth);
-      const x = side === "left" ? 0 : inside - Math.round(at.width);
-      for (const place of first) {
-        assert.deepEqual(place, [x, Math.round(at.width)], "there from the first picture on");
-      }
+      const x = side === "left" ? 0 : inside - at.width;
+      const away = side === "left" ? -at.width : inside;
+      const stands = (place, left) =>
+        !!place && Math.abs(place[0] - left) <= 1 && Math.abs(place[1] - at.width) <= 1;
+      // Build goes on drawing for a while after it was left, so there can be pictures from before.
+      const all = await until(async () => {
+        const places = await seen(list);
+        return places.some((place) => stands(place, x)) && places;
+      }, "the list to be out");
+      const before = all.slice(
+        0,
+        all.findIndex((place) => stands(place, x)),
+      );
+      const between = before.filter((place) => !stands(place, away));
+      assert.deepEqual(between, [], "it is there at once, and not seen coming");
       await run.shot(`build ${side}`);
       // The real pointer is not over it, so it goes, as it does when the person moves away.
-      const away = side === "left" ? -Math.round(at.width) : inside;
-      await until(async () => (await seen(list)).at(-1)[0] === away, "the list to go");
+      await until(async () => stands((await seen(list)).at(-1), away), "the list to go");
 
       await list.evaluate(() => window.__nagi.peek(true, true));
       await until(() => list.locator(".nagi-modes").isVisible(), "the switch");
       await page.evaluate(follow, SIDEBAR);
       await list.getByRole("radio", { name: "Research" }).click();
-      await page.locator(SIDEBAR).waitFor();
       const places = (
         await until(async () => {
-          const all = (await seen(page)).filter(Boolean);
-          return all.length > 3 && all;
+          const drawn = (await seen(page)).filter(Boolean);
+          return drawn.length > 3 && drawn;
         }, "the sidebar to be drawn")
       ).slice(0, 3);
       for (const [left] of places) {
