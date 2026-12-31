@@ -96,7 +96,12 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
     // It was out in the mode before, and the pointer may have left since.
     if (peek()) {
       const box = () => root.querySelector(".ui-drawer")?.getBoundingClientRect();
-      onCleanup(leftMeanwhile(box, () => !inside && leave()));
+      const gone = () => {
+        // What was heard here can be from before the other mode, and this is where it is now.
+        inside = false;
+        leave();
+      };
+      onCleanup(leftMeanwhile(box, gone));
     }
     addEventListener("resize", measure);
     onCleanup(() => removeEventListener("resize", measure));

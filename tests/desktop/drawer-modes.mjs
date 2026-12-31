@@ -78,6 +78,8 @@ part("drawer-modes", async ({ run, ui, step }) => {
       // The real pointer is not over it, so it goes, as it does when the person moves away.
       await until(async () => stands((await seen(list)).at(-1), away), "the list to go");
 
+      // The pointer of the test is one for each page, and would still be in the sidebar.
+      await page.mouse.move(width / 2, height / 2);
       await list.evaluate(() => window.__nagi.peek(true, true));
       await until(() => list.locator(".nagi-modes").isVisible(), "the switch");
       await page.evaluate(follow, SIDEBAR);

@@ -269,6 +269,16 @@ describe("A sidebar that hides itself, while the mode changes", () => {
     await waitFor(() => expect(rail()).toBeNull(), { timeout: 3000 });
   });
 
+  it("goes too when it was last heard of in it", async () => {
+    await open();
+    core.pointer = [20, 400];
+    setPeek("pointer");
+    goToLayout("browse");
+    await waitFor(() => expect(rail()).not.toBeNull());
+    fireEvent.pointerEnter(document.querySelector(".sh-edge") as HTMLElement);
+    await waitFor(() => expect(rail()).toBeNull(), { timeout: 3000 });
+  });
+
   it("stays while the pointer is in it", async () => {
     await open();
     core.pointer = [1300, 700];
