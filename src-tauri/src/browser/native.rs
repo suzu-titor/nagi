@@ -363,7 +363,7 @@ pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
         .map(|p| p.get())
         .unwrap_or_default();
     let smart_screen = smart_screen_active(app);
-    let app = app.clone();
+    let (app, label) = (app.clone(), w.label().to_owned());
     dispatch(w, move |_, core| unsafe {
         scheme(&core, dark)?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
@@ -373,7 +373,7 @@ pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
             crate::site::apply_tracking_on_core(&core, prefs.privacy.tracking);
             crate::passwords::apply(&core, &app);
         }
-        let _ = crate::downloads::attach_download_handler(&core, app);
+        let _ = crate::downloads::attach_download_handler(&core, app, &label);
         Ok(())
     })
 }
@@ -670,6 +670,12 @@ pub(crate) unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> O
         }
     }
     Some(out)
+}
+/// Without touching the volume that is kept for the tab.
+pub(super) fn mute(w: &Webview, on: bool) -> Result<()> {
+    dispatch(w, move |_, core| unsafe {
+        core.cast::<ICoreWebView2_8>()?.SetIsMuted(on)
+    })
 }
 pub(super) fn suspend(
     w: &Webview,
@@ -1099,7 +1105,7 @@ pub(super) fn install(w: &Webview, app: AppHandle, id: String, instance: u64) ->
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         apply_reputation_check(&core, smart_screen);
-        crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::downloads::attach_download_handler(&core, app.clone(), &format!("tab-{id}"))?;
         #[cfg(windows)]
         crate::shield::webview::attach(&core, app.clone(), id.clone())?;
 

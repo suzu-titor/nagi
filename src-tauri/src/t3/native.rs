@@ -104,7 +104,7 @@ pub(super) fn install(w: &Webview, app: &AppHandle) -> Result<()> {
         settings.SetIsStatusBarEnabled(false)?;
         settings.SetIsZoomControlEnabled(true)?;
         crate::frame::watch_page(&core, app.clone(), VIEW.into())?;
-        crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::downloads::attach_download_handler(&core, app.clone(), VIEW)?;
         core.cast::<ICoreWebView2_18>()?
             .add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {

@@ -284,7 +284,7 @@ pub(super) fn install(
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         core.Settings()?.SetIsZoomControlEnabled(true)?;
         browser::apply_reputation_check(&core, smart_screen);
-        crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::downloads::attach_download_handler(&core, app.clone(), &super::label(&id))?;
         crate::shield::webview::attach(&core, app.clone(), id.clone())?;
         if muted {
             core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
@@ -557,7 +557,7 @@ pub(super) fn install_popup(window: &WebviewWindow, app: &AppHandle) {
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
         browser::apply_reputation_check(&core, smart_screen);
-        let _ = crate::downloads::attach_download_handler(&core, handle.clone());
+        let _ = crate::downloads::attach_download_handler(&core, handle.clone(), &label);
         let _ = crate::shield::webview::attach(&core, handle.clone(), label.clone());
         if let Ok(wv18) = core.cast::<ICoreWebView2_18>() {
             let _ = wv18.add_LaunchingExternalUriScheme(

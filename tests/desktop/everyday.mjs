@@ -30,6 +30,12 @@ async function localSite() {
         <a href="/setup.exe" download="setup.exe">Get installer</a>
         <script>onload = () => document.querySelector("a").click();</script>`);
     }
+    if (url.pathname.startsWith("/later-")) {
+      const name = `${url.pathname.slice(1)}.bin`;
+      return res.end(`<!doctype html><title>${name}</title>
+        <a href="/file.bin?name=${name}" download="${name}">Get it</a>
+        <script>onload = () => document.querySelector("a").click();</script>`);
+    }
     if (url.pathname === "/setup.exe") {
       res.setHeader("content-type", "application/octet-stream");
       res.end(Buffer.alloc(8000, 4));
@@ -175,6 +181,71 @@ part(
           assert.match(mark, /ZoneId=3/);
         },
       );
+
+      await step("a download goes on when the tab it came from is closed", async () => {
+        const last = async () => (await run.app.invoke("downloads_list"))[0];
+        /** In a tab of its own, with half of the file here. The driver holds no page by now. */
+        const begin = async (name) => {
+          await page().keyboard.press("Control+t");
+          await sleep(500);
+          await ui.address().fill(`${docs.origin}/${name}`);
+          await ui.address().press("Enter");
+          await until(async () => (await last())?.fileName === `${name}.bin`, `${name} to begin`);
+          await page().locator(`[data-tab][title="${name}.bin"]`).waitFor();
+        };
+        const closeTab = async (name) => {
+          await page().locator(`[data-tab][title="${name}.bin"]`).click({ button: "middle" });
+          await page().locator(`[data-tab][title="${name}.bin"]`).waitFor({ state: "detached" });
+          // WebView2 takes a moment to end a page, and would take the download along.
+          await sleep(1_500);
+        };
+        await begin("later-one");
+        await closeTab("later-one");
+        assert.equal((await last()).state, "in_progress");
+        await run.app.invoke("download_pause", { id: (await last()).id });
+        await until(async () => (await last()).state === "paused", "the download to pause");
+        await run.app.invoke("download_resume", { id: (await last()).id });
+        await until(async () => {
+          docs.finishDownloads();
+          return (await last()).state !== "in_progress";
+        }, "the download to end");
+        // This site cannot send the rest again, so going on may begin anew or fail, but it answers.
+        console.log(`   paused without its tab: ${(await last()).state}`);
+
+        await begin("later-two");
+        await closeTab("later-two");
+        docs.finishDownloads();
+        await until(async () => (await last()).state === "completed", "the file without its tab");
+        assert.equal(readFileSync((await last()).path).length, 8000);
+
+        // Opened again meanwhile, the tab is the same page, and stays after the download.
+        await begin("later-three");
+        await closeTab("later-three");
+        await page().keyboard.press("Control+Shift+t");
+        await page().locator('[data-tab][title="later-three.bin"]').waitFor();
+        await sleep(1_000);
+        docs.finishDownloads();
+        await until(
+          async () => (await last()).state === "completed",
+          "the file of a tab that is back",
+        );
+        await sleep(1_000);
+        await run.shot("back-after-download");
+
+        await begin("later-four");
+        await closeTab("later-four");
+        await run.app.invoke("download_cancel", { id: (await last()).id });
+        await until(
+          async () => (await last()).state === "cancelled",
+          "the download to be cancelled",
+        );
+        docs.finishDownloads();
+        // Nothing stays behind: only tabs that are open have a page.
+        await until(async () => {
+          const open = (await run.app.pages()).map((p) => p.url());
+          return !open.some((url) => /later-(one|two|four)/.test(url));
+        }, "the pages of closed tabs to go");
+      });
 
       await step("a site asking to notify is given Allow and Deny", async () => {
         if (!run.app) await run.start({ agent: false });

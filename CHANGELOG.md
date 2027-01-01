@@ -3,6 +3,14 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.6, 1 January 2027
+
+### ⬇️ Downloads that got stuck
+
+- A download goes on when you close the tab it came from. Before, it stopped without a word, stayed in the list as if it were still running, and could not be paused or cancelled.
+- **Cancel** always works, also for a download that the browser has lost. One that ends for such a reason says so.
+- A tab or an app that is still downloading is no longer put away to save memory.
+
 ## 0.10.5, 1 January 2027
 
 ### ⬇️ Downloads

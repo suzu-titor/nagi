@@ -208,7 +208,7 @@ pub fn tab_close(app: AppHandle, store: State<'_, Store>, id: String) -> Result<
     store
         .conn()
         .execute("DELETE FROM tabs WHERE id=? AND preview=1", [&id])?;
-    let gone = destroy(&app, &id);
+    let gone = close_page(&app, &id);
     crate::frame::forget_corners(&app, &id);
     crate::windowing::tab_closed(&app, &id);
     gone

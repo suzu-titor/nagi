@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::{
-    sync::{mpsc, LazyLock, Mutex, OnceLock},
+    collections::HashMap,
+    sync::{mpsc, LazyLock, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, State};
@@ -380,6 +381,62 @@ fn claim_target_path(dir: &Path, file_name: &str) -> PathBuf {
     target
 }
 
+/// Which page each download that is under way came from, by the label of its view. WebView2 ends a
+/// download with its page and says nothing about it, so such a page has to stay.
+#[cfg(windows)]
+static OWNERS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+#[cfg(windows)]
+fn owners() -> MutexGuard<'static, HashMap<String, String>> {
+    OWNERS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether closing this page would end a download.
+pub(crate) fn holds(label: &str) -> bool {
+    #[cfg(windows)]
+    return owners().values().any(|owner| owner == label);
+    #[cfg(not(windows))]
+    {
+        let _ = label;
+        false
+    }
+}
+
+/// A download is over, and with the last one a page that only stayed for it may go.
+#[cfg(windows)]
+fn release(app: &AppHandle, id: &str) {
+    let owner = owners().remove(id);
+    if let Some(label) = owner.filter(|label| !holds(label)) {
+        crate::browser::downloads_over(app, label);
+    }
+}
+
+/// The page is gone, and what it was still downloading went with it.
+pub(crate) fn lost(app: &AppHandle, label: &str) {
+    #[cfg(windows)]
+    platform::lost(app, label.to_owned());
+    #[cfg(not(windows))]
+    let _ = (app, label);
+}
+
+/// Writes down that a download under way is over, when WebView2 does not say so itself.
+#[cfg(any(windows, test))]
+fn end_record(
+    store: &Store,
+    id: &str,
+    state: DownloadState,
+    error: Option<&str>,
+) -> Result<Option<Download>> {
+    let changed = store.conn().execute(
+        "UPDATE downloads SET state = ?2, can_resume = 0, error = ?3, ended_at = ?4
+         WHERE id = ?1 AND (state IN ('in_progress', 'paused') OR can_resume != 0)",
+        params![id, state.as_str(), error, now_ms()],
+    )?;
+    if changed == 0 {
+        return Ok(None);
+    }
+    get_one(store, id).map(Some)
+}
+
 #[cfg(windows)]
 type Write = Box<dyn FnOnce(&AppHandle) + Send>;
 #[cfg(windows)]
@@ -406,7 +463,7 @@ fn write_soon(app: &AppHandle, write: impl FnOnce(&AppHandle) + Send + 'static) 
 mod platform {
     use super::*;
     use crate::error::Result;
-    use std::{cell::RefCell, collections::HashMap};
+    use std::cell::RefCell;
     use tauri_plugin_dialog::{DialogExt, FilePath};
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
     use windows::Win32::UI::{
@@ -424,6 +481,7 @@ mod platform {
         held: bool,
     }
 
+    const GONE: &str = "Stopped, because the page it came from is gone.";
     const HELD: &str = "Microsoft SmartScreen did not clear this file, so Nagi did not keep it.";
 
     /// How long SmartScreen may think about a file that has arrived.
@@ -519,8 +577,10 @@ mod platform {
         mime_type: String,
         path: PathBuf,
         total_bytes: Option<i64>,
+        owner: String,
     ) {
         let id = new_id();
+        owners().insert(id.clone(), owner);
         let file_name = path
             .file_name()
             .and_then(|s| s.to_str())
@@ -657,6 +717,7 @@ mod platform {
                     ACTIVE.with(|map| {
                         map.borrow_mut().remove(&id_s);
                     });
+                    release(&app_s, &id_s);
                 }
 
                 let (id, resumes) = (id_s.clone(), can_resume.as_bool() && keep_active);
@@ -680,6 +741,7 @@ mod platform {
     pub unsafe fn attach(
         core: &ICoreWebView2,
         app: AppHandle,
+        label: String,
         keep: bool,
     ) -> windows_core::Result<()> {
         let Ok(wv4) = core.cast::<ICoreWebView2_4>() else {
@@ -748,6 +810,9 @@ mod platform {
                 // thread of every page waits for neither.
                 let deferral = args.GetDeferral()?;
                 let prompt_id = new_id();
+                if keep {
+                    owners().insert(prompt_id.clone(), label.clone());
+                }
                 PENDING_SAVE.with(|map| {
                     map.borrow_mut().insert(
                         prompt_id.clone(),
@@ -760,7 +825,7 @@ mod platform {
                         },
                     );
                 });
-                let app_dialog = app.clone();
+                let (app_dialog, owner) = (app.clone(), label.clone());
                 std::thread::spawn(move || {
                     let chosen = match resolve_download_dir(folder.as_deref()) {
                         Ok(dir) if asks => app_dialog
@@ -781,8 +846,9 @@ mod platform {
                         let Some(pending) =
                             PENDING_SAVE.with(|map| map.borrow_mut().remove(&prompt_id))
                         else {
-                            return;
+                            return release(&app_main, &prompt_id);
                         };
+                        let after = app_main.clone();
                         if let Some(target) = chosen {
                             let target_w = HSTRING::from(target.as_os_str());
                             if pending.args.SetResultFilePath(&target_w).is_ok() {
@@ -796,6 +862,7 @@ mod platform {
                                         pending.mime_type,
                                         target,
                                         pending.total_bytes,
+                                        owner,
                                     );
                                 }
                             } else {
@@ -805,6 +872,8 @@ mod platform {
                             let _ = pending.args.SetCancel(true);
                         }
                         let _ = pending.deferral.Complete();
+                        // The download itself holds the page by now, if there is one.
+                        release(&after, &prompt_id);
                     });
                 });
                 Ok(())
@@ -831,6 +900,7 @@ mod platform {
     /// Ends what is still held for downloads that were taken off the list, such as one that failed
     /// and could have gone on. What it had saved so far goes with it.
     pub fn let_go(app: &AppHandle, ids: Vec<String>) {
+        let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             let gone: Vec<_> = ACTIVE.with(|map| {
                 ids.iter()
@@ -840,9 +910,38 @@ mod platform {
             for one in gone {
                 let _ = unsafe { one.operation.Cancel() };
             }
+            for id in &ids {
+                release(&handle, id);
+            }
         });
     }
 
+    /// Takes note of an end that no event tells of.
+    fn end(app: &AppHandle, id: String, state: DownloadState, error: Option<&'static str>) {
+        ACTIVE.with(|map| map.borrow_mut().remove(&id));
+        release(app, &id);
+        write_soon(app, move |app| {
+            if let Ok(Some(dl)) = end_record(&app.state::<Store>(), &id, state, error) {
+                emit_updated(app, &dl);
+            }
+        });
+    }
+
+    pub fn lost(app: &AppHandle, label: String) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let ids: Vec<_> = owners()
+                .iter()
+                .filter(|(_, owner)| **owner == label)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in ids {
+                end(&handle, id, DownloadState::Failed, Some(GONE));
+            }
+        });
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
     pub enum Control {
         Pause,
         Resume,
@@ -874,10 +973,21 @@ mod platform {
 
     pub fn control(app: &AppHandle, id: String, action: Control) -> Result<()> {
         let (tx, rx) = mpsc::channel();
+        let handle = app.clone();
         app.run_on_main_thread(move || {
             // Copied out first: a state event that fires during the call needs the map itself.
             let operation = ACTIVE.with(|map| map.borrow().get(&id).map(|e| e.operation.clone()));
-            let _ = tx.send(act(operation, action));
+            let mut done = act(operation, action);
+            // WebView2 has let go of it. Nothing comes any more, whatever the list says.
+            if matches!(done, Err(AppError::Unavailable(_) | AppError::NotFound(_))) {
+                if action == Control::Cancel {
+                    end(&handle, id, DownloadState::Cancelled, None);
+                    done = Ok(());
+                } else {
+                    end(&handle, id, DownloadState::Failed, Some(GONE));
+                }
+            }
+            let _ = tx.send(done);
         })?;
         rx.recv_timeout(Duration::from_secs(4))
             .map_err(|_| AppError::Unavailable("Download action timed out.".into()))?
@@ -933,13 +1043,15 @@ mod platform {
 pub(crate) unsafe fn attach_download_handler(
     core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     app: AppHandle,
+    // The view the page is in.
+    label: &str,
 ) -> windows_core::Result<()> {
     let prefs = app
         .try_state::<crate::prefs::PrefsState>()
         .map(|p| p.get())
         .unwrap_or_default();
     platform::apply_default_folder(core, prefs.general.downloads.as_deref());
-    platform::attach(core, app, true)
+    platform::attach(core, app, label.to_owned(), true)
 }
 
 /// Downloads of an incognito page go to the same folder, and into no list.
@@ -948,7 +1060,7 @@ pub(crate) unsafe fn attach_private(
     core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     app: AppHandle,
 ) -> windows_core::Result<()> {
-    platform::attach(core, app, false)
+    platform::attach(core, app, String::new(), false)
 }
 
 #[cfg(windows)]
@@ -1109,6 +1221,39 @@ mod tests {
         std::fs::write(&second, b"two").unwrap();
         let third = unique_target_path(dir.path(), "sample.txt");
         assert_eq!(third, dir.path().join("sample (2).txt"));
+    }
+
+    #[test]
+    fn a_download_that_lost_its_page_is_over_and_a_finished_one_stays() {
+        let store = Store::in_memory().unwrap();
+        let row = |id: &str, state| Download {
+            id: id.into(),
+            url: "https://example.org/a.zip".into(),
+            file_name: "a.zip".into(),
+            path: "/nowhere/a.zip".into(),
+            mime_type: String::new(),
+            bytes_received: 5,
+            total_bytes: Some(10),
+            state,
+            can_resume: false,
+            error: None,
+            started_at: 1,
+            ended_at: None,
+            file_exists: false,
+        };
+        insert(&store, &row("half", DownloadState::InProgress)).unwrap();
+        insert(&store, &row("done", DownloadState::Completed)).unwrap();
+        let ended = end_record(&store, "half", DownloadState::Failed, Some("gone")).unwrap();
+        let ended = ended.unwrap();
+        assert_eq!(
+            (ended.state, ended.error.as_deref(), ended.bytes_received),
+            (DownloadState::Failed, Some("gone"), 5)
+        );
+        assert!(ended.ended_at.is_some());
+        // It can be taken off the list now.
+        remove_one(&store, "half").unwrap();
+        let failed = DownloadState::Failed;
+        assert!(end_record(&store, "done", failed, None).unwrap().is_none());
     }
 
     #[test]
