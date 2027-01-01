@@ -49,6 +49,11 @@ def checkout(folder, url, revision):
 
 def sources():
     ROOT.mkdir()
+    # Match a Windows checkout without Developer Mode. Some third-party repos
+    # contain dangling Unix symlinks. Keep their Git contents as ordinary files,
+    # including when gclient initialises a nested repository with its own config.
+    os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.symlinks",
+                      GIT_CONFIG_VALUE_0="false")
     run("git", "config", "--global", "core.longpaths", "true")
     run("git", "config", "--global", "core.autocrlf", "false")
     checkout("cef", "https://github.com/chromiumembedded/cef.git", CEF)
@@ -90,6 +95,8 @@ def generate():
     replace("extensions/browser/manifest_v2_handler.cc",
             b"bool g_allow_mv2_for_testing = false;", b"bool g_allow_mv2_for_testing = true;")
     run(TOOLS / "python3.bat", "tools/gclient_hook.py", cwd=SRC / "cef")
+    run(SRC / "third_party/ninja/ninja.exe", "-n", "--quiet", "cef:cefsimple_dll",
+        "cef:bootstrap", "cef:bootstrapc", cwd=OUT)
     record = {
         "sdk": sdk, "msvc": os.environ["MSVC_VERSION"],
         "version": VERSION, "cef": CEF, "chromium": CHROMIUM,

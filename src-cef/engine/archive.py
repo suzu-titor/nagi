@@ -15,7 +15,7 @@ def archive(action, name):
         # Changes after generation live under out. Ship the much larger sources once.
         paths = ["src/out"] if name == "objects" else [
             "src", "depot_tools", ".gclient", "build.json", "-x!src/out"]
-        run("7z", "a", "-tzip", "-mx=1", "-mtc=on", "-v1900m", file, *paths)
+        run("7z", "a", "-tzip", "-snl", "-mx=1", "-mtc=on", "-v1900m", file, *paths)
     elif action == "load":
         ROOT.mkdir(exist_ok=True)
         run("7z", "x", "-y", str(file) + ".001")
