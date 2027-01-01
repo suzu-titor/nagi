@@ -3,6 +3,12 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.4, 1 January 2027
+
+### ⚙️ Settings
+
+- **Show downloads** works after you have searched in Settings. So do the buttons for bookmarks, history, permissions and apps. Before, the search stayed in front of what they opened.
+
 ## 0.10.3, 1 January 2027
 
 ### 🔎 Ask Nagi looks things up
