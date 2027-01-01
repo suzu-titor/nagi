@@ -94,6 +94,8 @@ describe("what a message starts with", () => {
   it("follows the settings, for questions and builds apart", async () => {
     const ask = { askProvider: "claude", askModel: "small" };
     prefer({ ...ask, buildProvider: "codex", effort: "high" });
+    // Browse picks by itself.
+    state.setConversation("mode", "research");
     expect(state.chosenProvider()?.id).toBe("claude");
     expect(state.chosenModel()).toBe("small");
     // Small can't be told how hard to think, so nothing is claimed about it.
@@ -102,6 +104,37 @@ describe("what a message starts with", () => {
     expect(state.chosenProvider()?.id).toBe("codex");
     prefer({ buildProvider: "claude", buildModel: "big", effort: "high" });
     expect([state.chosenModel(), state.chosenEffort()]).toEqual(["big", "high"]);
+    state.setConversation("mode", "browse");
+  });
+
+  it("picks the model for a question in Browse, a smarter one when it gets harder", async () => {
+    const more = { efforts: ["low", "medium"] };
+    const models = ["Opus 5.6", "Sonnet 5.6", "Haiku 5.5"].map((name) => ({
+      ...{ id: name.split(" ")[0]?.toLowerCase() as string, name, ...more },
+    }));
+    state.setProviders([provider("claude", { models })]);
+    prefer({ askProvider: "claude", askModel: "opus" });
+    const ask = (text: string) => open({ draft: draft({ text }) });
+    state.setConversation("mode", "browse");
+    await ask("What is a sill?");
+    expect([state.chosenModel(), state.chosenEffort()]).toEqual(["haiku", "low"]);
+    // Longer work goes to the one that was set for it.
+    expect(state.pickedModel()).toBe("opus");
+    state.patchDraft({ text: "Compare the two harbours" });
+    expect([state.chosenModel(), state.chosenEffort()]).toEqual(["sonnet", "medium"]);
+    await state.send();
+    expect(sent("ask_start")[0]).toMatchObject({ model: "sonnet", effort: "medium" });
+    // Only the message got that model. The conversation goes on picking.
+    expect(state.draft()).toMatchObject({ provider: "claude", model: null, effort: null });
+    state.choose({ model: "opus" });
+    expect(state.chosenModel()).toBe("opus");
+    expect(state.automatic()).toBeNull();
+    state.choose({ model: null });
+    expect(state.automatic()).not.toBeNull();
+    state.setConversation("mode", "research");
+    state.patchDraft({ provider: null });
+    expect(state.chosenModel()).toBe("opus");
+    state.setConversation("mode", "browse");
   });
 
   it("sends the choices, and keeps them with the conversation", async () => {
@@ -126,18 +159,20 @@ describe("choosing in the composer", () => {
   it("offers effort only where the model knows it", async () => {
     await open({ draft: draft({ text: "Why?", provider: "claude", model: "big" }) });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Effort: Its own default" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Highest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Claude, Big" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Highest" }));
     expect(state.draft().effort).toBe("max");
-    expect(screen.getByRole("button", { name: "Effort: Highest" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Claude, Big, Highest effort" })).toBeTruthy();
     state.choose({ model: "small" });
-    expect(screen.queryByRole("button", { name: /^Effort/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Claude, Small" }));
+    expect(screen.queryByRole("menuitem", { name: /^Effort/ })).toBeNull();
   });
 
   it("shows an assistant that is not there with the reason", async () => {
     await open({ draft: draft({ text: "Why?" }) });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Claude" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Claude.*picked automatically$/ }));
     const why = screen.getByRole("menuitem", { name: "Kimi Code is not installed." });
     expect((why as HTMLButtonElement).disabled).toBe(true);
   });

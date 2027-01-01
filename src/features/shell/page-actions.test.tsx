@@ -375,7 +375,10 @@ describe("what a page can do to a message", () => {
     fireEvent.click((await screen.findAllByRole("menuitemradio")).at(-1) as HTMLElement);
     setSession("activeTabId", "sill");
     await command("Summarize this page");
-    await waitFor(() => expect(along()).toHaveLength(2));
+    // The page from before is under the sign for the context.
+    await waitFor(() => expect(button(/^Context/).textContent).toContain("1 source"));
+    fireEvent.click(button(/^Context/));
+    await waitFor(() => expect(along()).toHaveLength(3));
     await settle();
     expect(send().disabled).toBe(true);
     expect(document.activeElement).not.toBe(send());

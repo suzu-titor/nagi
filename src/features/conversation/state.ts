@@ -35,6 +35,7 @@ import { writerOf, writtenFor } from "../handoff/written";
 import { calledIn } from "../providers/names";
 import { loadProviders, providers, providersError, setProviders } from "../providers/state";
 import { withAttachment } from "./attachments";
+import { isHard, type Pick as Picked, pairOf } from "./auto";
 import { applyBuild, endBuild } from "./build-events";
 import { withoutCover } from "./cover-line";
 import { MAY_LOOK_UP } from "./lookup-words";
@@ -309,11 +310,25 @@ export async function newThread(): Promise<void> {
 const usualMode = (mode: Layout): RunMode =>
   mode === "build" && workspace()?.path ? "build" : "ask";
 
+const AUTOMATIC = "nagi.browse-automatic";
+/** Once: what Browse remembers from before it picked by itself was no choice against that. */
+function startAutomatic(): void {
+  try {
+    if (localStorage.getItem(AUTOMATIC)) return;
+    localStorage.setItem(AUTOMATIC, "1");
+  } catch {
+    return;
+  }
+  setSession("talks", "browse", { model: null, effort: null });
+  saveSession();
+}
+
 /**
  * What a new conversation starts with: the choices from the settings or, where there
  * are none, the ones made last in the same place.
  */
 const freshDraft = (mode: Layout): ThreadDraft => {
+  if (mode === "browse") startAutomatic();
   const run = usualMode(mode);
   const { provider, model, effort, fast } = session.talks[mode];
   const last = usual(run).provider ? {} : { provider, model, effort, fast };
@@ -682,8 +697,32 @@ export function chosenProvider(from: Choice = draft()): AgentProvider | undefine
   return all.find((p) => canUse(p, mode));
 }
 
+/**
+ * What Browse picks by itself for a question, or null where it does not: in the other places,
+ * for a build, and once the person has chosen a model. One that was smart stays so.
+ */
+export function automatic(from: Choice = draft()): Picked | null {
+  if (from.mode !== "ask" || conversation.mode !== "browse") return null;
+  if (from.provider && from.model) return null;
+  const using = chosenProvider(from);
+  if (!using) return null;
+  const { quick, smart } = pairOf(using);
+  const before = runs().filter((r) => r.mode === "ask" && r.provider === using.id);
+  const last = before.at(-1);
+  if (last && last.model === smart.model && last.effort === smart.effort) return smart;
+  const { context, prompt } = turn();
+  const talk = { text: draft().text, asked: before.length, sources: context.length };
+  return isHard({ ...talk, size: prompt.length }) ? smart : quick;
+}
+
 /** The model that answers. Null is the provider's own default. */
 export function chosenModel(from: Choice = draft()): string | null {
+  const auto = automatic(from);
+  return auto ? auto.model : pickedModel(from);
+}
+
+/** The one that the person or the settings have picked, which is who does longer work. */
+export function pickedModel(from: Choice = draft()): string | null {
   const using = chosenProvider(from);
   const { provider, model, mode } = from;
   if (provider) return model;
@@ -714,9 +753,15 @@ export function fullName(p: AgentProvider, model: string | null, mode: RunMode =
 
 /** Null is what the model does by itself. */
 export function chosenEffort(from: Choice = draft()): string | null {
+  const auto = automatic(from);
+  if (!auto) return pickedEffort(from);
+  const own = from.provider ? from.effort : null;
+  return own && effortsOf(chosenProvider(from), auto.model).includes(own) ? own : auto.effort;
+}
+export function pickedEffort(from: Choice = draft()): string | null {
   const { provider, effort, mode } = from;
   const wanted = provider ? effort : usual(mode).effort;
-  const known = effortsOf(chosenProvider(from), chosenModel(from));
+  const known = effortsOf(chosenProvider(from), pickedModel(from));
   return wanted && known.includes(wanted) ? wanted : null;
 }
 
@@ -735,11 +780,15 @@ export type ChoicePatch = Partial<Omit<Choice, "mode">>;
 /** One choice along with the ones it depends on. */
 export const withChoice = (from: Choice, patch: ChoicePatch): Omit<Choice, "mode"> => ({
   provider: chosenProvider(from)?.id ?? null,
-  model: chosenModel(from),
-  effort: chosenEffort(from),
+  ...lasting(from),
   fast: from.fast ?? null,
   ...patch,
 });
+/** What the next message starts with: a choice, and never what was only picked for this one. */
+const lasting = (from: Choice) =>
+  automatic(from)
+    ? { model: null, effort: from.provider ? from.effort : null }
+    : { model: pickedModel(from), effort: pickedEffort(from) };
 
 /** Puts one choice in the draft along with the ones it depends on. */
 export function choose(patch: ChoicePatch): void {
@@ -924,6 +973,7 @@ async function sendNow(extra: string): Promise<string | null> {
     context: structuredClone(unwrap(next.context)),
     earlier: next.earlier.map((r) => r.id),
   };
+  const kept = { ...used, ...lasting(draft()) };
   const continueRunId = continuedRun()?.id ?? null;
   const helpers = sent.helpers && using.helpersReason === null;
   setNotice(null);
@@ -942,8 +992,8 @@ async function sendNow(extra: string): Promise<string | null> {
         ...{ helpers, helpersAtOnce: atOnce, permission: sent.permission },
       });
     }
-    clearSent(id, sent, used);
-    prefer(used, mode);
+    clearSent(id, sent, kept);
+    prefer(kept, mode);
     await showStarted(id);
   } catch (e) {
     // What was typed stays in the box, so nothing needs to be written again.
@@ -964,10 +1014,8 @@ export async function askNow(request: {
 }): Promise<string> {
   here();
   if (!providers()) await loadProviders();
-  const from = draft().provider ? draft() : usual("ask");
-  const using = (providers() ?? []).find((p) =>
-    from.provider ? p.id === from.provider : canUse(p, "ask"),
-  );
+  const from: Choice = { ...unwrap(draft()), mode: "ask" };
+  const using = chosenProvider(from);
   if (!using) throw new AppError("unavailable", unready("ask"));
   const problem = whyNot(using, "ask");
   if (problem) throw new AppError("unavailable", problem);
@@ -975,8 +1023,7 @@ export async function askNow(request: {
   const { text, attachments, target } = request;
   const next = nextTurn([], { ...emptyDraft(), text, attachments });
   if (next.problem) throw new AppError("invalid", next.problem);
-  const model = from.provider ? from.model : null;
-  const effort = effortsOf(using, model).find((e) => e === from.effort) ?? null;
+  const [model, effort] = [chosenModel(from), chosenEffort(from)];
   const id = await ensureThread();
   const run = await call("ask_start", {
     threadId: id,

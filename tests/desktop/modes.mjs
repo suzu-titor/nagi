@@ -135,11 +135,11 @@ part("modes", async ({ run, docs, ui, step }) => {
   await step("the name in the Ask panel leads to the others", async () => {
     await goes("Browse");
     await button(ASKED).click();
-    const small = page().getByRole("dialog", { name: "Conversations" });
+    const small = page().getByRole("dialog", { name: "Chat history" });
     await ui.railRow(ASKED, small).waitFor();
     assert.equal(await ui.railRow(BUILT, small).count(), 0);
     await run.shot("the list under the name");
-    await small.getByRole("textbox", { name: "Search all conversations" }).fill("quay");
+    await small.getByRole("textbox", { name: "Search all chats" }).fill("quay");
     await ui.railRow(BUILT, small).getByTitle("From Build").waitFor();
     await page().keyboard.press("Escape");
     await page().keyboard.press("Escape");

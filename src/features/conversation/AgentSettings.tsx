@@ -180,6 +180,7 @@ export function AgentSettings() {
         <Who
           mode="ask"
           label="Questions go to"
+          note="Research uses this model. In Browse, Nagi takes a fast one of the same assistant and a smarter one when a chat gets harder, unless you choose one in the message box."
           provider={ai().askProvider}
           model={ai().askModel}
           set={(askProvider, askModel) => save({ askProvider, askModel })}
@@ -195,8 +196,8 @@ export function AgentSettings() {
           label="Effort"
           note={
             newBuild()
-              ? "How long it thinks before it answers a question. Build has its own in each conversation."
-              : "How long it thinks before it answers. Used where the chosen model knows the level."
+              ? "How long it thinks in Research. Browse picks this by itself, and Build has its own in each conversation."
+              : "How long it thinks before it answers, where the chosen model knows the level. Browse picks this by itself."
           }
           also="thinking reasoning"
           value={ai().effort ?? ""}

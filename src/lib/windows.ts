@@ -35,7 +35,6 @@ const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.
 /** Opens the project first, if the other window shows another one. */
 export type Task = { workspaceId?: string } & (
   | { kind: "build"; items: ContextAttachment[]; fresh: boolean }
-  | { kind: "all-conversations" }
   | { kind: "conversation"; mode: Layout; threadId: string | null }
   | { kind: "preview"; threadId: string | null; runId: string }
   /** The page that was chosen. Without one, whatever is open in the notebook there. */

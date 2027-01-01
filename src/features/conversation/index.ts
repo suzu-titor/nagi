@@ -64,6 +64,8 @@ export {
   nextSourceLabel,
   openThread,
   patchDraft,
+  pickedEffort,
+  pickedModel,
   prepareBuild,
   providers,
   refreshList,

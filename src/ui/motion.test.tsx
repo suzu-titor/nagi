@@ -33,6 +33,7 @@ beforeAll(() => {
     "--t-pop": "190ms",
     "--t-pop-out": "120ms",
     "--t-tab": "210ms",
+    "--t-row": "210ms",
     "--t-side": "260ms",
     "--t-side-out": "190ms",
     "--t-fade": "100ms",
