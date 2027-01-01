@@ -135,18 +135,7 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// The interface is drawn, and its window can be seen. NAGI_READY_FILE lets the measuring
 /// script know.
 #[tauri::command]
-fn app_ready(app: AppHandle, window: Window, webview: tauri::Webview) {
-    // Under CEF the child webview finishes initializing asynchronously after `frame::install`
-    // changes the client rect, which can leave it stuck at the pre-frame size on small screens.
-    #[cfg(feature = "cef")]
-    if let Ok(size) = window.inner_size() {
-        let _ = webview.set_bounds(tauri::Rect {
-            position: tauri::PhysicalPosition::new(0, 0).into(),
-            size: size.into(),
-        });
-    }
-    #[cfg(not(feature = "cef"))]
-    let _ = webview;
+fn app_ready(app: AppHandle, window: Window) {
     frame::reveal(&window);
     windowing::drawn(&window);
     if window.label() != MAIN_WINDOW {
