@@ -121,6 +121,9 @@ impl PageClient for Side {
     fn closed(&self, browser: &cef::Browser) {
         frames::forget(browser);
         sound::closed(browser);
+        if self.is_current() {
+            crate::downloads::lost(&self.app, &label(&self.id));
+        }
         mist::closed(browser);
         crate::site::left(browser);
     }
@@ -414,6 +417,7 @@ impl PageClient for SignIn {
     }
     fn created(&self, browser: &cef::Browser) {
         frames::follow(browser, |_, _, _, _| {});
+        settle_profile(browser, &self.app);
     }
     fn closed(&self, browser: &cef::Browser) {
         frames::forget(browser);

@@ -24,6 +24,7 @@ impl PageClient for Build {
     }
     fn closed(&self, browser: &Browser) {
         frames::forget(browser);
+        crate::downloads::lost(&self.0, VIEW);
         crate::site::left(browser);
     }
     fn before_page(&self, browser: &Browser, _: &str) {
