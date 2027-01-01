@@ -48,6 +48,8 @@ mod chosen {
         window.add_child(builder, at, size)
     }
 
+    pub(crate) fn fit_interface(_window: &Window) {}
+
     /// Where a profile of the person's lives: that of the pages, or of the interface.
     pub(crate) fn profile(data: &Path, name: &str) -> PathBuf {
         data.join(name)
@@ -104,9 +106,10 @@ mod chosen {
         WebviewCefExt,
     };
     use windows::Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, RECT},
         UI::WindowsAndMessaging::{
-            GetGUIThreadInfo, GetWindowThreadProcessId, IsIconic, GUITHREADINFO,
+            GetClientRect, GetGUIThreadInfo, GetWindowThreadProcessId, IsIconic, SetWindowPos,
+            GUITHREADINFO, SWP_NOACTIVATE, SWP_NOZORDER,
         },
     };
 
@@ -146,6 +149,60 @@ mod chosen {
         // Chromium's runtime takes these for the pixels of an ordinary screen.
         page.set_bounds(tauri::Rect { position, size })?;
         Ok(page)
+    }
+
+    /// Makes this window's interface as large as the client area.
+    ///
+    /// Chromium creates the child at another size, and a later resize of the window does not
+    /// move it. The client rectangle is the one Windows uses, including after the custom frame,
+    /// maximise, restore and a change of dpi.
+    pub(crate) fn fit_interface(window: &Window) {
+        let Some(ui) = window.webviews().into_iter().find(|view| {
+            let label = view.label();
+            label == crate::UI_WEBVIEW
+                || label
+                    .strip_prefix("ui-")
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }) else {
+            return;
+        };
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let mut client = RECT::default();
+        if unsafe { GetClientRect(HWND(hwnd.0), &mut client) }.is_err() {
+            return;
+        }
+        let width = client.right.max(0);
+        let height = client.bottom.max(0);
+        if width == 0 || height == 0 {
+            return;
+        }
+        let _ = ui.set_bounds(tauri::Rect {
+            position: tauri::PhysicalPosition::new(0, 0).into(),
+            size: tauri::PhysicalSize::new(width as u32, height as u32).into(),
+        });
+        let _ = ui.with_cef_webview(move |view| {
+            let Some(host) = view.browser().host() else {
+                return;
+            };
+            let child = HWND(host.window_handle().0.cast());
+            if child.is_invalid() {
+                return;
+            }
+            unsafe {
+                let _ = SetWindowPos(
+                    child,
+                    None,
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            host.was_resized();
+        });
     }
 
     /// Chromium only takes a profile from inside the folder it was started with.
