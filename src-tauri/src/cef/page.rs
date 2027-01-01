@@ -612,7 +612,8 @@ impl PageClient for Page {
         code != REVOKED && trust::went_on(url)
     }
     fn wants_to_close(&self) {
-        if self.is_current() {
+        // A page the person opened by going there must not close the tab under them.
+        if self.is_current() && self.course.may_close() {
             let tab = json!({ "tabId": self.id });
             tell_about(&self.app, &self.id, "browser:close", tab);
         }
