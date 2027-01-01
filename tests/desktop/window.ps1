@@ -73,7 +73,7 @@ public static class NagiTestWindow {
     Rect outer, inside;
     GetWindowRect(window, out outer);
     GetClientRect(window, out inside);
-    all.Add($"window dpi={GetDpiForWindow(window)} outer={outer.Right - outer.Left}x{outer.Bottom - outer.Top} client={inside.Right}x{inside.Bottom} at={outer.Left},{outer.Top}");
+    all.Add(string.Format("window dpi={0} outer={1}x{2} client={3}x{4} at={5},{6}", GetDpiForWindow(window), outer.Right - outer.Left, outer.Bottom - outer.Top, inside.Right, inside.Bottom, outer.Left, outer.Top));
     EnumChildWindows(window, (child, data) => {
       var name = new StringBuilder(128);
       GetClassNameW(child, name, name.Capacity);
@@ -82,7 +82,7 @@ public static class NagiTestWindow {
       GetClientRect(child, out client);
       var at = new Point { X = box.Left, Y = box.Top };
       ScreenToClient(window, ref at);
-      all.Add($"{name} at={at.X},{at.Y} size={box.Right - box.Left}x{box.Bottom - box.Top} client={client.Right}x{client.Bottom} visible={IsWindowVisible(child)}");
+      all.Add(string.Format("{0} at={1},{2} size={3}x{4} client={5}x{6} visible={7}", name, at.X, at.Y, box.Right - box.Left, box.Bottom - box.Top, client.Right, client.Bottom, IsWindowVisible(child)));
       return true;
     }, IntPtr.Zero);
     return all.ToArray();
