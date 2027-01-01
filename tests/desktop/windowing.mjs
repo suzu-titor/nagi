@@ -41,7 +41,12 @@ export function windowsOf(run) {
         const [width, height] = await app().insideOf(name);
         const seen = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]);
         const off = [seen[0] * seen[2] - width, seen[1] * seen[2] - height];
-        if (off.some((by) => Math.abs(by) > 2)) throw new Error(`it is off by ${off}`);
+        if (off.some((by) => Math.abs(by) > 2)) {
+          const kids = await app().kids(name);
+          throw new Error(
+            `it is off by ${off}; client ${width}x${height}; view ${seen.join("x")}; ${kids.replaceAll("\n", " | ")}`,
+          );
+        }
         return true;
       },
       `the interface to fill ${name ?? "the main window"}`,

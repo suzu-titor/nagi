@@ -5,10 +5,11 @@
 #   place  move it, so that its inside begins at -X and -Y
 #   list   the name of each window
 #   size   how wide and high its inside is, in physical pixels
+#   kids   each child view: class, place and size, in physical pixels
 # One beside the main window is named by -Name, as the taskbar shows it.
 param(
   [Parameter(Mandatory)][int]$ProcessId,
-  [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close', 'place', 'list', 'size')][string]$Do,
+  [Parameter(Mandatory)][ValidateSet('back', 'shot', 'close', 'place', 'list', 'size', 'kids')][string]$Do,
   [string]$Out,
   [string]$Name = 'nagi',
   [int]$X = 0,
@@ -60,6 +61,31 @@ public static class NagiTestWindow {
     Rect inside;
     GetClientRect(window, out inside);
     return new[] { inside.Right, inside.Bottom };
+  }
+
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr data);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder text, int length);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr window, ref Point point);
+  struct Point { public int X, Y; }
+
+  public static string[] Kids(IntPtr window) {
+    var all = new System.Collections.Generic.List<string>();
+    Rect outer, inside;
+    GetWindowRect(window, out outer);
+    GetClientRect(window, out inside);
+    all.Add($"window dpi={GetDpiForWindow(window)} outer={outer.Right - outer.Left}x{outer.Bottom - outer.Top} client={inside.Right}x{inside.Bottom} at={outer.Left},{outer.Top}");
+    EnumChildWindows(window, (child, data) => {
+      var name = new StringBuilder(128);
+      GetClassNameW(child, name, name.Capacity);
+      Rect box, client;
+      GetWindowRect(child, out box);
+      GetClientRect(child, out client);
+      var at = new Point { X = box.Left, Y = box.Top };
+      ScreenToClient(window, ref at);
+      all.Add($"{name} at={at.X},{at.Y} size={box.Right - box.Left}x{box.Bottom - box.Top} client={client.Right}x{client.Bottom} visible={IsWindowVisible(child)}");
+      return true;
+    }, IntPtr.Zero);
+    return all.ToArray();
   }
 
   public static void Place(IntPtr window, int x, int y) {
@@ -143,5 +169,6 @@ switch ($Do) {
   'place' { [NagiTestWindow]::Place($window, $X, $Y) }
   'list' { [NagiTestWindow]::Names($ProcessId) }
   'size' { [NagiTestWindow]::Inside($window) }
+  'kids' { [NagiTestWindow]::Kids($window) }
   'close' { [NagiTestWindow]::Close($window) }
 }

@@ -5,6 +5,11 @@ on:
   push:
     branches: [chromium, chromium-158]
   workflow_dispatch:
+    inputs:
+      suites:
+        description: Desktop suites to run, as file names separated by spaces. Empty runs every suite.
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -129,6 +134,14 @@ jobs:
           $env:NAGI_BUILD_DIR = "$env:LOCALAPPDATA\nagi-chromium\t3code"
           if (-not (Test-Path "$env:NAGI_BUILD_DIR\node.exe")) { throw "The Build service is missing." }
           $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
+          $suites = "${{ github.event.inputs.suites }}"
+          if ($suites) {
+            if (${{ matrix.shard }} -ne 1) { exit 0 }
+            $files = @($suites.Split(" ", [StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { "tests/desktop/$_" })
+            node --test --test-concurrency=1 --test-reporter=spec @files
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            exit 0
+          }
           $env:NODE_OPTIONS = "--test-shard=${{ matrix.shard }}/3"
           pnpm test:desktop
           $desktop = $LASTEXITCODE

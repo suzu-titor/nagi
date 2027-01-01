@@ -304,6 +304,8 @@ export async function launch({
       /** How wide and high the inside of a window is, in physical pixels. */
       insideOf: async (name) =>
         (await windowDo(child.pid, "size", null, null, name)).trim().split(/\s+/).map(Number),
+      /** Each child view of a window, with its place and size in physical pixels. */
+      kids: async (name) => (await windowDo(child.pid, "kids", null, null, name)).trim(),
       /** What the taskbar calls each window. */
       windowNames: async () => (await windowDo(child.pid, "list")).split(/\r?\n/),
       /** The interfaces of the windows beside the main one. */
