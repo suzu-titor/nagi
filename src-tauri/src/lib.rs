@@ -288,19 +288,19 @@ fn make_room() {
     }
 }
 
+#[cfg(feature = "cef")]
 struct MigrationNoticeDir(std::path::PathBuf);
 
+#[cfg(feature = "cef")]
 #[tauri::command]
 fn migration_notice(dir: tauri::State<'_, MigrationNoticeDir>) -> Option<String> {
-    #[cfg(feature = "cef")]
-    {
-        cef::migrate::take_notice(&dir.0)
-    }
-    #[cfg(not(feature = "cef"))]
-    {
-        let _ = dir;
-        None
-    }
+    cef::migrate::take_notice(&dir.0)
+}
+
+#[cfg(not(feature = "cef"))]
+#[tauri::command]
+fn migration_notice() -> Option<String> {
+    None
 }
 
 pub fn run() {
@@ -755,6 +755,7 @@ pub fn run() {
             // One speech model serves every user.
             app.manage(dictation::Speech::new(&data));
             let (users, data) = engine::users(data)?;
+            #[cfg(feature = "cef")]
             app.manage(MigrationNoticeDir(data.clone()));
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));

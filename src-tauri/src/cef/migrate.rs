@@ -1048,6 +1048,7 @@ enum StoreKind<'a> {
     Extension,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn migrate_one_store(
     key: &str,
     src: &Path,
