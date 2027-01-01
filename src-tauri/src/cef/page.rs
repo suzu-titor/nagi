@@ -293,6 +293,26 @@ pub(super) fn end_find(w: &Webview) -> Result<()> {
     })
 }
 
+/// CEF 158's Find() counts the match and leaves the page where it is, so the next one stays
+/// out of sight. Bring the selected words into the page once the search has settled.
+const SHOW_MATCH: &str = r#"(() => {
+  const sel = getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+  const node = sel.getRangeAt(0).startContainer;
+  const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+  el?.scrollIntoView({ block: "center", inline: "nearest" });
+})()"#;
+
+fn show_match(browser: &cef::Browser) {
+    let mut ids = CefStringList::new();
+    browser.frame_identifiers(Some(&mut ids));
+    for id in ids {
+        if let Some(frame) = browser.frame_by_identifier(Some(&CefString::from(id.as_str()))) {
+            frame.execute_java_script(Some(&CefString::from(SHOW_MATCH)), None, 0);
+        }
+    }
+}
+
 wrap_find_handler! {
     struct Found {
         app: AppHandle,
@@ -302,15 +322,20 @@ wrap_find_handler! {
     impl FindHandler {
         fn on_find_result(
             &self,
-            _browser: Option<&mut cef::Browser>,
+            browser: Option<&mut cef::Browser>,
             _identifier: c_int,
             count: c_int,
             _selection: Option<&cef::Rect>,
             at: c_int,
-            _last: c_int,
+            last: c_int,
         ) {
             let found = json!({ "tabId": self.id, "count": count.max(0), "at": at.max(0) });
             tell_about(&self.app, &self.id, "browser:find", found);
+            if last != 0 && count > 0 && at > 0 {
+                if let Some(browser) = browser {
+                    show_match(browser);
+                }
+            }
         }
     }
 }
