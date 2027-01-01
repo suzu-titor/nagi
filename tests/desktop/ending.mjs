@@ -1,8 +1,9 @@
 // Nothing that Nagi started outlives it: not its web views, not an assistant in the middle of an
 // answer, whether Nagi is closed, its interface has crashed or it is killed. SIMULATED assistant.
 import assert from "node:assert/strict";
+import { basename } from "node:path";
 import { powershell, until } from "./app.mjs";
-import { CHROMIUM } from "./engine.mjs";
+import { CHROMIUM, exe } from "./engine.mjs";
 import { part } from "./part.mjs";
 import { alive } from "./suite.mjs";
 
@@ -47,7 +48,7 @@ part("ending", async ({ run, docs, ui, step }) => {
     assert.ok(alive(pid));
     const all = await below(run.app.pid);
     assert.ok(all.some(({ id }) => id === pid));
-    assert.ok(all.some(({ name }) => name === (CHROMIUM ? "nagi.exe" : "msedgewebview2.exe")));
+    assert.ok(all.some(({ name }) => name === (CHROMIUM ? basename(exe) : "msedgewebview2.exe")));
     return all;
   };
   const gone = async (all) => {

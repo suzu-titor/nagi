@@ -230,7 +230,8 @@ pub struct PrefsState {
 impl PrefsState {
     pub fn new(initial: Prefs, launch_urls: Vec<String>, existing_env: Option<&str>) -> Self {
         let hardware_acceleration_active = initial.performance.hardware_acceleration;
-        let smart_screen_active = initial.privacy.smart_screen;
+        // A preference saved with WebView2 does not give Chromium SmartScreen.
+        let smart_screen_active = !crate::engine::CHROMIUM && initial.privacy.smart_screen;
         let pages_browser_args = browser_args(
             hardware_acceleration_active,
             smart_screen_active,
