@@ -977,7 +977,7 @@
      let hwnd = self.hwnd();
      unsafe {
        let style = WINDOW_STYLE(GetWindowLongPtrW(hwnd, GWL_STYLE) as u32);
-@@ -215,15 +219,17 @@
+@@ -215,19 +219,21 @@
        )
      };
  
