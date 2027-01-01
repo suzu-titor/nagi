@@ -68,6 +68,10 @@
   width: 256px;
   padding: 8px;
 }
+/* What Build looked like when it was left has its list in it, and comes over what stands in for it. */
+.t3-page .browser-pane > img {
+  z-index: 2;
+}
 /* The sidebar was out in the mode before, and the list is going to be there: see `ui-drawer`. */
 .t3-side[data-over] {
   position: absolute;

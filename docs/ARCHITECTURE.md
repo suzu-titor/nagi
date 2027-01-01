@@ -277,6 +277,12 @@ download, open windows, show dialogs, ask for permissions or open local addresse
 `localhost` or `192.168.0.1`. Only addresses that the search engine listed or that you wrote yourself are opened,
 never one that a page or a model names.
 
+A question in Ask can have something looked up in passing (`conversation/lookup.ts`). What is sent
+ends with a way to ask for it (`MAY_LOOK_UP`), and a reply of nothing but `Search:` lines is one.
+Nagi searches the same way, reads up to four pages and starts a second Ask run with the same words
+and those pages. The conversation shows the two as one question. It happens in the window the
+question was sent from; after a restart the question offers **Look it up**.
+
 How far each one is lives in `handoffs`. Stopping keeps what was read, and **Go on** begins at
 the step it stopped at. After a restart nothing goes on by itself.
 

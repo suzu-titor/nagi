@@ -3,7 +3,7 @@ import { overlays } from "../../lib/app-state";
 import type { Side } from "../../lib/prefs/frame";
 import { Drawer, modalOpen } from "../../ui";
 import { panel, railOut } from "../apps";
-import { leftMeanwhile, OPEN_AFTER_RAIL, watchRim } from "./rim";
+import { leftMeanwhile, OPEN_AFTER_RAIL, pointerIn, watchRim } from "./rim";
 import { peek, setPeek } from "./view";
 
 const OPEN_AFTER = 80;
@@ -21,6 +21,7 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
   /** Whether the pointer is in the sidebar or its sliver. */
   let inside = false;
   const cancel = () => clearTimeout(timer);
+  const box = () => root.querySelector(".ui-drawer")?.getBoundingClientRect();
   /** Something of the sidebar's own is open, such as a menu or a dialog. */
   const busy = () => overlays() > 0;
 
@@ -83,11 +84,18 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
       // The sidebar button answers for itself.
       if (!busy() && !root.contains(at) && !at.closest('[aria-controls="nagi-rail"]')) close();
     };
-    // A press on a page is not heard here, only that the page has the keyboard then.
-    const away = () => !busy() && close();
+    let here = true;
+    // A press on a page is not heard here, only that the page has the keyboard then. It also gets
+    // that by itself, when the mode changes under the pointer, and nobody pressed anything then.
+    const away = async () => {
+      if (busy()) return;
+      if (peek() === "pointer" && (await pointerIn(box))) return;
+      if (here && !busy()) close();
+    };
     document.addEventListener("pointerdown", outside, true);
     addEventListener("blur", away);
     onCleanup(() => {
+      here = false;
       document.removeEventListener("pointerdown", outside, true);
       removeEventListener("blur", away);
     });
@@ -95,7 +103,6 @@ export function EdgeRail(props: { side: Side; width: number; children: JSX.Eleme
   onMount(() => {
     // It was out in the mode before, and the pointer may have left since.
     if (peek()) {
-      const box = () => root.querySelector(".ui-drawer")?.getBoundingClientRect();
       const gone = () => {
         // What was heard here can be from before the other mode, and this is where it is now.
         inside = false;

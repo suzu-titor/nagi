@@ -91,6 +91,22 @@ const drawn = () =>
   new Promise<void>((done) => {
     requestAnimationFrame(() => requestAnimationFrame(() => done()));
   });
+/** A frame that takes longer than this is still being laid out or painted. */
+const CALM = 25;
+/**
+ * The same for a whole mode, whose first frames take long: handed over is not yet on the screen,
+ * and what lay under the page before would be seen. Waits for a frame that comes on time.
+ */
+const settled = async () => {
+  await drawn();
+  for (let last = performance.now(); ; ) {
+    const now = await new Promise<number>((done) =>
+      requestAnimationFrame(() => done(performance.now())),
+    );
+    if (now - last <= CALM) return;
+    last = now;
+  }
+};
 const under = (id: string, under: boolean) => call("frame_under", { id, under });
 const plain = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What to say for the codes the core reports. */
@@ -453,7 +469,7 @@ export function BrowserPane(props: {
   });
   // With no other page to come, what is under this one is what should be seen, once it is drawn.
   onCleanup(() => {
-    if (before) leave(before, Promise.race([drawn(), pause(HOLD)]));
+    if (before) leave(before, Promise.race([settled(), pause(HOLD)]));
   });
   async function retry() {
     const id = props.tabId;

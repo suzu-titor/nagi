@@ -287,4 +287,18 @@ describe("A sidebar that hides itself, while the mode changes", () => {
     await new Promise((done) => setTimeout(done, 900));
     expect(rail()).not.toBeNull();
   });
+
+  it("stays when the page gets the keyboard, unless the pointer is out there too", async () => {
+    await open();
+    core.pointer = [1300, 700];
+    setPeek("pointer");
+    goToLayout("browse");
+    await waitFor(() => expect(rail()).not.toBeNull());
+    window.dispatchEvent(new Event("blur"));
+    await new Promise((done) => setTimeout(done, 400));
+    expect(rail()).not.toBeNull();
+    core.pointer = [20, 400];
+    window.dispatchEvent(new Event("blur"));
+    await waitFor(() => expect(rail()).toBeNull(), { timeout: 3000 });
+  });
 });
