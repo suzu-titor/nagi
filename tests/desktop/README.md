@@ -80,6 +80,11 @@ Pictures and logs go to `.local/desktop/<part>`.
 | `t3-corner.mjs`      | Build: requests answered from the corner while in Browse, and a search on the web that waits for a yes                 | simulated         |
 | `t3-first.mjs`       | Build: the first start with the empty database that ships and with one made there, and how long each took              | simulated         |
 | `t3-ready.mjs`       | Build: assistants of this PC are there, one that is not ready says so and leads to its sign-in, none replaces it       | simulated         |
+| `parity-spell.mjs`   | A misspelt word on a page offers a correction, on both engines                                                         | no runs           |
+| `parity-print.mjs`   | A page written to a PDF, and the engine's print window called off                                                      | no runs           |
+| `parity-files.mjs`   | A file chosen in Windows' dialog, dropped on a page, and a drag started on a page                                       | no runs           |
+| `parity-ask.mjs`     | Notifications, a refused place, a password prompt, and a certificate nobody trusts                                     | no runs           |
+| `parity-input.mjs`   | The accessibility tree of a page, IME text, and picture-in-picture                                                     | no runs           |
 
 Selectors for the window around the conversation are in `ui.mjs`.
 

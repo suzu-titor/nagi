@@ -3,7 +3,7 @@
 name: Chromium edition
 on:
   push:
-    branches: [chromium, chromium-join]
+    branches: [chromium, chromium-join, chromium-parity]
   workflow_dispatch:
 permissions:
   contents: read
