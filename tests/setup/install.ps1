@@ -30,13 +30,13 @@ public static class Screen {
     return all;
   }
   // Whether it has a window in the taskbar that is drawn on the screen, and not kept back.
-  public static bool Seen(int process) {
+  public static IntPtr MainWindow(int process) {
     foreach (var window in Of(process)) {
       int back;
       if ((GetWindowLongW(window, -20) & 0x40000) == 0) continue;
-      if (DwmGetWindowAttribute(window, 14, out back, 4) == 0 && back == 0) return true;
+      if (DwmGetWindowAttribute(window, 14, out back, 4) == 0 && back == 0) return window;
     }
-    return false;
+    return IntPtr.Zero;
   }
   // What a screen reader hears, one thing a line. Presses the button of that name.
   public static string Hear(int process, string press) {
@@ -57,7 +57,10 @@ public static class Screen {
     return heard.ToString().Trim();
   }
   public static void Close(int process) {
-    foreach (var window in Of(process)) PostMessageW(window, 0x10, IntPtr.Zero, IntPtr.Zero);
+    // Winit's event receiver also has WS_VISIBLE. Closing it strands the request to exit.
+    var window = MainWindow(process);
+    if (window == IntPtr.Zero || !PostMessageW(window, 0x10, IntPtr.Zero, IntPtr.Zero))
+      throw new InvalidOperationException("Could not ask Nagi to close.");
   }
 }
 '@
@@ -97,13 +100,13 @@ Wait-Until 'the installer is done' 120 {
   }
   $installer.HasExited
 }
-$seen = @(Get-Process $Name -ErrorAction Ignore | Where-Object { [Screen]::Seen($_.Id) }).Count
+$seen = @(Get-Process $Name -ErrorAction Ignore | Where-Object { [Screen]::MainWindow($_.Id) -ne [IntPtr]::Zero }).Count
 Save-Screen
 "$($clock.ElapsedMilliseconds) ms  the installer closed, code $($installer.ExitCode)"
 if ($said -notmatch 'opening') { throw "It ended at: $said" }
 if (-not $seen) { throw 'The installer went before Nagi could be seen.' }
 if (-not (Test-Path $program)) { throw 'The program is not in its place.' }
-$nagi = Get-Process $Name | Where-Object { $_.Path -eq $program -and [Screen]::Of($_.Id).Count }
+$nagi = Get-Process $Name | Where-Object { $_.Path -eq $program -and [Screen]::MainWindow($_.Id) -ne [IntPtr]::Zero }
 if (-not $nagi) { throw 'Nagi did not open.' }
 if (Get-ChildItem $env:TEMP -Filter 'nagi-setup-*') { throw 'The installer left files behind.' }
 [Screen]::Close($nagi.Id)
