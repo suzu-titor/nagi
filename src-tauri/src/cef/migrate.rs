@@ -2289,8 +2289,19 @@ mod tests {
         fs::create_dir_all(&net).unwrap();
         let cookies_src = net.join("Cookies");
         let wal_src = sidecar_path(&cookies_src, "-wal");
-        fs::copy(&tmp_db, &cookies_src).unwrap();
-        fs::copy(sidecar_path(&tmp_db, "-wal"), &wal_src).unwrap();
+        // Snapshot the open WAL DB using shared read mode before closing `conn` (closing cleanly
+        // would auto-checkpoint the WAL into the main DB).
+        let copy_shared = |from: &Path, to: &Path| {
+            let mut src = OpenOptions::new()
+                .read(true)
+                .share_mode(0x7)
+                .open(from)
+                .unwrap();
+            let mut dst = File::create(to).unwrap();
+            io::copy(&mut src, &mut dst).unwrap();
+        };
+        copy_shared(&tmp_db, &cookies_src);
+        copy_shared(&sidecar_path(&tmp_db, "-wal"), &wal_src);
         drop(conn);
 
         assert!(
