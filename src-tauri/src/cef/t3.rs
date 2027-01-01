@@ -36,7 +36,8 @@ impl PageClient for Build {
         // The handler of `on_new_window` decides, and it never gives a window.
         false
     }
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, scan: u32) -> bool {
+        let key = crate::keys::by_place(key, scan);
         let keys = self.0.state::<crate::keys::Forwarded>();
         let combo = crate::keys::pressed(key).filter(|c| keys.has(c) && !is_theirs(c));
         let taken = combo.is_some();

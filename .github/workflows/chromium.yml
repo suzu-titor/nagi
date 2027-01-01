@@ -11,6 +11,19 @@ concurrency:
   group: chromium-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  webview2:
+    if: github.ref == 'refs/heads/chromium-join'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
   package:
     runs-on: windows-latest
     timeout-minutes: 120
@@ -84,13 +97,23 @@ jobs:
       - name: Install and test
         shell: pwsh
         run: |
+          # The runner's console would take the real pointer during a drag.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/install.ps1 -Setup setup-files/nagi-chromium-setup.exe -Name nagi-chromium -Pictures test-results/installer
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:NAGI_EXE = "$env:LOCALAPPDATA\nagi-chromium\nagi-chromium.exe"
           if (-not (Test-Path $env:NAGI_EXE)) { throw "The installer did not put the program in place." }
+          $env:NAGI_BUILD_DIR = "$env:LOCALAPPDATA\nagi-chromium\t3code"
+          if (-not (Test-Path "$env:NAGI_BUILD_DIR\node.exe")) { throw "The Build service is missing." }
           $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
           $env:NODE_OPTIONS = "--test-shard=${{ matrix.shard }}/3"
           pnpm test:desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # This suite moves the real pointer, so run it alone.
+          if (${{ matrix.shard }} -eq 1) {
+            Remove-Item Env:NODE_OPTIONS
+            node --test tests/desktop/build-hand.mjs
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

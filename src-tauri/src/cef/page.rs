@@ -548,7 +548,8 @@ impl PageClient for Page {
         }
         true
     }
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, scan: u32) -> bool {
+        let key = crate::keys::by_place(key, scan);
         self.is_current() && key_taken(&self.app, &self.id, key)
     }
     fn focused(&self) {
