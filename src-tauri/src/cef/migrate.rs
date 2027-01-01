@@ -1382,6 +1382,10 @@ fn before_cef_with_lock_timeout(data: &Path, lock_timeout: Duration) {
 }
 
 fn retry_incomplete(data: &Path, chromium: &Path, marker: &Path, mut report: Report) {
+    let had_retry = report.status == "retry"
+        || !report.pending_stores.is_empty()
+        || report.cookies_retry
+        || report.permissions_retry;
     let Some(work_guard) = create_unique_work_dir(chromium) else {
         return;
     };
@@ -1443,9 +1447,12 @@ fn retry_incomplete(data: &Path, chromium: &Path, marker: &Path, mut report: Rep
         report.cookies_applied = cookies.is_empty() && !report.cookies_retry;
     }
 
-    let was_retry = report.status == "retry";
     recompute_status(&mut report);
-    if was_retry && report.status != "retry" && notice_for_report(&report).is_some() {
+    let still_retry = report.status == "retry"
+        || !report.pending_stores.is_empty()
+        || report.cookies_retry
+        || report.permissions_retry;
+    if had_retry && !still_retry && report.status != "migrated" {
         report.notice_shown = false;
     }
     write_report(marker, &report);
