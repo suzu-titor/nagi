@@ -196,8 +196,8 @@ export function AgentSettings() {
           label="Effort"
           note={
             newBuild()
-              ? "How long it thinks before it answers a question. Build has its own in each conversation."
-              : "How long it thinks before it answers. Used where the chosen model knows the level."
+              ? "How long it thinks in Research. Browse picks this by itself, and Build has its own in each conversation."
+              : "How long it thinks before it answers, where the chosen model knows the level. Browse picks this by itself."
           }
           also="thinking reasoning"
           value={ai().effort ?? ""}
