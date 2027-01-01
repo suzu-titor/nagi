@@ -103,7 +103,12 @@ part("incognito", async ({ run, ui, step }) => {
         held.push(browser);
         browser = undefined;
       }
-      if (!browser?.isConnected()) browser = await connect(join(root, sessions()[0] ?? ""));
+      if (!browser?.isConnected()) {
+        // WebView2 writes its port in the session folder, created after the first navigation.
+        const session = CHROMIUM ? "" : sessions()[0];
+        if (session === undefined) return;
+        browser = await connect(join(root, session));
+      }
       const all = pagesIn(browser);
       return all.find((p) => p.url() === web.at(path));
     }, `the private page ${path}`);

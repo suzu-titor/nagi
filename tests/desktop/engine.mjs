@@ -30,15 +30,14 @@ export const BROWSER_ARGUMENTS = [
 /** What the engine is started with. */
 export function engineEnvironment({ online, sound, browser }) {
   // Whoever sits at this computer hears nothing of a test.
-  const more = [...AWAKE, ...(sound ? [] : ["--mute-audio"]), ...browser.split(" ")].filter(
-    Boolean,
-  );
+  const more = [sound ? "" : "--mute-audio", browser].filter(Boolean);
   if (CHROMIUM) {
-    const all = ["--remote-debugging-port=0", ...more];
+    const all = ["--remote-debugging-port=0", ...AWAKE, ...more.flatMap((arg) => arg.split(" "))];
     if (!online) all.push(`--host-resolver-rules=${RESOLVER}`);
     return { NAGI_CHROMIUM_ARGUMENTS: JSON.stringify(all) };
   }
-  const all = online ? "--remote-debugging-port=0" : BROWSER_ARGUMENTS;
+  // A second --disable-features would undo the SmartScreen setting Nagi adds to the first.
+  const all = online ? ["--remote-debugging-port=0", ...AWAKE].join(" ") : BROWSER_ARGUMENTS;
   return { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [all, ...more].join(" ") };
 }
 
