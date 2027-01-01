@@ -472,6 +472,11 @@ unsafe extern "system" fn frame_proc(
         }
         WM_SIZE => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            let (width, height) = client_size(hwnd);
+            eprintln!(
+                "ui-size wm_size: client={width}x{height} wparam={}",
+                wparam.0
+            );
             place(hwnd);
             announce(hwnd, None);
             return result;

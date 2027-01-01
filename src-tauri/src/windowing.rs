@@ -708,6 +708,7 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64, private: bool) -> Res
         window.inner_size()?,
     )?;
     crate::prepare_interface(app, &ui)?;
+    crate::engine::tell_size("extra after add_child", &window, &ui, None);
     let (tx, rx) = std::sync::mpsc::channel();
     let framed = window.clone();
     window.run_on_main_thread(move || {
@@ -718,6 +719,7 @@ fn build(app: &AppHandle, label: &str, area: Area, n: u64, private: bool) -> Res
         let _ = tx.send(done);
     })?;
     rx.recv_timeout(BUSY_LIMIT).map_err(|_| gone())??;
+    crate::engine::tell_size("extra after frame", &window, &ui, None);
     frame::open_unseen(&window, DRAW_LIMIT)?;
     Ok(())
 }

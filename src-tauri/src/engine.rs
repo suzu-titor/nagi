@@ -48,6 +48,14 @@ mod chosen {
         window.add_child(builder, at, size)
     }
 
+    pub(crate) fn tell_size(
+        _when: &str,
+        _window: &Window,
+        _page: &Webview,
+        _asked: Option<tauri::Size>,
+    ) {
+    }
+
     /// Where a profile of the person's lives: that of the pages, or of the interface.
     pub(crate) fn profile(data: &Path, name: &str) -> PathBuf {
         data.join(name)
@@ -106,7 +114,8 @@ mod chosen {
     use windows::Win32::{
         Foundation::HWND,
         UI::WindowsAndMessaging::{
-            GetGUIThreadInfo, GetWindowThreadProcessId, IsIconic, GUITHREADINFO,
+            EnumChildWindows, GetClassNameW, GetClientRect, GetGUIThreadInfo, GetWindowRect,
+            GetWindowThreadProcessId, IsIconic, GUITHREADINFO, RECT,
         },
     };
 
@@ -145,7 +154,54 @@ mod chosen {
         let page = window.add_child(builder.position(position).size(size))?;
         // Chromium's runtime takes these for the pixels of an ordinary screen.
         page.set_bounds(tauri::Rect { position, size })?;
+        tell_size("after add_child", window, &page, Some(size));
         Ok(page)
+    }
+
+    /// Temporary: which size the interface child was given, against the window client.
+    pub(crate) fn tell_size(
+        when: &str,
+        window: &Window,
+        page: &Webview,
+        asked: Option<tauri::Size>,
+    ) {
+        let inner = window.inner_size().ok();
+        let mut client = RECT::default();
+        let mut child = RECT::default();
+        if let Ok(hwnd) = window.hwnd() {
+            let parent = HWND(hwnd.0);
+            let _ = unsafe { GetClientRect(parent, &mut client) };
+            unsafe {
+                let _ = EnumChildWindows(
+                    Some(parent),
+                    Some(find_chromium),
+                    windows::Win32::Foundation::LPARAM((&mut child as *mut RECT) as isize),
+                );
+            }
+        }
+        let _ = page;
+        eprintln!(
+            "ui-size {when}: asked={asked:?} inner={inner:?} client={}x{} child={}x{}",
+            client.right,
+            client.bottom,
+            child.right - child.left,
+            child.bottom - child.top
+        );
+    }
+
+    unsafe extern "system" fn find_chromium(
+        hwnd: HWND,
+        data: windows::Win32::Foundation::LPARAM,
+    ) -> windows::core::BOOL {
+        let mut name = [0u16; 32];
+        let len = unsafe { GetClassNameW(hwnd, &mut name) };
+        let class = String::from_utf16_lossy(&name[..len as usize]);
+        if class == "Chrome_WidgetWin_1" {
+            let rect = unsafe { &mut *(data.0 as *mut RECT) };
+            let _ = unsafe { GetWindowRect(hwnd, rect) };
+            return windows::core::BOOL(0);
+        }
+        windows::core::BOOL(1)
     }
 
     /// Chromium only takes a profile from inside the folder it was started with.

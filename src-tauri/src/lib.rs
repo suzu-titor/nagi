@@ -136,6 +136,18 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// script know.
 #[tauri::command]
 fn app_ready(app: AppHandle, window: Window) {
+    if let Some(ui) = app.get_webview(if window.label() == MAIN_WINDOW {
+        UI_WEBVIEW.to_owned()
+    } else {
+        window
+            .webviews()
+            .into_iter()
+            .find(|view| view.label().starts_with("ui-"))
+            .map(|view| view.label().to_owned())
+            .unwrap_or_default()
+    }) {
+        engine::tell_size("ready", &window, &ui, None);
+    }
     frame::reveal(&window);
     windowing::drawn(&window);
     if window.label() != MAIN_WINDOW {
@@ -845,6 +857,7 @@ pub fn run() {
             prepare_interface(app.handle(), &ui)?;
             // After the webview, so that it follows the frame.
             frame::install(&window)?;
+            engine::tell_size("after frame", &window, &ui, None);
             Ok(())
         })
         .build(tauri::generate_context!())
