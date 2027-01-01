@@ -107,6 +107,12 @@ enum ReadOutcome<T> {
     Corrupt,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CookiePartition {
+    top_level_site: String,
+    has_cross_site_ancestor: bool,
+}
+
 struct PendingCookie {
     host_key: String,
     name: String,
@@ -119,6 +125,7 @@ struct PendingCookie {
     priority: Option<&'static str>,
     source_scheme: i64,
     source_port: i64,
+    partition: Option<CookiePartition>,
 }
 
 impl Drop for PendingCookie {
@@ -576,19 +583,132 @@ fn strip_host_hash(mut plain: Vec<u8>, host_key: &str, db_version: i64) -> Optio
     text
 }
 
+const SQLITE_SIDECARS: &[&str] = &["-wal", "-shm", "-journal"];
+
+fn sidecar_path(base: &Path, suffix: &str) -> PathBuf {
+    let mut out = base.as_os_str().to_owned();
+    out.push(suffix);
+    PathBuf::from(out)
+}
+
+fn sqlite_file_stamp(path: &Path) -> io::Result<Option<(u64, Option<SystemTime>)>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "reparse point on sqlite file",
+                    ));
+                }
+            }
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "not a plain sqlite file",
+                ));
+            }
+            Ok(Some((meta.len(), meta.modified().ok())))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+fn remove_sqlite_copy(dst: &Path) {
+    let _ = fs::remove_file(dst);
+    for suffix in SQLITE_SIDECARS {
+        let _ = fs::remove_file(sidecar_path(dst, suffix));
+    }
+}
+
+/// Copies a SQLite database together with every present sidecar (`-wal`, `-shm`, `-journal`) as a
+/// consistent snapshot. Never silently ignores a sidecar copy error (which could let SQLite read
+/// a stale main file without uncheckpointed WAL deletions).
 fn copy_sqlite_with_sidecars(src: &Path, dst: &Path) -> io::Result<()> {
-    fs::copy(src, dst)?;
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let mut from = src.as_os_str().to_owned();
-        from.push(suffix);
-        let from = PathBuf::from(from);
-        if is_plain_file(&from) {
-            let mut to = dst.as_os_str().to_owned();
-            to.push(suffix);
-            let _ = fs::copy(&from, &to);
+    let before_main = sqlite_file_stamp(src)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "sqlite main file missing"))?;
+    let mut before_sidecars = [None; 3];
+    for (slot, suffix) in before_sidecars.iter_mut().zip(SQLITE_SIDECARS) {
+        *slot = sqlite_file_stamp(&sidecar_path(src, suffix))?;
+    }
+
+    if let Err(err) = fs::copy(src, dst) {
+        remove_sqlite_copy(dst);
+        return Err(err);
+    }
+
+    for (before_sc, suffix) in before_sidecars.iter().zip(SQLITE_SIDECARS) {
+        let from = sidecar_path(src, suffix);
+        let now_sc = match sqlite_file_stamp(&from) {
+            Ok(stamp) => stamp,
+            Err(err) => {
+                remove_sqlite_copy(dst);
+                return Err(err);
+            }
+        };
+        if before_sc.is_some() || now_sc.is_some() {
+            if before_sc != &now_sc {
+                remove_sqlite_copy(dst);
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "sqlite sidecar changed during snapshot",
+                ));
+            }
+            if let Err(err) = fs::copy(&from, sidecar_path(dst, suffix)) {
+                remove_sqlite_copy(dst);
+                return Err(err);
+            }
         }
     }
+
+    let after_main = sqlite_file_stamp(src)?;
+    if after_main != Some(before_main) {
+        remove_sqlite_copy(dst);
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "sqlite main file changed during snapshot",
+        ));
+    }
+    for (before_sc, suffix) in before_sidecars.iter().zip(SQLITE_SIDECARS) {
+        let after_sc = sqlite_file_stamp(&sidecar_path(src, suffix))?;
+        if &after_sc != before_sc {
+            remove_sqlite_copy(dst);
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "sqlite sidecar changed after copy",
+            ));
+        }
+    }
+
     Ok(())
+}
+
+/// Validates a Chromium serialized schemeful `top_frame_site_key` (e.g. `https://example.com`).
+/// Rejects opaque, nonce-bearing, or non-HTTP(S) partition keys whose isolation cannot be
+/// faithfully reproduced via CDP `CookiePartitionKey`.
+fn parse_partition_site(raw: &str) -> Option<String> {
+    if raw.is_empty() || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let parsed = url::Url::parse(raw).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str().filter(|h| !h.is_empty())?;
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || !(parsed.path().is_empty() || parsed.path() == "/")
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    let canonical = format!("{}://{}", parsed.scheme(), host);
+    (raw == canonical).then_some(canonical)
 }
 
 fn read_cookies_from_copy(
@@ -598,24 +718,36 @@ fn read_cookies_from_copy(
 ) -> Vec<PendingCookie> {
     let cookies_src = eb_webview.join("Default").join("Network").join("Cookies");
     let local_state_src = eb_webview.join("Local State");
+    if fs::symlink_metadata(&cookies_src).is_err() {
+        return Vec::new();
+    }
     if !is_plain_file(&cookies_src) {
+        report.cookies_damaged = true;
         return Vec::new();
     }
     let cookies_copy = work.join("Cookies");
     if copy_sqlite_with_sidecars(&cookies_src, &cookies_copy).is_err() {
-        report.cookies_damaged = true;
+        report.cookies_retry = true;
         return Vec::new();
     }
-    let mut aes_key = if is_plain_file(&local_state_src) {
+    let mut aes_key = if fs::symlink_metadata(&local_state_src).is_ok() {
+        if !is_plain_file(&local_state_src) {
+            report.cookies_damaged = true;
+            return Vec::new();
+        }
         let state_copy = work.join("Local State");
-        fs::copy(&local_state_src, &state_copy)
-            .ok()
-            .and_then(|_| read_dpapi_key(&state_copy))
+        if fs::copy(&local_state_src, &state_copy).is_err() {
+            report.cookies_retry = true;
+            return Vec::new();
+        }
+        read_dpapi_key(&state_copy)
     } else {
         None
     };
 
-    let conn = match Connection::open_with_flags(&cookies_copy, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+    // Open our private copy read-write so SQLite can recover any copied `-wal`/`-journal`
+    // sidecars without touching the original WebView2 directory.
+    let conn = match Connection::open_with_flags(&cookies_copy, OpenFlags::SQLITE_OPEN_READ_WRITE) {
         Ok(c) => c,
         Err(_) => {
             report.cookies_damaged = true;
@@ -644,15 +776,41 @@ fn read_cookies_from_copy(
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
 
+    let mut has_top_frame_site_key = false;
+    let mut has_cross_site_ancestor = false;
+    if let Ok(mut info) = conn.prepare("PRAGMA table_info(cookies)") {
+        if let Ok(cols) = info.query_map([], |r| r.get::<_, String>(1)) {
+            for name in cols.flatten() {
+                if name == "top_frame_site_key" {
+                    has_top_frame_site_key = true;
+                } else if name == "has_cross_site_ancestor" {
+                    has_cross_site_ancestor = true;
+                }
+            }
+        }
+    }
+
     let now_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0);
 
-    let sql = "SELECT host_key, name, value, encrypted_value, path, expires_utc, \
-               is_secure, is_httponly, samesite, has_expires, priority, \
-               source_scheme, source_port FROM cookies";
-    let mut stmt = match conn.prepare(sql) {
+    let top_col = if has_top_frame_site_key {
+        "top_frame_site_key"
+    } else {
+        "''"
+    };
+    let cross_col = if has_cross_site_ancestor {
+        "has_cross_site_ancestor"
+    } else {
+        "-1"
+    };
+    let sql = format!(
+        "SELECT host_key, name, value, encrypted_value, path, expires_utc, \
+         is_secure, is_httponly, samesite, has_expires, priority, \
+         source_scheme, source_port, {top_col}, {cross_col} FROM cookies"
+    );
+    let mut stmt = match conn.prepare(&sql) {
         Ok(s) => s,
         Err(_) => {
             report.cookies_damaged = true;
@@ -679,6 +837,8 @@ fn read_cookies_from_copy(
             row.get::<_, i64>(10)?,
             row.get::<_, i64>(11)?,
             row.get::<_, i64>(12)?,
+            row.get::<_, String>(13)?,
+            row.get::<_, i64>(14)?,
         ))
     });
 
@@ -698,6 +858,8 @@ fn read_cookies_from_copy(
                 priority,
                 source_scheme,
                 source_port,
+                top_frame_site_key,
+                cross_site_ancestor,
             ) = row;
             if host_key.is_empty() || name.is_empty() {
                 continue;
@@ -710,6 +872,25 @@ fn read_cookies_from_copy(
                     continue;
                 }
                 Some(unix)
+            } else {
+                None
+            };
+
+            let partition = if !top_frame_site_key.is_empty() {
+                if !has_cross_site_ancestor
+                    || !(cross_site_ancestor == 0 || cross_site_ancestor == 1)
+                {
+                    report.cookies_partitioned_skipped += 1;
+                    continue;
+                }
+                let Some(top_level_site) = parse_partition_site(&top_frame_site_key) else {
+                    report.cookies_partitioned_skipped += 1;
+                    continue;
+                };
+                Some(CookiePartition {
+                    top_level_site,
+                    has_cross_site_ancestor: cross_site_ancestor != 0,
+                })
             } else {
                 None
             };
@@ -759,6 +940,7 @@ fn read_cookies_from_copy(
                 },
                 source_scheme,
                 source_port,
+                partition,
             });
         }
     }
@@ -1311,6 +1493,15 @@ fn cdp_cookie_param(c: &PendingCookie) -> Value {
     if let Some(prio) = c.priority {
         obj.insert("priority".into(), json!(prio));
     }
+    if let Some(ref p) = c.partition {
+        obj.insert(
+            "partitionKey".into(),
+            json!({
+                "topLevelSite": p.top_level_site,
+                "hasCrossSiteAncestor": p.has_cross_site_ancestor,
+            }),
+        );
+    }
     Value::Object(obj)
 }
 
@@ -1767,5 +1958,188 @@ mod tests {
             .unwrap(),
             b"idb-ok"
         );
+    }
+
+    fn create_cookies_schema(conn: &Connection, include_cross_site: bool) {
+        let extra = if include_cross_site {
+            ", top_frame_site_key TEXT NOT NULL DEFAULT '', has_cross_site_ancestor INTEGER NOT NULL DEFAULT 0"
+        } else {
+            ", top_frame_site_key TEXT NOT NULL DEFAULT ''"
+        };
+        conn.execute_batch(&format!(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+             INSERT INTO meta VALUES ('version', '24');
+             CREATE TABLE cookies (
+                 host_key TEXT NOT NULL,
+                 name TEXT NOT NULL,
+                 value TEXT NOT NULL,
+                 encrypted_value BLOB NOT NULL,
+                 path TEXT NOT NULL,
+                 expires_utc INTEGER NOT NULL,
+                 is_secure INTEGER NOT NULL,
+                 is_httponly INTEGER NOT NULL,
+                 samesite INTEGER NOT NULL,
+                 has_expires INTEGER NOT NULL,
+                 priority INTEGER NOT NULL,
+                 source_scheme INTEGER NOT NULL,
+                 source_port INTEGER NOT NULL
+                 {extra}
+             );"
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn locked_sqlite_wal_does_not_restore_deleted_cookies_and_marks_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let stage = tempfile::tempdir().unwrap();
+        let tmp_db = stage.path().join("Cookies");
+
+        // Build a real WAL-mode Cookies DB with two checkpointed cookies, then delete one only in
+        // the uncheckpointed -wal file.
+        let conn = Connection::open(&tmp_db).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+            .unwrap();
+        create_cookies_schema(&conn, true);
+        conn.execute(
+            "INSERT INTO cookies VALUES ('example.com', 'kept', 'v1', X'', '/', 0, 1, 1, 1, 0, 1, 2, 443, '', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO cookies VALUES ('example.com', 'logged_out', 'v2', X'', '/', 0, 1, 1, 1, 0, 1, 2, 443, '', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+        conn.execute("DELETE FROM cookies WHERE name = 'logged_out'", [])
+            .unwrap();
+
+        let eb = dir.path().join("pages").join("EBWebView");
+        let net = eb.join("Default").join("Network");
+        fs::create_dir_all(&net).unwrap();
+        let cookies_src = net.join("Cookies");
+        let wal_src = sidecar_path(&cookies_src, "-wal");
+        fs::copy(&tmp_db, &cookies_src).unwrap();
+        fs::copy(sidecar_path(&tmp_db, "-wal"), &wal_src).unwrap();
+        drop(conn);
+
+        assert!(
+            wal_src.exists(),
+            "WAL file with uncheckpointed deletion must exist"
+        );
+
+        // Lock ONLY Cookies-wal: Cookies itself remains readable, which used to reimport the
+        // deleted cookie from the stale main DB.
+        let wal_lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&wal_src)
+            .unwrap();
+
+        let work1 = tempfile::tempdir().unwrap();
+        let mut report1 = Report::default();
+        let first = read_cookies_from_copy(&eb, work1.path(), &mut report1);
+        assert!(
+            first.is_empty(),
+            "missing WAL must never fall back to stale main DB cookies"
+        );
+        assert!(
+            report1.cookies_retry,
+            "locked WAL must mark cookies for retry"
+        );
+        assert!(!report1.cookies_damaged);
+        drop(wal_lock);
+
+        let work2 = tempfile::tempdir().unwrap();
+        let mut report2 = Report::default();
+        let second = read_cookies_from_copy(&eb, work2.path(), &mut report2);
+        assert!(!report2.cookies_retry);
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].name, "kept");
+        assert!(
+            !second.iter().any(|c| c.name == "logged_out"),
+            "deleted cookie in WAL must stay deleted after recovery"
+        );
+    }
+
+    #[test]
+    fn partitioned_cookies_preserve_partition_key_and_skip_unrepresentable_partitions() {
+        let dir = tempfile::tempdir().unwrap();
+        let eb = dir.path().join("pages").join("EBWebView");
+        let net = eb.join("Default").join("Network");
+        fs::create_dir_all(&net).unwrap();
+
+        let conn = Connection::open(net.join("Cookies")).unwrap();
+        create_cookies_schema(&conn, true);
+        // Same host_key, name and path under two distinct top-level sites.
+        conn.execute(
+            "INSERT INTO cookies VALUES ('embed.example', 'sid', 'val-a', X'', '/', 0, 1, 1, 0, 0, 1, 2, 443, 'https://site-a.example', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO cookies VALUES ('embed.example', 'sid', 'val-b', X'', '/', 0, 1, 1, 0, 0, 1, 2, 443, 'https://site-b.example', 0)",
+            [],
+        )
+        .unwrap();
+        // Opaque / nonce partition key that cannot be represented in CDP CookiePartitionKey.
+        conn.execute(
+            "INSERT INTO cookies VALUES ('embed.example', 'sid', 'val-nonce', X'', '/', 0, 1, 1, 0, 0, 1, 2, 443, 'https://site-c.example nonce-abc', 1)",
+            [],
+        )
+        .unwrap();
+        // Ordinary unpartitioned cookie.
+        conn.execute(
+            "INSERT INTO cookies VALUES ('plain.example', 'theme', 'dark', X'', '/', 0, 1, 0, 1, 0, 1, 2, 443, '', 0)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let work = tempfile::tempdir().unwrap();
+        let mut report = Report::default();
+        let cookies = read_cookies_from_copy(&eb, work.path(), &mut report);
+        assert_eq!(report.cookies_found, 4);
+        assert_eq!(report.cookies_partitioned_skipped, 1);
+        assert_eq!(cookies.len(), 3);
+
+        let params: Vec<Value> = cookies.iter().map(cdp_cookie_param).collect();
+        let a = params.iter().find(|p| p["value"] == "val-a").unwrap();
+        assert_eq!(a["partitionKey"]["topLevelSite"], "https://site-a.example");
+        assert_eq!(a["partitionKey"]["hasCrossSiteAncestor"], true);
+
+        let b = params.iter().find(|p| p["value"] == "val-b").unwrap();
+        assert_eq!(b["partitionKey"]["topLevelSite"], "https://site-b.example");
+        assert_eq!(b["partitionKey"]["hasCrossSiteAncestor"], false);
+
+        let plain = params.iter().find(|p| p["value"] == "dark").unwrap();
+        assert!(plain.get("partitionKey").is_none());
+
+        // Older schema missing `has_cross_site_ancestor` must skip partitioned cookies rather than
+        // dropping their partition key and merging them into unpartitioned storage.
+        let legacy_dir = tempfile::tempdir().unwrap();
+        let legacy_eb = legacy_dir.path().join("pages").join("EBWebView");
+        let legacy_net = legacy_eb.join("Default").join("Network");
+        fs::create_dir_all(&legacy_net).unwrap();
+        let legacy_conn = Connection::open(legacy_net.join("Cookies")).unwrap();
+        create_cookies_schema(&legacy_conn, false);
+        legacy_conn
+            .execute(
+                "INSERT INTO cookies VALUES ('embed.example', 'sid', 'val-legacy', X'', '/', 0, 1, 1, 0, 0, 1, 2, 443, 'https://site-a.example')",
+                [],
+            )
+            .unwrap();
+        drop(legacy_conn);
+
+        let legacy_work = tempfile::tempdir().unwrap();
+        let mut legacy_report = Report::default();
+        let legacy_cookies =
+            read_cookies_from_copy(&legacy_eb, legacy_work.path(), &mut legacy_report);
+        assert!(legacy_cookies.is_empty());
+        assert_eq!(legacy_report.cookies_partitioned_skipped, 1);
     }
 }
