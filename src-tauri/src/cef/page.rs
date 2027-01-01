@@ -214,7 +214,13 @@ pub(super) fn suspend(
 ) -> Result<()> {
     let (cancel_app, cancel_id) = (app.clone(), id.clone());
     let started = view::run(w, move |browser| {
-        if sound::audible(browser) {
+        // A closed tab is muted at the host, even if its media still plays.
+        let left = app
+            .state::<Browser>()
+            .pages()
+            .get(&id)
+            .is_some_and(|p| p.left);
+        if !left && sound::audible(browser) {
             complete_suspend(&app, &id, instance, generation, false);
             return;
         }
@@ -431,7 +437,7 @@ impl PageClient for Page {
         settle_profile(browser, &self.app);
         let (app, id) = (self.app.clone(), self.id.clone());
         sound::watch(&self.app, browser, move |audible| {
-            update_instance(&app, &id, instance, |p| p.audible = audible);
+            update_instance(&app, &id, instance, |p| p.audible = audible && !p.left);
         });
         frames::add(browser, "media", media::MEDIA_JS.to_owned());
         sound::prepare(browser, instance, self.sound.0, self.sound.1);
@@ -446,6 +452,9 @@ impl PageClient for Page {
     fn closed(&self, browser: &cef::Browser) {
         frames::forget(browser);
         sound::closed(browser);
+        if self.is_current() {
+            crate::downloads::lost(&self.app, &format!("tab-{}", self.id));
+        }
         mist::closed(browser);
         crate::site::left(browser);
         sought().remove(&browser.identifier());
@@ -548,7 +557,8 @@ impl PageClient for Page {
         }
         true
     }
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, scan: u32) -> bool {
+        let key = crate::keys::by_place(key, scan);
         self.is_current() && key_taken(&self.app, &self.id, key)
     }
     fn focused(&self) {

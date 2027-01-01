@@ -117,7 +117,8 @@ impl PageClient for Follower {
         true
     }
     /// Hands Nagi's own keys to the window. Finding and zooming stay Chromium's.
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, scan: u32) -> bool {
+        let key = crate::keys::by_place(key, scan);
         let keys = self.page.app.state::<crate::keys::Forwarded>();
         let combo = crate::keys::pressed(key).filter(|c| keys.has(c) && !keys.is_tool(c));
         let taken = combo.is_some();

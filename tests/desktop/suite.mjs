@@ -172,9 +172,9 @@ export function steps(t, run, { inOrder = false } = {}) {
   return async (name, work) => {
     let passed = false;
     const skip = broken ? "an earlier step failed" : false;
-    await t.test(name, { skip, timeout: 240_000 }, async () => {
+    await t.test(name, { skip, timeout: 240_000 }, async (step) => {
       try {
-        await work();
+        await work(step);
         passed = true;
       } catch (error) {
         // Said at once: a run that is ended for hanging later on never gets to its summary.

@@ -337,13 +337,17 @@ pub fn let_go(app: &AppHandle, ids: Vec<String>) {
 }
 
 pub fn lost(app: &AppHandle, label: String) {
+    // A replacement page can already have the same label when the closure runs.
+    let ids: Vec<_> = owners()
+        .iter()
+        .filter(|(_, owner)| **owner == label)
+        .map(|(id, _)| id.clone())
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let ids: Vec<_> = owners()
-            .iter()
-            .filter(|(_, owner)| **owner == label)
-            .map(|(id, _)| id.clone())
-            .collect();
         forget(&handle, &ids);
         for id in ids {
             write_soon(&handle, move |app| {

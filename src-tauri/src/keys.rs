@@ -155,7 +155,7 @@ pub fn pressed(key: u32) -> Option<String> {
 
 /// The key that a US keyboard has in the same place, for those that move with the layout. Plus and
 /// minus are meant wherever they are, and so are letters and digits.
-fn by_place(key: u32, scan: u32) -> u32 {
+pub(crate) fn by_place(key: u32, scan: u32) -> u32 {
     if !matches!(key, 0xba | 0xbc | 0xbe..=0xc0 | 0xdb..=0xdf | 0xe2) {
         return key;
     }

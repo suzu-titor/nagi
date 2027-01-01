@@ -73,6 +73,7 @@ mod tests {
             "ctrl+l",
             "ctrl+\\",
             "ctrl+alt+3",
+            "ctrl+shift+3",
         ] {
             assert!(!is_theirs(combo), "{combo}");
         }

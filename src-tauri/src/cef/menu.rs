@@ -1,10 +1,7 @@
 //! The right click on Chromium. It hands over Chrome's own menu and waits. The rows Nagi has a
 //! use for go to the interface under the names WebView2 gives them, and the choice goes back.
 use super::*;
-use crate::{
-    cef::view,
-    windowing::{ui_of, window_of},
-};
+use crate::{cef::view, windowing::ui_of};
 use std::{cell::RefCell, sync::Arc};
 use tauri_runtime_cef::cef::{self, resources::*, sys::cef_id_for_command_id_name, *};
 
@@ -283,7 +280,7 @@ fn tell(app: &AppHandle, asked: Asked) {
     let token = asked.token;
     let page = asked.page.as_deref().unwrap_or_default();
     let ui = asked.ui.clone();
-    let ui = ui.unwrap_or_else(|| ui_of(&window_of(app, page)));
+    let ui = ui.unwrap_or_else(|| ui_of(&crate::frame::host_of(app, page)));
     if app.emit_to(ui.as_str(), "menu:open", asked).is_err() {
         finish(Some(token), None);
     }
