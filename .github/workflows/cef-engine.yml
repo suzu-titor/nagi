@@ -1,0 +1,26 @@
+name: Build CEF for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [chromium-engine]
+    paths: [".github/workflows/cef-engine.yml", "src-cef/engine/**"]
+permissions:
+  contents: read
+concurrency:
+  group: cef-engine-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prepare:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: |
+          Get-PSDrive -PSProvider FileSystem
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Name
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\dbghelp.dll' -ErrorAction Continue
+          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\atlmfc\include\atlbase.h' -Name
+          Get-Command zstd, tar, ninja, python, git
+          python -u src-cef/engine/source.py

@@ -1,0 +1,35 @@
+name: Check Chromium fixes
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [chromium-engine]
+    paths: [".github/workflows/cef-check.yml", "src-cef/behind.mjs", "src-cef/versions.mjs"]
+permissions:
+  contents: read
+concurrency:
+  group: cef-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Compare our Chromium with the releases for Windows
+        shell: bash
+        run: |
+          status=0
+          node src-cef/behind.mjs > report.txt 2>&1 || status=$?
+          cat report.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          case $status in
+            1) echo "::error::Chromium needs an update. See the run summary." ;;
+            2) echo "::error::Could not check Chromium releases." ;;
+          esac
+          exit "$status"
