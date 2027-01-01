@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { edition } from "./edition.mjs";
 
 const here = import.meta.dirname;
 const root = resolve(here, "..");
@@ -27,13 +28,20 @@ export const quiet = {
 };
 
 if (import.meta.main) {
+  const ed = edition();
   // The library has the interface in it. One that is older than the rest would go unnoticed.
   const vite = join(root, "node_modules/vite/bin/vite.js");
   execFileSync("node", [vite, "build"], { cwd: root, stdio: "inherit" });
   const settings = ["--config", join(here, "build-flags.toml")];
   const project = ["--manifest-path", join(here, "Cargo.toml")];
-  execFileSync("cargo", [...settings, "build", "--release", "--lib", "--locked", ...project], {
-    stdio: "inherit",
-    env: quiet,
-  });
+  const features = ed.cargoFeatures.length ? ["--features", ed.cargoFeatures.join(",")] : [];
+  const env = ed.tauriConfig ? { ...quiet, TAURI_CONFIG: JSON.stringify(ed.tauriConfig) } : quiet;
+  execFileSync(
+    "cargo",
+    [...settings, "build", "--release", "--lib", "--locked", ...features, ...project],
+    {
+      stdio: "inherit",
+      env,
+    },
+  );
 }

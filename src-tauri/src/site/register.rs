@@ -22,14 +22,14 @@ use windows::Win32::{
 use windows_core::{w, HSTRING, PCWSTR};
 
 pub const PROD_REG_ROOT: &str = "Software";
-// The two editions can be installed beside each other, and Windows tells them apart by these.
-#[cfg(not(feature = "cef"))]
+// Only the side-by-side trial edition registers beside Nagi under a separate name.
+#[cfg(not(all(feature = "cef", feature = "side-by-side")))]
 pub const PROG_ID: &str = "NagiHTML";
-#[cfg(feature = "cef")]
+#[cfg(all(feature = "cef", feature = "side-by-side"))]
 pub const PROG_ID: &str = "NagiChromiumHTML";
-#[cfg(not(feature = "cef"))]
+#[cfg(not(all(feature = "cef", feature = "side-by-side")))]
 pub const APP_NAME: &str = "Nagi";
-#[cfg(feature = "cef")]
+#[cfg(all(feature = "cef", feature = "side-by-side"))]
 pub const APP_NAME: &str = "Nagi Chromium";
 
 fn set_sz(subkey: &str, name: Option<&str>, value: &str) -> Result<()> {

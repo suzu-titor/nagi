@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const target = resolve(process.env.CARGO_TARGET_DIR ?? join(root, "src-tauri/target"));
 const name = process.argv[2] ?? "nagi";
-const { version } = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
+const version =
+  process.env.NAGI_VERSION ??
+  JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8")).version;
 const bundle = join(target, "release/bundle/nsis");
 const plain = join(bundle, `${name}_${version}_x64-setup.exe`);
 const sizeOf = (path) =>

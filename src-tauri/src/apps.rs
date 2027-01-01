@@ -292,6 +292,8 @@ fn destroy(app: &AppHandle, id: &str) {
 
 /// Makes the page, hidden. The caller holds the gate.
 fn create(app: &AppHandle, id: &str) -> Result<Webview> {
+    #[cfg(feature = "cef")]
+    crate::cef::migrate::apply_if_pending(app);
     let apps = app.state::<SideApps>();
     let entry = lock(&apps.entries).get(id).cloned().ok_or_else(missing)?;
     let url = lock(&apps.left_at)

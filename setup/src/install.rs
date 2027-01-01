@@ -302,16 +302,25 @@ fn install(state: &Mutex<State>) -> Result<PathBuf, String> {
         .map_err(|e| format!("Windows did not let the installer start. It says: {e}"))?;
     let local = std::env::var_os("LOCALAPPDATA").unwrap_or_default();
     let usual = Path::new(&local).join(NAME).join(format!("{NAME}.exe"));
-    let place = here().map_or(usual, |h| h.program).with_file_name(LARGEST);
+    let target_exe = here().map_or(usual, |h| h.program);
+    let place = target_exe.with_file_name(LARGEST);
+    // Chromium stages extraction into `<install_dir>.new` before swapping atomically.
+    let staged = target_exe.parent().and_then(|dir| {
+        let base = dir.file_name()?.to_string_lossy();
+        Some(dir.with_file_name(format!("{base}.new")).join(LARGEST))
+    });
     let whole = number(env!("NAGI_LARGEST_SIZE")).max(1);
     let ended = loop {
         if let Some(ended) = running.try_wait().map_err(|e| e.to_string())? {
             break ended;
         }
         // An older one has its size already. Only what was written since counts.
-        if let Ok(file) = fs::metadata(&place)
-            && file.modified().is_ok_and(|at| at >= begun)
-        {
+        let fresh = |path: &Path| {
+            fs::metadata(path)
+                .ok()
+                .filter(|file| file.modified().is_ok_and(|at| at >= begun))
+        };
+        if let Some(file) = staged.as_deref().and_then(fresh).or_else(|| fresh(&place)) {
             let part = file.len() as f32 / whole as f32;
             let mut state = state.lock().unwrap();
             state.done = state.done.max(0.12 + 0.8 * part.min(1.0));

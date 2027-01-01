@@ -20,28 +20,45 @@ for (const [file, actual] of [
   if (actual !== version) throw new Error(`Expected ${version} in ${file}, found ${actual}.`);
 }
 
-/** Each edition asks for a list of its own, so that neither is ever replaced by the other. */
+/** Release layouts: WebView2 Nagi, unified Chromium Nagi (`latest.json`), and side-by-side trials (`latest-chromium.json`). */
 const EDITIONS = {
-  nagi: { target: "src-tauri/target", output: "release-files", list: "latest.json" },
+  nagi: {
+    target: "src-tauri/target",
+    output: "release-files",
+    list: "latest.json",
+    binary: "nagi",
+    standalone: true,
+  },
+  "nagi-cef": {
+    target: process.env.CARGO_TARGET_DIR ?? "src-cef/target",
+    output: "release-files",
+    list: "latest.json",
+    binary: "nagi",
+    standalone: false,
+  },
   "nagi-chromium": {
     target: process.env.CARGO_TARGET_DIR ?? "src-cef/target",
     output: "release-files-chromium",
     list: "latest-chromium.json",
+    binary: "nagi-chromium",
+    standalone: false,
   },
 };
 
-function collect(trial, name = "nagi") {
-  const { target: built, output, list } = EDITIONS[name];
+function collect(trial, edition = "nagi") {
+  const layout = EDITIONS[edition];
+  if (!layout) throw new Error(`Unknown release edition: ${edition}`);
+  const { target: built, output, list, binary, standalone } = layout;
   const target = join(built, "release");
   const bundle = join(target, "bundle/nsis");
-  const installer = `${name}_${version}_x64-setup.exe`;
+  const installer = `${binary}_${version}_x64-setup.exe`;
   mkdirSync(output);
-  const files = [`${name}-setup.exe`, installer];
+  const files = [`${binary}-setup.exe`, installer];
   // The Chromium edition is many files, and its program alone starts nothing.
-  if (name === "nagi") files.unshift("nagi.exe");
+  if (standalone) files.unshift(`${binary}.exe`);
   if (!trial) files.push(`${installer}.sig`);
   for (const file of files) {
-    copyFileSync(join(file === "nagi.exe" ? target : bundle, file), join(output, file));
+    copyFileSync(join(file === `${binary}.exe` ? target : bundle, file), join(output, file));
   }
   if (!trial) {
     const signature = read(join(output, `${installer}.sig`)).trim();

@@ -46,13 +46,17 @@ fn main() {
     shader(&source, b"corners\0", b"vs_4_0\0", &out.join("corners.cso"));
     shader(&source, b"paint\0", b"ps_4_0\0", &out.join("paint.cso"));
 
+    println!("cargo::rerun-if-env-changed=NAGI_VERSION");
     println!("cargo::rerun-if-changed=../src-tauri/tauri.conf.json");
     let config = fs::read_to_string("../src-tauri/tauri.conf.json").unwrap();
-    let version = config
-        .split("\"version\": \"")
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .expect("a version in tauri.conf.json");
+    let version = env::var("NAGI_VERSION").unwrap_or_else(|_| {
+        config
+            .split("\"version\": \"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("a version in tauri.conf.json")
+            .into()
+    });
     println!("cargo::rustc-env=NAGI_VERSION={version}");
     for (name, usual) in [
         ("NAGI_SIZE", "0"),

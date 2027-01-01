@@ -191,6 +191,17 @@ fn write(browser: &Browser, origin: &str, setting: ContentSettingTypes, state: P
     context.set_content_setting(Some(&site), Some(&site), setting, value);
 }
 
+pub(crate) fn apply_migrated_permission(
+    browser: &Browser,
+    origin: &str,
+    pref_name: &str,
+    state: PermissionState,
+) {
+    if let Some((_, setting, _)) = KINDS.iter().find(|(_, _, name)| *name == pref_name) {
+        write(browser, origin, *setting, state);
+    }
+}
+
 pub fn set_permission(
     app: &AppHandle,
     origin: String,

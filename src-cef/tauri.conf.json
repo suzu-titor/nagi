@@ -1,8 +1,8 @@
 {
-  "productName": "nagi-chromium",
-  "mainBinaryName": "nagi-chromium",
+  "productName": "nagi",
+  "mainBinaryName": "nagi",
   "version": "0.10.0",
-  "identifier": "app.nagi.chromium",
+  "identifier": "app.nagi.desktop",
   "build": {
     "frontendDist": "../dist"
   },
@@ -26,7 +26,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/suzu-titor/nagi/releases/latest/download/latest-chromium.json"
+        "https://github.com/suzu-titor/nagi/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBBODhBRUYxRTNDNDQ3RTcKUldUblI4VGo4YTZJQ3NDR2xQK0FTYnpsVUxFWFlZQTN0VEdQVHd4V3RNL0EvbkpubDNWQ1pjNWkK",
       "requireSignedVersion": true,

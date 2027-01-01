@@ -624,6 +624,11 @@ pub fn close_profile_host(app: &AppHandle) {
     }
 }
 
+#[cfg(feature = "cef")]
+pub(crate) fn pages_profile_webview(app: &AppHandle) -> Result<Webview> {
+    ensure_pages_webview(app)
+}
+
 #[cfg(windows)]
 pub(crate) fn with_pages_profile(
     app: &AppHandle,
@@ -1323,6 +1328,8 @@ const PAGE_INIT: &str = r#"(() => {
 })()"#;
 
 fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
+    #[cfg(feature = "cef")]
+    crate::cef::migrate::apply_if_pending(app);
     let moved = crate::preview::again(app, &t.url);
     let url = web_url(moved.as_deref().unwrap_or(&t.url))?;
     let id = t.id.clone();

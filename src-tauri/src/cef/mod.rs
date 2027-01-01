@@ -10,6 +10,7 @@ pub(crate) mod chrome;
 pub(crate) mod course;
 pub(crate) mod frames;
 pub(crate) mod icon;
+pub(crate) mod migrate;
 mod once;
 pub(crate) mod refuse;
 pub(crate) mod ui;
@@ -30,8 +31,11 @@ use tauri_runtime_cef::{
     run_cef_helper_process, with_windows_bootstrap, Cef, RemoteDebugging, SandboxPolicy,
 };
 
-/// Keep in step with `identifier` in src-cef/tauri.conf.json.
+/// Keep in step with `identifier` in src-cef/tauri.conf.json and src-cef/edition.mjs.
+#[cfg(feature = "side-by-side")]
 const IDENTIFIER: &str = "app.nagi.chromium";
+#[cfg(not(feature = "side-by-side"))]
+const IDENTIFIER: &str = "app.nagi.desktop";
 
 /// Chromium talks to Google by itself: for components, experiments, usage and more. Nagi
 /// promises to contact nobody but the sites a person opens. docs/CEF.md lists what this gives
@@ -132,6 +136,7 @@ fn only_chosen_extensions(chromium: &Path) -> std::io::Result<()> {
 
 pub(crate) fn runtime() -> Cef {
     let (users, data) = Users::open(root()).expect("Nagi could not open its folder");
+    migrate::before_cef(&data);
     only_chosen_extensions(&data.join("chromium")).expect("Nagi could not open its folder");
     let mut cef = Cef::default()
         .root_cache_path(data.join("chromium"))

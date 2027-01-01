@@ -357,8 +357,13 @@ pub fn privacy_tracking_set(app: AppHandle, level: TrackingLevel) -> Result<Trac
     }
 }
 
+#[cfg(feature = "cef")]
+pub(crate) use platform::apply_migrated_permission;
+
 #[tauri::command(async)]
 pub fn permissions_list(app: AppHandle, store: State<'_, Store>) -> Result<Vec<SitePermission>> {
+    #[cfg(feature = "cef")]
+    crate::cef::migrate::apply_if_pending(&app);
     let mut all = list_popup_permissions(&store)?;
     #[cfg(windows)]
     {

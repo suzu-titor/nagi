@@ -22,6 +22,8 @@ crate-type = ["cdylib", "rlib"]
 # Chromium listens to the command line, --no-sandbox included.
 default = ["cef", "tauri/custom-protocol"]
 cef = []
+# Builds the separate nagi-chromium edition beside Nagi for trials.
+side-by-side = []
 
 [build-dependencies]
 tauri-build = { version = "=3.0.0-alpha.5", features = [] }

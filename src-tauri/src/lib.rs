@@ -121,6 +121,11 @@ fn app_ready(app: AppHandle, window: Window) {
         return;
     }
     users::ready(&app);
+    #[cfg(feature = "cef")]
+    if crate::cef::migrate::has_pending() {
+        let app = app.clone();
+        std::thread::spawn(move || crate::cef::migrate::apply_if_pending(&app));
+    }
     if let Some(file) = std::env::var_os("NAGI_READY_FILE") {
         let _ = std::fs::write(file, STARTED.elapsed().as_millis().to_string());
     }

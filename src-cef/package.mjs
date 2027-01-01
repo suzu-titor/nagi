@@ -16,9 +16,11 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { quiet, target } from "./build.mjs";
+import { edition } from "./edition.mjs";
 
 const here = import.meta.dirname;
-const NAME = "nagi-chromium";
+const ed = edition();
+const NAME = ed.name;
 const cef = process.env.CEF_PATH;
 if (!cef) throw new Error("CEF_PATH does not say where CEF is.");
 const release = join(target, "release");
@@ -40,13 +42,18 @@ const PARTS = [
   "vulkan-1.dll",
 ];
 const NOTICES = { "LICENSE.txt": "CEF-LICENSE.txt", "CREDITS.html": "CHROMIUM-CREDITS.html" };
+/** Grammatical-gender paks are used on Android 14+, not Windows. Keeping base paks preserves all locales. */
+const UNUSED_LOCALE = /_(?:FEMININE|MASCULINE|NEUTER)\.pak$/i;
 
 rmSync(files, { recursive: true, force: true });
 mkdirSync(files, { recursive: true });
 for (const name of PARTS) copyFileSync(join(cef, name), join(files, name));
 for (const [from, to] of Object.entries(NOTICES)) copyFileSync(join(cef, from), join(files, to));
 // Chromium speaks the language of Windows in its own dialogs.
-cpSync(join(cef, "locales"), join(files, "locales"), { recursive: true });
+cpSync(join(cef, "locales"), join(files, "locales"), {
+  recursive: true,
+  filter: (src) => !UNUSED_LOCALE.test(basename(src)),
+});
 // Build's service, which vendor/t3code/build.mjs makes. Without it Nagi has its earlier Build.
 const service = process.env.NAGI_BUILD_DIR ?? join(here, "../src-tauri/t3code");
 if (existsSync(join(service, "node.exe"))) {
@@ -73,7 +80,11 @@ for (const file of all) {
   size += statSync(path).size;
 }
 const settings = join(target, "chromium-bundle.json");
-writeFileSync(settings, JSON.stringify({ bundle: { resources } }));
+const bundleConfig = ed.tauriConfig
+  ? { ...ed.tauriConfig, bundle: { ...ed.tauriConfig.bundle, resources } }
+  : { bundle: { resources } };
+writeFileSync(settings, JSON.stringify(bundleConfig));
+const { version } = JSON.parse(readFileSync(join(here, "tauri.conf.json"), "utf8"));
 
 const signed = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY);
 const configs = ["--config", settings];
@@ -89,6 +100,7 @@ execFileSync("node", [join(here, "../scripts/setup.mjs"), NAME], {
   stdio: "inherit",
   env: {
     ...quiet,
+    NAGI_VERSION: version,
     NAGI_SIZE: String(size),
     NAGI_LARGEST: basename(largest),
     NAGI_LARGEST_SIZE: String(statSync(largest).size),

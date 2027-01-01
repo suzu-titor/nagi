@@ -89,7 +89,20 @@ for (const trial of [true, false]) {
   });
 }
 
-test("the Chromium edition has files and an update list of its own", (t) => {
+test("the unified Chromium build uses Nagi's name and latest.json without a standalone exe", (t) => {
+  const { run, read, write, own } = fixture(t);
+  write(`${own}/nagi-setup.exe`, "wrapper");
+  write(`${own}/${installer}`, "installer");
+  write(`${own}/${installer}.sig`, "signature");
+  const result = run("1.2.3", false, "nagi-cef");
+  assert.equal(result.status, 0, result.stderr);
+  const { platforms } = JSON.parse(read("latest.json", "release-files"));
+  assert.ok(platforms["windows-x86_64"].url.endsWith(`/v1.2.3/${installer}`));
+  assert.throws(() => read("nagi.exe", "release-files"), /ENOENT/);
+  assert.throws(() => read("latest-chromium.json", "release-files"), /ENOENT/);
+});
+
+test("the side-by-side Chromium edition has files and an update list of its own", (t) => {
   const { run, read, write, own } = fixture(t);
   const name = "nagi-chromium_1.2.3_x64-setup.exe";
   write(`${own}/nagi-chromium-setup.exe`, "wrapper");
