@@ -38,6 +38,8 @@ use windows::{
 /// The plain installer, whole. Empty in a build that was made without one.
 static INSIDE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/inside.exe"));
 const NAME: &str = env!("NAGI_NAME");
+/// Single visible product name for the installer UI (defaults to "Nagi").
+pub const DISPLAY_NAME: &str = env!("NAGI_DISPLAY_NAME");
 pub const VERSION: &str = env!("NAGI_VERSION");
 const NO_WINDOW: u32 = 0x0800_0000;
 
@@ -283,9 +285,9 @@ pub struct State {
 
 fn install(state: &Mutex<State>) -> Result<PathBuf, String> {
     if INSIDE.is_empty() {
-        return Err(
-            "This copy of the installer has no Nagi in it. Get the one on the website.".into(),
-        );
+        return Err(format!(
+            "This copy of the installer has no {DISPLAY_NAME} in it. Get the one on the website."
+        ));
     }
     state.lock().unwrap().fetching = LARGEST != "libcef.dll" && !has_webview();
     if let Some(old) = here()
@@ -294,7 +296,7 @@ fn install(state: &Mutex<State>) -> Result<PathBuf, String> {
         close(&old.program);
     }
     let unpacked = Unpacked::new()
-        .map_err(|e| format!("There is no room for Nagi's files. Windows says: {e}"))?;
+        .map_err(|e| format!("There is no room for {DISPLAY_NAME}'s files. Windows says: {e}"))?;
     state.lock().unwrap().done = 0.12;
     let begun = SystemTime::now();
     let mut running = unpacked
@@ -331,7 +333,7 @@ fn install(state: &Mutex<State>) -> Result<PathBuf, String> {
     match here() {
         Some(new) if ended.success() && new.version == VERSION => Ok(new.program),
         _ => Err(format!(
-            "The files could not be put in place (number {}). Close Nagi if it is open, then try again.",
+            "The files could not be put in place (number {}). Close {DISPLAY_NAME} if it is open, then try again.",
             ended.code().unwrap_or(-1)
         )),
     }

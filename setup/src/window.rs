@@ -343,10 +343,11 @@ pub fn run() -> Result<()> {
             lpszClassName: class,
             ..Default::default()
         });
+        let title = HSTRING::from(format!("{} setup", install::DISPLAY_NAME));
         let window = CreateWindowExW(
             WS_EX_APPWINDOW,
             class,
-            w!("Nagi setup"),
+            &title,
             WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

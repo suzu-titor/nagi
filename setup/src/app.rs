@@ -174,18 +174,19 @@ impl App {
     }
 
     fn first(&self) -> Page {
+        let app = install::DISPLAY_NAME;
         let size = match install::megabytes() {
             0 => String::new(),
             mb => format!("{mb} MB, for your account only"),
         };
         let (label, note) = match &self.old {
-            None => ("Install Nagi", size),
+            None => (format!("Install {app}"), size),
             Some(old) if old.version == install::VERSION => (
-                "Install again",
+                "Install again".into(),
                 "This version is here already. Your tabs and settings stay.".into(),
             ),
             Some(old) => (
-                "Update Nagi",
+                format!("Update {app}"),
                 format!(
                     "From {} to {}. Your tabs and settings stay.",
                     old.version,
@@ -198,7 +199,7 @@ impl App {
             text: "Your tabs, research, code and conversations, together in one calm window."
                 .into(),
             note,
-            buttons: vec![(Act::Install, Kind::Main, label.into())],
+            buttons: vec![(Act::Install, Kind::Main, label)],
         }
     }
 
@@ -299,7 +300,7 @@ impl App {
         self.go(Stage::Working(install::begin()));
         self.turn(Page {
             title: "The wind drops".into(),
-            text: "Nagi is settling in on this computer.".into(),
+            text: format!("{} is settling in on this computer.", install::DISPLAY_NAME),
             ..Default::default()
         });
         None
@@ -359,9 +360,12 @@ impl App {
                 let state = state.lock().unwrap().clone();
                 if state.fetching {
                     lone = 1.0;
-                    const FIRST: &str = "First comes WebView2 from Microsoft, which draws Nagi’s windows. That can take a few minutes.";
-                    if self.age > 1.0 && self.page.text != FIRST {
-                        then = Some((None, Some(FIRST.to_owned())));
+                    let first = format!(
+                        "First comes WebView2 from Microsoft, which draws {}’s windows. That can take a few minutes.",
+                        install::DISPLAY_NAME
+                    );
+                    if self.age > 1.0 && self.page.text != first {
+                        then = Some((None, Some(first)));
                     }
                 } else {
                     glow = 1.0;
@@ -427,7 +431,7 @@ impl App {
             Some((Some(Stage::Failed), Some(text))) => {
                 self.go(Stage::Failed);
                 self.turn(Page {
-                    title: "Nagi isn’t installed".into(),
+                    title: format!("{} isn’t installed", install::DISPLAY_NAME),
                     text,
                     note: String::new(),
                     buttons: vec![
@@ -441,7 +445,7 @@ impl App {
                 self.leave();
                 self.next = Some(Page {
                     title: "Still water".into(),
-                    text: "Nagi is opening.".into(),
+                    text: format!("{} is opening.", install::DISPLAY_NAME),
                     ..Default::default()
                 });
             }

@@ -102,6 +102,23 @@ jobs:
           path: src-cef/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7
+      - name: Build renamed display-name verification bundle (Strata)
+        if: github.ref == 'refs/heads/chromium-one'
+        env:
+          NAGI_DISPLAY_NAME: Strata
+        shell: pwsh
+        run: |
+          node src-cef/build.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node src-cef/package.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref == 'refs/heads/chromium-one'
+        with:
+          name: nagi-renamed-unsigned
+          path: src-cef/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
 
   # Verifies the single build switch still produces the side-by-side nagi-chromium trial edition.
   side-by-side:
@@ -293,6 +310,97 @@ jobs:
         if: always()
         with:
           name: chromium-update-${{ matrix.how }}
+          path: test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Proves updating from published "Nagi" (v0.10.6) to a build whose visible name is changed
+  # ("Strata") leaves ONE program entry, renamed shortcuts with the same AppUserModelID, migrated
+  # default-browser registration keeping ProgID NagiHTML, and zero data loss.
+  update-renamed:
+    if: github.ref == 'refs/heads/chromium-one'
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [updater, installer]
+    env:
+      FROM: v0.10.6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nagi-renamed-unsigned
+          path: new
+      - run: gh release download $env:FROM --pattern nagi-setup.exe --dir old
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Update from Nagi v0.10.6 to renamed Strata build and verify identity
+        shell: pwsh
+        run: |
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          $settings = node -e "import('./tests/desktop/engine.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
+          function Check { if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          function Install($setup, $button, $pictures) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/install.ps1 -Setup $setup -Button $button -Pictures test-results/$pictures
+          }
+          $env:NAGI_EXE = "$env:LOCALAPPDATA\nagi\nagi.exe"
+          $env:NAGI_TEST_OUTPUT = "$PWD\test-results\desktop"
+          $env:NAGI_TEST_DATA = "$env:LOCALAPPDATA\app.nagi.desktop"
+          $env:NAGI_UPDATE_KEPT = "$PWD\test-results\kept.json"
+          New-Item -ItemType Directory -Force "$PWD\test-results" | Out-Null
+
+          Install old/nagi-setup.exe 'Install Nagi' old; Check
+          node --test --test-reporter=spec tests/desktop/update-before.mjs; Check
+
+          # Register old Nagi as a browser under HKCU (as Settings -> Default Browser does).
+          $oldExe = $env:NAGI_EXE
+          $caps = 'Software\Clients\StartMenuInternet\Nagi\Capabilities'
+          New-Item "HKCU:\$caps\URLAssociations" -Force | Out-Null
+          New-Item "HKCU:\Software\Classes\NagiHTML\shell\open\command" -Force | Out-Null
+          Set-ItemProperty "HKCU:\$caps\URLAssociations" -Name http -Value NagiHTML
+          Set-ItemProperty "HKCU:\$caps\URLAssociations" -Name https -Value NagiHTML
+          Set-ItemProperty "HKCU:\Software\Classes\NagiHTML\shell\open\command" -Name '(default)' -Value "`"$oldExe`" `"%1`""
+          New-Item 'HKCU:\Software\RegisteredApplications' -Force | Out-Null
+          Set-ItemProperty 'HKCU:\Software\RegisteredApplications' -Name Nagi -Value $caps
+
+          if ('${{ matrix.how }}' -eq 'installer') {
+            $setup = (Get-ChildItem new -Recurse -Filter nagi-setup.exe).FullName
+            Install $setup 'Update Strata' new; Check
+          } else {
+            $setup = (Get-ChildItem new -Recurse -Filter 'nagi_*_x64-setup.exe').FullName
+            $done = Start-Process $setup -ArgumentList '/P', '/R', '/UPDATE' -PassThru
+            $null = $done.Handle
+            if (-not $done.WaitForExit(180000)) { throw 'The update did not end.' }
+            if ($done.ExitCode) { throw "The update ended with $($done.ExitCode)." }
+            $until = (Get-Date).AddSeconds(60)
+            do { Start-Sleep 1; $nagi = Get-Process nagi -ErrorAction Ignore | Where-Object MainWindowHandle }
+            until ($nagi -or (Get-Date) -gt $until)
+            if (-not $nagi) { throw 'Program did not open again after renamed update.' }
+            Start-Sleep 5
+            $nagi | ForEach-Object { $null = $_.CloseMainWindow() }
+            $nagi | Wait-Process -Timeout 30
+          }
+
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/verify-renamed.ps1 -DisplayName Strata; Check
+          node --test --test-reporter=spec tests/desktop/update-after.mjs; Check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: chromium-update-renamed-${{ matrix.how }}
           path: test-results
           retention-days: 7
           if-no-files-found: ignore

@@ -1,8 +1,4 @@
+!define NAGI_DISPLAY_NAME "Nagi Chromium"
+!define NAGI_PROG_ID "NagiChromiumHTML"
+!define NAGI_IS_SIDE_BY_SIDE "1"
 !include "${__FILEDIR__}\staging.nsh"
-
-!macro NSIS_HOOK_POSTUNINSTALL
-  ; Remove Nagi Chromium's per-user browser registration if the person registered it.
-  DeleteRegValue HKCU "Software\RegisteredApplications" "Nagi Chromium"
-  DeleteRegKey HKCU "Software\Clients\StartMenuInternet\Nagi Chromium"
-  DeleteRegKey HKCU "Software\Classes\NagiChromiumHTML"
-!macroend

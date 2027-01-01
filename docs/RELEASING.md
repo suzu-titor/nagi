@@ -36,8 +36,13 @@ program until the separate SignPath work below is complete.
 6. Test a clean install with `nagi-setup.exe`, an upgrade from the previous
    release and uninstall in a disposable Windows environment. The wrapper
    embeds the versioned installer. Only the versioned installer goes through
-   the updater. Publish manually as the latest release after review, then
-   check the public update URL and an update from the previous version.
+   the updater. For the unified Chromium release, collect with
+   `node scripts/release.mjs collect nagi-cef` (writes `latest.json` from
+   `src-cef/target`, without a standalone `nagi.exe`); for a side-by-side trial
+   edition built with `NAGI_SIDE_BY_SIDE=1`, collect with
+   `node scripts/release.mjs collect nagi-chromium` (writes `latest-chromium.json`).
+   Publish manually as the latest release after review, then check the public
+   update URL and an update from the previous version.
 
 ## Apply for Windows signing
 

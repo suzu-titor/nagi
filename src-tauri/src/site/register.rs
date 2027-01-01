@@ -22,15 +22,24 @@ use windows::Win32::{
 use windows_core::{w, HSTRING, PCWSTR};
 
 pub const PROD_REG_ROOT: &str = "Software";
-// Only the side-by-side trial edition registers beside Nagi under a separate name.
+/// Previous name kept only so updates migrate existing HKCU browser registrations cleanly.
+pub const LEGACY_APP_NAME: &str = "Nagi";
+// Keep PROG_ID ("NagiHTML") stable forever so Windows' default-browser UserChoice stays valid.
 #[cfg(not(all(feature = "cef", feature = "side-by-side")))]
 pub const PROG_ID: &str = "NagiHTML";
 #[cfg(all(feature = "cef", feature = "side-by-side"))]
 pub const PROG_ID: &str = "NagiChromiumHTML";
+// Single visible name constant for Rust (overridable via NAGI_DISPLAY_NAME at build time).
 #[cfg(not(all(feature = "cef", feature = "side-by-side")))]
-pub const APP_NAME: &str = "Nagi";
+pub const APP_NAME: &str = match option_env!("NAGI_DISPLAY_NAME") {
+    Some(name) if !name.is_empty() => name,
+    _ => "Nagi",
+};
 #[cfg(all(feature = "cef", feature = "side-by-side"))]
-pub const APP_NAME: &str = "Nagi Chromium";
+pub const APP_NAME: &str = match option_env!("NAGI_DISPLAY_NAME") {
+    Some(name) if !name.is_empty() => name,
+    _ => "Nagi Chromium",
+};
 
 fn set_sz(subkey: &str, name: Option<&str>, value: &str) -> Result<()> {
     let subkey_w = HSTRING::from(subkey);
@@ -181,12 +190,36 @@ pub fn register_in(root: &str, exe: &Path) -> Result<()> {
         &launch_plain,
     )?;
 
-    set_sz(&class, None, "Nagi Web Document")?;
+    set_sz(&class, None, &format!("{APP_NAME} Web Document"))?;
     set_sz(&class, Some("URL Protocol"), "")?;
     set_sz(&format!("{class}\\DefaultIcon"), None, &icon)?;
     set_sz(&format!("{class}\\shell\\open\\command"), None, &launch_url)?;
 
     set_sz(&reg_apps, Some(APP_NAME), &caps)?;
+    // When renamed on the unified product, remove the legacy entry so Windows shows one browser.
+    if !cfg!(feature = "side-by-side") && !APP_NAME.eq_ignore_ascii_case(LEGACY_APP_NAME) {
+        let _ = delete_value(&reg_apps, LEGACY_APP_NAME);
+        let _ = delete_tree(&format!(
+            "{root}\\Clients\\StartMenuInternet\\{LEGACY_APP_NAME}"
+        ));
+    }
+    Ok(())
+}
+
+/// If a renamed unified build sees an older `"Nagi"` browser registration, move it to `APP_NAME`
+/// while preserving `PROG_ID` (`NagiHTML`).
+pub fn migrate_legacy_registration_in(root: &str, exe: &Path) -> Result<()> {
+    if cfg!(feature = "side-by-side") || APP_NAME.eq_ignore_ascii_case(LEGACY_APP_NAME) {
+        return Ok(());
+    }
+    let has_legacy = read_sz(
+        &format!("{root}\\RegisteredApplications"),
+        Some(LEGACY_APP_NAME),
+    )
+    .is_some_and(|v| !v.is_empty());
+    if has_legacy {
+        register_in(root, exe)?;
+    }
     Ok(())
 }
 

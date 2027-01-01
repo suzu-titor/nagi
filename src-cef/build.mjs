@@ -35,7 +35,11 @@ if (import.meta.main) {
   const settings = ["--config", join(here, "build-flags.toml")];
   const project = ["--manifest-path", join(here, "Cargo.toml")];
   const features = ed.cargoFeatures.length ? ["--features", ed.cargoFeatures.join(",")] : [];
-  const env = ed.tauriConfig ? { ...quiet, TAURI_CONFIG: JSON.stringify(ed.tauriConfig) } : quiet;
+  const env = {
+    ...quiet,
+    NAGI_DISPLAY_NAME: ed.displayName,
+    ...(ed.tauriConfig ? { TAURI_CONFIG: JSON.stringify(ed.tauriConfig) } : {}),
+  };
   execFileSync(
     "cargo",
     [...settings, "build", "--release", "--lib", "--locked", ...features, ...project],

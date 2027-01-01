@@ -1,14 +1,27 @@
-; Crash-safe installation for Nagi on Chromium.
+; Crash-safe installation and rename-safe identity for Nagi on Chromium.
 ; Extracts all files into "$INSTDIR.new" while the existing "$INSTDIR" stays intact,
 ; stops Nagi's old processes (including WebView2 and Build's node.exe) only after
 ; extraction succeeds, then swaps directories atomically on NTFS.
 
+!ifndef NAGI_DISPLAY_NAME
+  !define NAGI_DISPLAY_NAME "Nagi"
+!endif
+!ifndef NAGI_PROG_ID
+  !define NAGI_PROG_ID "NagiHTML"
+!endif
+!ifndef NAGI_IS_SIDE_BY_SIDE
+  !define NAGI_IS_SIDE_BY_SIDE "0"
+!endif
+
 Var NagiTargetDir
 Var NagiPrevVersion
 Var NagiSwapTry
+Var NagiHadStartShortcut
+Var NagiHadDesktopShortcut
+Var NagiLegacyReg
 
 !macro NAGI_STOP_PROCESSES targetDir dataId
-  DetailPrint "Waiting for Nagi processes to finish..."
+  DetailPrint "Waiting for ${NAGI_DISPLAY_NAME} processes to finish..."
   System::Call 'Kernel32::SetEnvironmentVariable(t "NAGI_STOP_DIR", t "${targetDir}")'
   System::Call 'Kernel32::SetEnvironmentVariable(t "NAGI_STOP_ID", t "${dataId}")'
   nsExec::ExecToStack `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "$$dir = [System.IO.Path]::GetFullPath($$env:NAGI_STOP_DIR).TrimEnd('\') + '\'; $$id = $$env:NAGI_STOP_ID; function Find-Nagi { Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$dir, [System.StringComparison]::OrdinalIgnoreCase)) -or ($$_.Name -ieq 'msedgewebview2.exe' -and $$_.CommandLine -and $$_.CommandLine.IndexOf($$id, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) } }; $$until = (Get-Date).AddSeconds(10); while ((@(Find-Nagi)).Count -gt 0 -and (Get-Date) -lt $$until) { Start-Sleep -Milliseconds 200 }; foreach ($$p in @(Find-Nagi)) { Stop-Process -Id $$p.ProcessId -Force -ErrorAction SilentlyContinue }; $$until2 = (Get-Date).AddSeconds(6); while ((@(Find-Nagi)).Count -gt 0 -and (Get-Date) -lt $$until2) { Start-Sleep -Milliseconds 200 }"`
@@ -16,23 +29,96 @@ Var NagiSwapTry
   Pop $1
 !macroend
 
+!macro NAGI_MIGRATE_BROWSER_REG
+  ; If the visible name changed on the unified product and the person had registered Nagi as a
+  ; browser, move the HKCU browser entry to the new name while keeping ProgID NagiHTML untouched
+  ; so Windows' default-browser UserChoice stays with this program.
+  !if "${NAGI_IS_SIDE_BY_SIDE}" == "0"
+    ${If} "${NAGI_DISPLAY_NAME}" != "Nagi"
+      ReadRegStr $NagiLegacyReg HKCU "Software\RegisteredApplications" "Nagi"
+      ${If} $NagiLegacyReg != ""
+        DeleteRegValue HKCU "Software\RegisteredApplications" "Nagi"
+        DeleteRegKey HKCU "Software\Clients\StartMenuInternet\Nagi"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}" "" "${NAGI_DISPLAY_NAME}"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\Capabilities" "ApplicationName" "${NAGI_DISPLAY_NAME}"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\Capabilities" "ApplicationDescription" "A private desktop browser and workspace."
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\Capabilities" "ApplicationIcon" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\Capabilities\Startmenu" "StartMenuInternet" "${NAGI_DISPLAY_NAME}"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\Capabilities\URLAssociations" "http" "${NAGI_PROG_ID}"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\Capabilities\URLAssociations" "https" "${NAGI_PROG_ID}"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+        WriteRegStr HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
+        WriteRegStr HKCU "Software\Classes\${NAGI_PROG_ID}" "" "${NAGI_DISPLAY_NAME} Web Document"
+        WriteRegStr HKCU "Software\Classes\${NAGI_PROG_ID}" "URL Protocol" ""
+        WriteRegStr HKCU "Software\Classes\${NAGI_PROG_ID}\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+        WriteRegStr HKCU "Software\Classes\${NAGI_PROG_ID}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+        WriteRegStr HKCU "Software\RegisteredApplications" "${NAGI_DISPLAY_NAME}" "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}\Capabilities"
+      ${EndIf}
+    ${EndIf}
+  !endif
+!macroend
+
 !macro NAGI_WRITE_LOCATIONS
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" "$INSTDIR"
+  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "${NAGI_DISPLAY_NAME}"
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
   WriteRegStr SHCTX "${UNINSTKEY}" "InstallLocation" "$\"$INSTDIR$\""
   WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
-  !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
-    Call CreateOrUpdateStartMenuShortcut
-  !insertmacro MUI_STARTMENU_WRITE_END
-  ${If} $PassiveMode = 1
-  ${OrIf} ${Silent}
-    Call CreateOrUpdateDesktopShortcut
+
+  ${If} "${NAGI_DISPLAY_NAME}" != "${PRODUCTNAME}"
+    ; Replace the legacy shortcut name with the visible display name, keeping the same AppUserModelID.
+    Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    Delete "$SMPROGRAMS\Nagi.lnk"
+    ${If} $NagiHadStartShortcut = 1
+    ${OrIf} $UpdateMode <> 1
+      ${If} $NoShortcutMode <> 1
+        CreateShortcut "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+        !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk"
+      ${EndIf}
+    ${EndIf}
+
+    Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+    Delete "$DESKTOP\Nagi.lnk"
+    ${If} $NagiHadDesktopShortcut = 1
+      CreateShortcut "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      !insertmacro SetLnkAppUserModelId "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
+    ${ElseIf} $UpdateMode <> 1
+    ${AndIf} $NoShortcutMode <> 1
+      ${If} $PassiveMode = 1
+      ${OrIf} ${Silent}
+        CreateShortcut "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+        !insertmacro SetLnkAppUserModelId "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
+      ${EndIf}
+    ${EndIf}
+  ${Else}
+    !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
+      Call CreateOrUpdateStartMenuShortcut
+    !insertmacro MUI_STARTMENU_WRITE_END
+    ${If} $PassiveMode = 1
+    ${OrIf} ${Silent}
+      Call CreateOrUpdateDesktopShortcut
+    ${EndIf}
   ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
   StrCpy $NagiTargetDir "$INSTDIR"
   ReadRegStr $NagiPrevVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+  ; Remember whether shortcuts existed before this install so /UPDATE renames them without
+  ; recreating shortcuts the person intentionally deleted.
+  StrCpy $NagiHadStartShortcut 0
+  ${If} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Nagi.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk"
+    StrCpy $NagiHadStartShortcut 1
+  ${EndIf}
+  StrCpy $NagiHadDesktopShortcut 0
+  ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+  ${OrIf} ${FileExists} "$DESKTOP\Nagi.lnk"
+  ${OrIf} ${FileExists} "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
+    StrCpy $NagiHadDesktopShortcut 1
+  ${EndIf}
+
   ; Clean up any leftover staging directory from an earlier interrupted install.
   RMDir /r "$NagiTargetDir.new"
   StrCpy $INSTDIR "$NagiTargetDir.new"
@@ -85,6 +171,9 @@ Var NagiSwapTry
     StrCpy $INSTDIR "$NagiTargetDir"
     SetOutPath "$INSTDIR"
     !insertmacro NAGI_WRITE_LOCATIONS
+    !insertmacro NAGI_MIGRATE_BROWSER_REG
+    ; Notify Explorer so updated icons and renamed shortcuts refresh immediately.
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
     ; Best-effort cleanup of the previous version after the new one is live.
     RMDir /r "$NagiTargetDir.old"
@@ -98,7 +187,7 @@ Var NagiSwapTry
         !insertmacro NAGI_WRITE_LOCATIONS
       ${EndIf}
       RMDir /r "$NagiTargetDir.new"
-      Abort "Could not replace the existing Nagi folder. Close Nagi and try again."
+      Abort "Could not replace the existing folder. Close ${NAGI_DISPLAY_NAME} and try again."
 
     nagi_swap_done:
   ${EndIf}
@@ -107,4 +196,20 @@ Var NagiSwapTry
 !macro NSIS_HOOK_PREUNINSTALL
   ; Ensure Chromium Nagi and Build's service are stopped before files are removed.
   !insertmacro NAGI_STOP_PROCESSES "$INSTDIR" "${BUNDLEID}"
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ; Remove renamed shortcuts if not updating.
+  ${If} $UpdateMode <> 1
+    ${If} "${NAGI_DISPLAY_NAME}" != "${PRODUCTNAME}"
+      !insertmacro UnpinShortcut "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk"
+      Delete "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk"
+      !insertmacro UnpinShortcut "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
+      Delete "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
+    ${EndIf}
+  ${EndIf}
+  ; Remove per-user browser registration if the person registered it.
+  DeleteRegValue HKCU "Software\RegisteredApplications" "${NAGI_DISPLAY_NAME}"
+  DeleteRegKey HKCU "Software\Clients\StartMenuInternet\${NAGI_DISPLAY_NAME}"
+  DeleteRegKey HKCU "Software\Classes\${NAGI_PROG_ID}"
 !macroend

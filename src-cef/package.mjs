@@ -16,7 +16,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { quiet, target } from "./build.mjs";
-import { edition } from "./edition.mjs";
+import { edition, nsisDefines } from "./edition.mjs";
 
 const here = import.meta.dirname;
 const ed = edition();
@@ -79,10 +79,26 @@ for (const file of all) {
   resources[path.replaceAll("\\", "/")] = inside;
   size += statSync(path).size;
 }
+const generatedHooks = join(target, "chromium-hooks.nsh");
+writeFileSync(
+  generatedHooks,
+  `${nsisDefines(ed)}\n!include "${join(here, "staging.nsh")}"\n`,
+);
 const settings = join(target, "chromium-bundle.json");
-const bundleConfig = ed.tauriConfig
-  ? { ...ed.tauriConfig, bundle: { ...ed.tauriConfig.bundle, resources } }
-  : { bundle: { resources } };
+const bundleConfig = {
+  ...(ed.tauriConfig ?? {}),
+  bundle: {
+    ...(ed.tauriConfig?.bundle ?? {}),
+    resources,
+    windows: {
+      ...(ed.tauriConfig?.bundle?.windows ?? {}),
+      nsis: {
+        ...(ed.tauriConfig?.bundle?.windows?.nsis ?? {}),
+        installerHooks: generatedHooks,
+      },
+    },
+  },
+};
 writeFileSync(settings, JSON.stringify(bundleConfig));
 const { version } = JSON.parse(readFileSync(join(here, "tauri.conf.json"), "utf8"));
 
@@ -100,6 +116,7 @@ execFileSync("node", [join(here, "../scripts/setup.mjs"), NAME], {
   stdio: "inherit",
   env: {
     ...quiet,
+    NAGI_DISPLAY_NAME: ed.displayName,
     NAGI_VERSION: version,
     NAGI_SIZE: String(size),
     NAGI_LARGEST: basename(largest),

@@ -58,6 +58,13 @@ fn main() {
             .into()
     });
     println!("cargo::rustc-env=NAGI_VERSION={version}");
+    let display_name = env::var("NAGI_DISPLAY_NAME")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Nagi".into());
+    println!("cargo::rerun-if-env-changed=NAGI_DISPLAY_NAME");
+    println!("cargo::rustc-env=NAGI_DISPLAY_NAME={display_name}");
     for (name, usual) in [
         ("NAGI_SIZE", "0"),
         ("NAGI_NAME", "nagi"),
@@ -81,11 +88,11 @@ fn main() {
     about
         .set_icon("../src-tauri/icons/icon.ico")
         .set_manifest_file("setup.manifest")
-        .set("ProductName", "Nagi")
-        .set("FileDescription", "Installs Nagi")
+        .set("ProductName", &display_name)
+        .set("FileDescription", &format!("Installs {display_name}"))
         .set("OriginalFilename", "nagi-setup.exe")
-        .set("ProductVersion", version)
-        .set("FileVersion", version);
+        .set("ProductVersion", &version)
+        .set("FileVersion", &version);
     let mut parts = version
         .split('.')
         .map(|p| p.parse::<u64>().unwrap_or_default());

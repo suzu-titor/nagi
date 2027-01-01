@@ -744,6 +744,9 @@ pub fn run() {
             app.manage(agent::known::Known::new(&data));
             app.manage(calendar::Calendars::new(&data));
             windowing::incognito::discard_old(&data);
+            if std::env::var_os("NAGI_DATA_DIR").is_none() {
+                site::migrate_legacy_registration();
+            }
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
             agent::recover(&store)?;

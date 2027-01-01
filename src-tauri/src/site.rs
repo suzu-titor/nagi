@@ -422,6 +422,15 @@ pub fn permission_respond(
     }
 }
 
+/// If this build was renamed on the unified product, moves an existing `"Nagi"` HKCU browser
+/// registration to `APP_NAME` while keeping `PROG_ID` (`NagiHTML`) intact.
+pub fn migrate_legacy_registration() {
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = register::migrate_legacy_registration_in(register::PROD_REG_ROOT, &exe);
+    }
+}
+
 #[tauri::command(async)]
 pub fn default_browser_status() -> Result<DefaultBrowserStatus> {
     #[cfg(windows)]
