@@ -87,8 +87,10 @@ not in any CEF two weeks later, so nobody could have shipped them without patchi
 themselves. Then come our own build, a night on a strong computer, and the tests, a few hours.
 
 `node src-cef/behind.mjs` says where we stand. It asks Chrome's and CEF's public lists, ends with 1 when
-a fix is missing, and names the CEF to take. Whoever keeps this edition runs it daily, for example as a
-scheduled task, since nothing else tells them. When it says so:
+a fix is missing, and names the CEF to take. **Check Chromium fixes** runs it daily at 06:17 UTC
+once the workflow and the pin are on the default branch. GitHub schedules run there only. Watch the
+Actions failures. Exit 1 means behind, 2 means the check could not get an answer. The summary gives
+the versions. This read-only check never builds, signs, or publishes anything. If behind:
 
 1. put the CEF it names into `src-cef/versions.mjs`, and build it with the arguments below;
 2. check the line for Manifest V2, run `sdk.mjs`, `setup.mjs` and `build.mjs`;
@@ -103,30 +105,50 @@ days. Without that, WebView2 is the safer choice, and the edition should say so 
 
 ## Video, and the question of a licence
 
-The CEF that is offered for download has no H.264 and AAC. Nagi's own build has both: files and
-YouTube play with them. It is made from Chromium's sources with these arguments:
+The public Windows CEF build lacks H.264 and AAC. Both worked in our earlier custom 156 build.
+The 158 build uses the same FFmpeg codec configuration. The name `Chrome` selects a set of FFmpeg
+sources. It does not brand the browser.
 
 ```
 is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome
-symbol_level=0 use_thin_lto=false chrome_pgo_phase=0
+symbol_level=0 blink_symbol_level=0 v8_symbol_level=0 use_thin_lto=false
+chrome_pgo_phase=0 is_cfi=false use_siso=false
 ```
 
-It takes about 200 GB, Visual Studio 2022 with C++ ATL and MFC, and many hours. `chrome_pgo_phase=0`
-leaves out an optimisation that Chrome itself is built with, so scripts run somewhat slower.
+This leaves out profile-guided optimisation, ThinLTO and debug symbols. Revisit those choices and
+the build time together when the toolchain changes.
 
-**Not settled, and Nagi's owner has to decide it:** both formats are covered by patents, and whoever gives
-decoders to others is the one who needs the licence, also when the program is free. What is known, from
-public pages read on 29 December 2026 (this is no legal advice, and only the agreements themselves count):
+**Distribution remains an owner decision.** Building from open source does not settle patent
+licensing. Review the current [AVC](https://www.via-la.com/licensing-programs/avc-h-264/) and
+[AAC](https://www.via-la.com/licensing-programs/aac/) programmes and the applicable agreements
+before shipping bundled decoders. A royalty threshold alone does not establish permission. Another
+option is the public CEF build, with the loss of playback that entails. This is technical background,
+not legal advice.
 
-- **H.264**: licensed by Via LA. Its list asks nothing for the first 100,000 units a year, then $0.20 each
-  up to 5 million and $0.10 beyond. The free part still takes a signed agreement and a yearly report.
-  <https://www.via-la.com/licensing-2/avc-h-264/avc-h-264-license-fees>
-- **AAC**: licensed by Via LA as well, for each encoder or decoder. Its list begins at $0.98 a unit, with a
-  price for software on PCs that has to be asked for. No free part was found.
-  <https://www.via-la.com/licensing-2/aac/>
-- The ways out: sign both, or publish a build without them, in which many videos do not play.
+### Can Windows supply both decoders?
 
-With WebView2 the question does not come up, because Microsoft brings the decoders.
+Source review for Chromium 158.0.8127.108, without a playback result for this alternative:
+
+- With FFmpeg enabled, [media/BUILD.gn](https://github.com/chromium/chromium/blob/5ff9b21a37fbc784561076fb23670ae4694bb605/media/BUILD.gn#L90-L94)
+  rejects `proprietary_codecs=true ffmpeg_branding="Chromium"`. Even if that assertion were changed,
+  the [Chromium configuration for Windows](https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/42a2a7a2b2ceb0b1554af1e99a8cdaae189404bb/chromium/config/Chromium/win/x64/config_components.h)
+  omits both decoders, their parsers and the raw AAC demuxer. It keeps the MP4 demuxer.
+- The [Windows audio decoder](https://github.com/chromium/chromium/blob/5ff9b21a37fbc784561076fb23670ae4694bb605/media/filters/win/media_foundation_audio_decoder.cc#L102-L108)
+  selects AAC only for xHE-AAC on Windows 11 22H2 or later. The [GPU media client](https://github.com/chromium/chromium/blob/5ff9b21a37fbc784561076fb23670ae4694bb605/media/mojo/services/gpu_mojo_media_client_win.cc)
+  advertises that profile and uses Direct3D for video. It has no general software H.264 fallback.
+- `--enable-features=MediaFoundationClearPlayback` selects a different [renderer](https://github.com/chromium/chromium/blob/5ff9b21a37fbc784561076fb23670ae4694bb605/content/renderer/media/media_factory.cc#L621-L673)
+  on eligible Windows systems. It defaults off, requires a GPU channel and respects driver workarounds.
+  For video it [initialises DXGI and a D3D11 device](https://github.com/chromium/chromium/blob/5ff9b21a37fbc784561076fb23670ae4694bb605/media/renderers/win/media_foundation_renderer.cc#L884-L1004)
+  and presents through DirectComposition. Its retry still requests hardware. A working D3D device
+  and hardware H.264 decoding are separate things. This switch cannot cover a machine without a
+  suitable device. Falling back to the ordinary renderer still leaves the missing decoders.
+
+A Windows-only implementation would need more than a flag. Audit demuxing and capability reports,
+extend AAC profile selection and registration, and implement a sandboxed software fallback using
+the Windows [H.264 transform](https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-decoder)
+with system-memory frames. Test normal MP4, Media Source Extensions, seeking, and machines with
+no acceleration or missing media components. Also audit encoders such as OpenH264 separately.
+None of this alternative is enabled here.
 
 ## Protected video
 
@@ -187,8 +209,52 @@ for Chromium, and the window hangs.
    interface that `pnpm build:ui` left.
 6. `node src-cef/package.mjs` makes the installers.
 
-This edition cannot be released by CI as it is: GitHub's computers have neither our CEF nor the room
-to build it. It has to be built on a computer that has it and signed with the update key there.
+### Building the Windows x64 engine in Actions
+
+Use a public repository with standard GitHub-hosted runners. These jobs use one Windows runner
+at a time for compilation, with three Ninja workers. The [Windows cross-build instructions](https://github.com/chromium/chromium/blob/5ff9b21a37fbc784561076fb23670ae4694bb605/docs/win_cross.md)
+require a Windows SDK and Visual Studio archive for an external Linux builder. We use Visual Studio
+2026, ATL/MFC and the SDK on the Windows image directly. The probe found about 25 GiB free on C:
+and 220 GiB on D:. All trees and archives go on D:. Chromium requests SDK 28000. When only 26100
+is installed the preparation script selects it in both toolchain scripts. Check this on every roll.
+
+1. Run the update check first. In the [CEF index](https://cef-builds.spotifycdn.com/index.json),
+   look at stable `windows64` entries. In `src-cef/engine/source.py` update the full version,
+   the CEF and Chromium commit IDs and the CEF branch number. Match CEF's
+   `CHROMIUM_BUILD_COMPATIBILITY.txt`, the Rust binding and `versions.mjs`. Review the MV2 line.
+   **158.0.7 is a test target.** Chrome's Windows lists already include .109 and .110 after .108.
+2. Run **Build CEF for Windows** on that branch. It fetches the pinned depot_tools and the
+   Chromium DEPS tree, applies CEF's hooks and the checked one-line MV2 change, and runs
+   `gn gen` for `Release_GN_x64`. Save the successful run ID. Its `sources` and `generated`
+   artifacts expire in six days.
+3. Run **Compile CEF for Windows** on the same branch with that ID. The default stops after two
+   four-minute Ninja stages on separate workers. Select **full** to continue from those stages
+   only after both pass. During migration only, before dispatch reaches the default branch, a
+   push to `chromium-engine` with the commit subject `Build CEF from 12345 in full` starts this
+   sequence for preparation run 12345. Omit ` in full` for the short proof.
+4. Each stage restores the same paths. A 7-Zip archive preserves hidden Ninja logs and NTFS
+   timestamps. The transport uses 1900 MiB volumes with no second compression and no Actions
+   cache. Sources travel once from the preparation job. Only `src/out` is uploaded again.
+   Each new job checks log sizes and object times, asks Ninja whether sampled objects need
+   work, then checks that compilation left them alone. A mismatched compiler stops the build.
+   A full stage budgets 280 minutes including downloads, then sends Ctrl+Break, leaving time
+   within the [six-hour limit](https://docs.github.com/en/actions/reference/limits) to save progress.
+   On failure rerun failed jobs within a day while the last checkpoint exists. Start fresh
+   after source, toolchain or GN changes. Twenty full stages is a hard stop.
+5. CEF's `make_distrib.py` creates the minimal directory. The workflow runs `sdk.mjs` on it,
+   then runs the sandboxed bootstrap with `cefsimple.dll` and a temporary profile. Six generated
+   clips must play to the end with video frames or nonzero audio samples. Hardware video
+   decoding is disabled for this test. For the migration branch the SDK check uses the pinned
+   158 binding checkout. A joined branch uses its own converter.
+6. Download `cef-windows64-minimal`. Verify `SHA256SUMS` against the tarball and `build.json`.
+   The latter records the source revisions, DEPS checksum, GN arguments, toolchain, build
+   commits and DLL checksum. Extract the tarball and use the directory in step 2 under
+   **Building**. Run Nagi's own desktop tests as well. No workflow here publishes a release.
+
+The staged build idea comes from [ungoogled-chromium-windows](https://github.com/ungoogled-software/ungoogled-chromium-windows/blob/master/.github/workflows/reusable-build.yml).
+The scripts here are independent. Run **Check the CEF build tools** to test the archive and
+interruption code on a small Ninja project and the media harness in Linux Chrome. Neither test
+establishes that the CEF binary works.
 
 To run the desktop tests, put `nagi.dll` in a folder with CEF's files and `bootstrap.exe` renamed to
 `nagi.exe`. `NAGI_EXE=<that folder>/nagi.exe pnpm test:desktop` then takes that one. The tests see from
