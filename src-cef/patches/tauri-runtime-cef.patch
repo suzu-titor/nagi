@@ -957,6 +957,15 @@
 +}
 --- a/src/platform/windows/webview.rs
 +++ b/src/platform/windows/webview.rs
+@@ -12,7 +12,7 @@
+   UI::WindowsAndMessaging::{
+     DestroyWindow, GWL_STYLE, GetParent, GetWindowLongPtrW, GetWindowRect, HWND_TOP, IsWindow,
+     IsWindowVisible, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+-    SWP_NOZORDER, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_STYLE, WINDOWPOS,
++    SWP_NOSENDCHANGING, SWP_NOZORDER, SetParent, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_STYLE, WINDOWPOS,
+     WM_WINDOWPOSCHANGING, WS_CLIPSIBLINGS,
+   },
+ };
 @@ -121,6 +121,10 @@
    /// be reparented onto any window at any time, so which ones end up stacked
    /// is not known when they are created.
@@ -968,7 +977,7 @@
      let hwnd = self.hwnd();
      unsafe {
        let style = WINDOW_STYLE(GetWindowLongPtrW(hwnd, GWL_STYLE) as u32);
-@@ -215,7 +219,8 @@
+@@ -215,15 +219,17 @@
        )
      };
  
@@ -978,6 +987,20 @@
    }
  
    pub(crate) fn apply_physical_bounds(&self, _scale: f64, x: i32, y: i32, width: i32, height: i32) {
+     unsafe {
++      // SWP_NOSENDCHANGING stops Windows from clamping a child webview to SM_CXMAXTRACK x SM_CYMAXTRACK.
+       let _ = SetWindowPos(
+         self.hwnd(),
+         None,
+         x,
+         y,
+         width,
+         height,
+-        SWP_NOZORDER | SWP_NOACTIVATE,
++        SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING,
+       );
+     }
+   }
 --- a/src/runtime.rs
 +++ b/src/runtime.rs
 @@ -2085,7 +2085,7 @@
