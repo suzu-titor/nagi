@@ -19,20 +19,8 @@ part("windows", async ({ run, docs, ui, step }) => {
   await step("a tab that is pulled out becomes a window with its page", async () => {
     await run.start({ agent: true });
     await ui.openSample();
-    const tell = async (when) => {
-      const [width, height] = await app().insideOf();
-      const seen = await main().evaluate(() => [
-        innerWidth,
-        innerHeight,
-        devicePixelRatio,
-        document.documentElement.clientWidth,
-        document.documentElement.clientHeight,
-      ]);
-      console.log(`fill ${when}: client ${width}x${height}; view ${seen.join(",")}; ${await app().kids()}`);
-    };
-    await tell("before place");
     await app().place(0, 0);
-    await tell("after place");
+    console.log(await app().kids());
     await fills(main());
     await ui.go(docs.guide);
     const web = await ui.newTab(docs.ferry);

@@ -39,6 +39,7 @@ public static class NagiTestWindow {
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr context, uint flags);
@@ -73,7 +74,7 @@ public static class NagiTestWindow {
     Rect outer, inside;
     GetWindowRect(window, out outer);
     GetClientRect(window, out inside);
-    all.Add(string.Format("window dpi={0} outer={1}x{2} client={3}x{4} at={5},{6}", GetDpiForWindow(window), outer.Right - outer.Left, outer.Bottom - outer.Top, inside.Right, inside.Bottom, outer.Left, outer.Top));
+    all.Add(string.Format("window dpi={0} outer={1}x{2} client={3}x{4} at={5},{6} maxtrack={7}x{8}", GetDpiForWindow(window), outer.Right - outer.Left, outer.Bottom - outer.Top, inside.Right, inside.Bottom, outer.Left, outer.Top, GetSystemMetrics(78), GetSystemMetrics(79)));
     EnumChildWindows(window, (child, data) => {
       var name = new StringBuilder(128);
       GetClassNameW(child, name, name.Capacity);

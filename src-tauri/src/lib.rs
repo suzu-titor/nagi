@@ -136,7 +136,6 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// script know.
 #[tauri::command]
 fn app_ready(app: AppHandle, window: Window) {
-    engine::fit_interface(&window);
     frame::reveal(&window);
     windowing::drawn(&window);
     if window.label() != MAIN_WINDOW {
@@ -844,10 +843,8 @@ pub fn run() {
             )?;
             app.manage(recover::Recovery::default());
             prepare_interface(app.handle(), &ui)?;
-            engine::fit_interface(&window);
             // After the webview, so that it follows the frame.
             frame::install(&window)?;
-            engine::fit_interface(&window);
             Ok(())
         })
         .build(tauri::generate_context!())

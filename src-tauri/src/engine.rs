@@ -48,10 +48,6 @@ mod chosen {
         window.add_child(builder, at, size)
     }
 
-    pub(crate) fn fit_interface(_window: &Window) {}
-
-    pub(crate) fn note_interface_size(_window: &Window) {}
-
     /// Where a profile of the person's lives: that of the pages, or of the interface.
     pub(crate) fn profile(data: &Path, name: &str) -> PathBuf {
         data.join(name)
@@ -108,10 +104,9 @@ mod chosen {
         WebviewCefExt,
     };
     use windows::Win32::{
-        Foundation::{HWND, RECT},
+        Foundation::HWND,
         UI::WindowsAndMessaging::{
-            GetClientRect, GetGUIThreadInfo, GetWindowThreadProcessId, IsIconic, SetWindowPos,
-            GUITHREADINFO, SWP_NOACTIVATE, SWP_NOZORDER,
+            GetGUIThreadInfo, GetWindowThreadProcessId, IsIconic, GUITHREADINFO,
         },
     };
 
@@ -151,32 +146,6 @@ mod chosen {
         // Chromium's runtime takes these for the pixels of an ordinary screen.
         page.set_bounds(tauri::Rect { position, size })?;
         Ok(page)
-    }
-
-    /// Makes this window's interface as large as the client area, then asks Chromium to draw it.
-    pub(crate) fn fit_interface(window: &Window) {
-        if let Ok(hwnd) = window.hwnd() {
-            crate::frame::native::fit_child(HWND(hwnd.0));
-        }
-        note_interface_size(window);
-    }
-
-    /// Asks Chromium to lay the interface out at the child window's current size.
-    pub(crate) fn note_interface_size(window: &Window) {
-        let Some(ui) = window.webviews().into_iter().find(|view| {
-            let label = view.label();
-            label == crate::UI_WEBVIEW
-                || label
-                    .strip_prefix("ui-")
-                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        }) else {
-            return;
-        };
-        let _ = ui.with_cef_webview(|view| {
-            if let Some(host) = view.browser().host() {
-                host.was_resized();
-            }
-        });
     }
 
     /// Chromium only takes a profile from inside the folder it was started with.
