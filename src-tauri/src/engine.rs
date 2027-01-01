@@ -112,10 +112,10 @@ mod chosen {
         WebviewCefExt,
     };
     use windows::Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, RECT},
         UI::WindowsAndMessaging::{
             EnumChildWindows, GetClassNameW, GetClientRect, GetGUIThreadInfo, GetWindowRect,
-            GetWindowThreadProcessId, IsIconic, GUITHREADINFO, RECT,
+            GetWindowThreadProcessId, IsIconic, GUITHREADINFO,
         },
     };
 

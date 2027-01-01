@@ -136,7 +136,7 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// script know.
 #[tauri::command]
 fn app_ready(app: AppHandle, window: Window) {
-    if let Some(ui) = app.get_webview(if window.label() == MAIN_WINDOW {
+    let label = if window.label() == MAIN_WINDOW {
         UI_WEBVIEW.to_owned()
     } else {
         window
@@ -145,7 +145,8 @@ fn app_ready(app: AppHandle, window: Window) {
             .find(|view| view.label().starts_with("ui-"))
             .map(|view| view.label().to_owned())
             .unwrap_or_default()
-    }) {
+    };
+    if let Some(ui) = app.get_webview(&label) {
         engine::tell_size("ready", &window, &ui, None);
     }
     frame::reveal(&window);
