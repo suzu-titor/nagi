@@ -68,6 +68,38 @@ const NO_UPDATES: &str = "url-source=https://127.0.0.1:1/";
 /// Nagi's own start asks for it later.
 static OPENED: Mutex<Option<(Users, PathBuf)>> = Mutex::new(None);
 
+/// The switch that makes Chromium follow Windows' animation setting. None when Windows
+/// does not say.
+fn windows_motion() -> Option<&'static str> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::{
+            Foundation::BOOL,
+            UI::WindowsAndMessaging::{
+                SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+            },
+        };
+        let mut on = BOOL(1);
+        let read = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                Some((&mut on as *mut BOOL).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        if read.is_ok() {
+            return Some(if on.as_bool() {
+                "--force-prefers-no-reduced-motion"
+            } else {
+                "--force-prefers-reduced-motion"
+            });
+        }
+    }
+    None
+}
+
 fn root() -> PathBuf {
     match std::env::var_os("NAGI_DATA_DIR") {
         Some(dir) => dir.into(),
@@ -146,6 +178,11 @@ pub(crate) fn runtime() -> Cef {
         .persist_session_cookies(true);
     if !accelerated(&data) {
         cef = cef.command_line_arg("--disable-gpu", None::<String>);
+    }
+    // Chromium treats a remote session as reduced motion when it cannot read the Windows
+    // setting. Follow that setting, so Match Windows means what Windows says.
+    if let Some(flag) = windows_motion() {
+        cef = cef.command_line_arg(flag, None::<String>);
     }
     *OPENED.lock().unwrap_or_else(PoisonError::into_inner) = Some((users, data));
     // Only a separate copy, such as a test, may change how Chromium runs.
