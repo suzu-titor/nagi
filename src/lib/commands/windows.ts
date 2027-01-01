@@ -116,6 +116,8 @@ export interface WindowCommands {
   carry_picture: [{ picture: CarryPicture }, null];
   carry_move: [{ x: number; y: number }, null];
   carry_cancel: [undefined, null];
+  /** The real pointer in the window, in physical pixels, for what was lifted in a page. */
+  carry_pointer: [undefined, { x: number; y: number; held: boolean; escape: boolean } | null];
   /** Lets go. Over a window that takes it, it goes there. Anywhere else it becomes a window. */
   carry_drop: [{ begin: WindowStart; x: number; y: number }, null];
 }

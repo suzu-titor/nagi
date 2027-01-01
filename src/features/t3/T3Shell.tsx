@@ -9,7 +9,7 @@ import {
   untrack,
 } from "solid-js";
 import { saveSession, session, workspace } from "../../lib/app-state";
-import { call } from "../../lib/ipc";
+import { call, on as listen } from "../../lib/ipc";
 import { sidebarSide } from "../../lib/prefs/frame";
 import { isAway, isMain } from "../../lib/windows";
 import { Button, type MenuItem, openMenu, Splitter } from "../../ui";
@@ -46,6 +46,7 @@ import { pageFullscreen } from "../shell/window-frame";
 import { isBrowsing } from "../shell/workspaces";
 import { painted } from "../themes";
 import { userMenu } from "../users/state";
+import { liftFromBuild } from "../windows/from-build";
 import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
 import { listWidth } from "./look";
 import {
@@ -76,6 +77,8 @@ const VIEW = "build-view";
 
 /** Has Build's list there or not from the start, as the sidebar was. Once for each time it comes. */
 let settled = false;
+/** How much of the list is the switch and the room around it. */
+const SWITCH = 50;
 async function settleList(): Promise<void> {
   const out = listOut();
   if (out === null || settled || !arrangement().compact) return;
@@ -250,6 +253,13 @@ export function T3Shell(props: {
       page.height,
     );
   };
+  /** The list's lower end, with the switch in it. */
+  const switchAt = () => {
+    const list = listAt();
+    return list && new DOMRect(list.left, list.bottom - SWITCH, list.width, SWITCH);
+  };
+  const lifts = listen("t3:lift", ({ mode }) => void liftFromBuild(mode, switchAt));
+  onCleanup(() => void lifts.then((off) => off()));
   // From here on the list follows the pointer by itself.
   createEffect(() => {
     if (!props.shown || !viewReady() || !isUp(VIEW) || listOut() === null) return;

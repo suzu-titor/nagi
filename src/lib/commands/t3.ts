@@ -193,6 +193,8 @@ export interface T3Events {
   "t3:projects": null;
   /** Its switch was used. */
   "t3:mode": { mode: "browse" | "research" };
+  /** A mode was taken off its switch, and the pointer still holds it. */
+  "t3:lift": { mode: "browse" | "research" | "build" };
   /** A link out of Build, for a tab. */
   "t3:link": { url: string };
   /** A page that a conversation made, for a tab. */

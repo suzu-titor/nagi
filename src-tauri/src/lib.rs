@@ -536,6 +536,7 @@ pub fn run() {
             windowing::carry_picture,
             windowing::carry_move,
             windowing::carry_cancel,
+            windowing::carry_pointer,
             windowing::carry_drop,
             keys::keys_forward,
             // The right click.
