@@ -317,6 +317,9 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
             new_window(&popup_app, &popup_id, instance, url, features)
         })
         .on_document_title_changed(move |_, title| {
+            if crate::engine::is_placeholder_title(&title) {
+                return;
+            }
             let title: String = title.chars().take(512).collect();
             if let Some(window) = title_app.get_window(&window_label(&title_id)) {
                 let _ = window.set_title(&title);

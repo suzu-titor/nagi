@@ -149,6 +149,9 @@ fn create(window: &Window, id: &str, session: Uuid, url: &Url) -> Result<Webview
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .initialization_script(PAGE_INIT)
         .on_document_title_changed(move |_, title| {
+            if crate::engine::is_placeholder_title(&title) {
+                return;
+            }
             let title: String = title.chars().take(512).collect();
             titled.tell(json!({ "title": title }));
         });

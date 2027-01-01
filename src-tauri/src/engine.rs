@@ -39,6 +39,11 @@ mod chosen {
         WebviewUrl::External("about:blank".parse().expect("a fixed address"))
     }
 
+    /// True when the engine fires a title for its own internal blank placeholder page.
+    pub(crate) fn is_placeholder_title(_title: &str) -> bool {
+        false
+    }
+
     pub(crate) fn add_child(
         window: &Window,
         builder: WebviewBuilder,
@@ -133,6 +138,12 @@ mod chosen {
     /// Where a page begins. Who follows it is there before it is.
     pub(crate) fn first(url: &Url) -> WebviewUrl {
         WebviewUrl::External(url.clone())
+    }
+
+    /// True when tauri-runtime-cef fires a title for its own internal blank placeholder page
+    /// before the real page loads.
+    pub(crate) fn is_placeholder_title(title: &str) -> bool {
+        title == "Tauri CEF Initial Load"
     }
 
     pub(crate) fn add_child(
