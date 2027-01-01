@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { powershell, until } from "./app.mjs";
-import { part } from "./part.mjs";
 import { paritySite } from "./parity-site.mjs";
+import { part } from "./part.mjs";
 
 part("parity files", async ({ run, ui, step }) => {
   const site = await paritySite();
   try {
     await step("a file is chosen in Windows' own dialog", async () => {
       await run.start({ agent: false });
+      await run.app.openSample();
+      await ui.page().locator("#nagi-address").waitFor();
       const file = join(run.root, "tide table.txt");
       writeFileSync(file, "High water at six");
       const web = await ui.go(site.at("/files"));
@@ -59,7 +61,11 @@ part("parity files", async ({ run, ui, step }) => {
       const carried = await web.evaluate(() => {
         const link = document.querySelector("#out");
         const data = new DataTransfer();
-        const event = new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: data });
+        const event = new DragEvent("dragstart", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: data,
+        });
         link.dispatchEvent(event);
         return data.getData("text/plain");
       });

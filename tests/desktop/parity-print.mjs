@@ -4,14 +4,16 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./app.mjs";
 import { targets } from "./engine.mjs";
-import { part } from "./part.mjs";
 import { paritySite } from "./parity-site.mjs";
+import { part } from "./part.mjs";
 
 part("parity print", async ({ run, ui, step }) => {
   const site = await paritySite();
   try {
     await step("a page can be written to a PDF", async () => {
       await run.start({ agent: false });
+      await run.app.openSample();
+      await ui.page().locator("#nagi-address").waitFor();
       const web = await ui.go(site.at("/print"));
       const session = await web.context().newCDPSession(web);
       const printed = await session.send("Page.printToPDF", {
@@ -45,6 +47,19 @@ part("parity print", async ({ run, ui, step }) => {
       console.log("print:", asked.type, asked.url);
       const host = new URL(asked.webSocketDebuggerUrl).host;
       await fetch(`http://${host}/json/close/${asked.id}`);
+    });
+
+    await step("a PDF opens in the engine's own viewer", async () => {
+      const web = await ui.go(site.at("/note.pdf"));
+      await until(
+        () =>
+          web.evaluate(
+            () =>
+              document.contentType === "application/pdf" ||
+              !!document.querySelector("embed, pdf-viewer, iframe"),
+          ),
+        "the PDF viewer",
+      );
     });
   } finally {
     site.close();

@@ -104,10 +104,7 @@ const PAGES = {
     `<h1>Harbour tree</h1><p>A paragraph a reader can find.</p>
      <label>Name <input id="name" aria-label="Name"></label>`,
   ),
-  "/ime": html(
-    "IME",
-    `<input id="field" aria-label="field" style="width:20em">`,
-  ),
+  "/ime": html("IME", `<input id="field" aria-label="field" style="width:20em">`),
   "/pip": html(
     "PiP",
     `<video id="clip" muted playsinline width="320" height="180"></video>
@@ -139,6 +136,13 @@ function handle(asked) {
       response.end(html("Staff only", "<p>This page needs a password.</p>"));
       return;
     }
+    if (request.url === "/note.pdf") {
+      response.setHeader("content-type", "application/pdf");
+      response.end(
+        "%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 12 Tf 20 100 Td (Harbour PDF) Tj ET\nendstream\nendobj\nxref\n0 5\ntrailer<</Size 5/Root 1 0 R>>\nstartxref\n0\n%%EOF\n",
+      );
+      return;
+    }
     const page = PAGES[request.url];
     response.statusCode = page ? 200 : 404;
     response.setHeader("content-type", "text/html; charset=utf-8");
@@ -159,9 +163,24 @@ export async function paritySite() {
   https.unref();
   const secure = `https://127.0.0.1:${https.address().port}`;
 
+  const askedCert = [];
+  const locked = createHttps(
+    { key: KEY, cert: CERT, requestCert: true, rejectUnauthorized: false },
+    (request, response) => {
+      askedCert.push(request.socket.getPeerCertificate()?.subject ?? null);
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end(html("Client certificate", "<h1>Harbour badge</h1>"));
+    },
+  );
+  await new Promise((done) => locked.listen(0, "127.0.0.1", done));
+  locked.unref();
+  const badge = `https://127.0.0.1:${locked.address().port}`;
+
   return {
     origin,
     secure,
+    badge,
+    askedCert,
     asked,
     at: (path) => `${origin}${path}`,
     close: () => {
@@ -169,6 +188,8 @@ export async function paritySite() {
       http.close();
       https.closeAllConnections();
       https.close();
+      locked.closeAllConnections();
+      locked.close();
     },
   };
 }

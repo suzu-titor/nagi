@@ -1,21 +1,21 @@
 // The tree a screen reader reads, IME composition, and picture-in-picture.
 import assert from "node:assert/strict";
 import { until } from "./app.mjs";
-import { part } from "./part.mjs";
 import { paritySite } from "./parity-site.mjs";
+import { part } from "./part.mjs";
 
 part("parity input", async ({ run, ui, step }) => {
   const site = await paritySite();
   try {
     await step("a page's heading is in the accessibility tree", async () => {
       await run.start({ agent: false });
+      await run.app.openSample();
+      await ui.page().locator("#nagi-address").waitFor();
       const web = await ui.go(site.at("/tree"));
       const session = await web.context().newCDPSession(web);
       await session.send("Accessibility.enable");
       const tree = await session.send("Accessibility.getFullAXTree");
-      const names = (tree.nodes ?? [])
-        .map((node) => node.name?.value)
-        .filter(Boolean);
+      const names = (tree.nodes ?? []).map((node) => node.name?.value).filter(Boolean);
       console.log("ax names:", names.slice(0, 20).join(" | "));
       assert.ok(
         names.some((name) => name === "Harbour tree"),
@@ -62,6 +62,26 @@ part("parity input", async ({ run, ui, step }) => {
         "the video in picture-in-picture",
       );
       await web.evaluate(() => document.exitPictureInPicture());
+    });
+
+    await step("the page can take media keys through the media session", async () => {
+      const web = await run.app.page((p) => p.url() === site.at("/pip"), "the video page");
+      const able = await web.evaluate(() => "mediaSession" in navigator);
+      assert.equal(able, true, "the media session is missing");
+      await web.evaluate(() => {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: "Harbour" });
+        navigator.mediaSession.playbackState = "playing";
+      });
+    });
+
+    await step("Inspect opens the page's own tools in this build", async () => {
+      const web = await ui.go(site.at("/tree"));
+      await web.locator("h1").click({ button: "right" });
+      await ui.page().getByRole("menuitem", { name: "Inspect" }).click();
+      await until(async () => {
+        const pages = await run.app.pagesNow();
+        return pages.some((p) => /devtools/i.test(p.url()));
+      }, "the Inspect window");
     });
   } finally {
     site.close();

@@ -1,8 +1,8 @@
 // Spell checking on a page: a misspelt word, the right-click menu, a suggestion.
 import assert from "node:assert/strict";
 import { until } from "./app.mjs";
-import { part } from "./part.mjs";
 import { paritySite } from "./parity-site.mjs";
+import { part } from "./part.mjs";
 
 part("parity spell", async ({ run, ui, step }) => {
   const site = await paritySite();
@@ -10,6 +10,8 @@ part("parity spell", async ({ run, ui, step }) => {
   try {
     await step("a misspelt word offers a correction", async () => {
       await run.start({ agent: false });
+      await run.app.openSample();
+      await ui.page().locator("#nagi-address").waitFor();
       const web = await ui.go(site.at("/spell"));
       await web.locator("#words").click();
       await web.locator("#words").fill("recieve");
@@ -23,12 +25,12 @@ part("parity spell", async ({ run, ui, step }) => {
       console.log("spell menu:", labels.join(" | "));
       const offered = labels.some((label) => /receive|relieve|believe/i.test(label));
       const named = labels.some((label) => /spell|dictionary|add to/i.test(label));
-      assert.ok(
-        offered || named,
-        `the menu has no spelling row: ${labels.join(" | ")}`,
-      );
+      assert.ok(offered || named, `the menu has no spelling row: ${labels.join(" | ")}`);
       if (offered) {
-        await menu.getByRole("menuitem", { name: /receive/i }).first().click();
+        await menu
+          .getByRole("menuitem", { name: /receive/i })
+          .first()
+          .click();
         await until(
           async () => (await web.locator("#words").inputValue()) === "receive",
           "the corrected word",
