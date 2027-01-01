@@ -24,6 +24,7 @@ await Promise.all([
   import("./StartResearch"),
 ]);
 const { openWorkspace, session, setSession } = await import("../../lib/app-state");
+const { dayOf } = await import("./RecentConversations");
 const { draft, openThread, refreshList, threadId } = await import("../conversation/state");
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -197,7 +198,7 @@ describe("copying, moving and starting something from it", () => {
 });
 
 describe("the list under the name of a conversation", () => {
-  it("has the recent ones of this mode, finds the others, and leads to all of them", async () => {
+  it("is the history of this mode by day, finds the others, and shows them right there", async () => {
     await open();
     const id = talk("Why tides differ", "browse");
     talk("Another page", "browse");
@@ -205,23 +206,30 @@ describe("the list under the name of a conversation", () => {
     talk("From before", null);
     await beside(id);
     fireEvent.click(button("Why tides differ"));
-    const list = within(await screen.findByRole("dialog", { name: "Conversations" }));
+    const list = within(await screen.findByRole("dialog", { name: "Chat history" }));
     await list.findByRole("button", { name: "Another page" });
     expect(list.queryByRole("button", { name: "Fix the bound" })).toBeNull();
-    expect(
-      within(list.getByRole("list", { name: "Earlier conversations" })).getByTitle("From before"),
-    ).toBeTruthy();
-    const field = list.getByRole("textbox", { name: "Search all conversations" });
+    expect(list.getByTitle("From before")).toBeTruthy();
+    const field = list.getByRole("textbox", { name: "Search all chats" });
     fireEvent.input(field, { target: { value: "bound" } });
     const hit = await list.findByRole("button", { name: "Fix the bound" });
     expect(within(hit).getByTitle("From Build")).toBeTruthy();
     fireEvent.keyDown(field, { key: "Escape" });
     expect((field as HTMLInputElement).value).toBe("");
-    fireEvent.click(list.getByRole("button", { name: "All conversations" }));
-    await waitFor(() => expect(session.layout).toBe("build"));
-    expect(screen.getByRole("button", { name: /Show: All/ })).toBeTruthy();
-    // Build's own choice is still there for the next time.
-    expect(session.talks.build.filter).toBe("mode");
+    fireEvent.click(list.getByRole("button", { name: "Show 1 more from Build" }));
+    const built = await list.findByRole("button", { name: "Fix the bound" });
+    expect(within(built).getByTitle("From Build")).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Only chats from Browse" }));
+    expect(list.queryByRole("button", { name: "Fix the bound" })).toBeNull();
+    expect(session.layout).toBe("browse");
+  });
+
+  it("puts each conversation under its day", () => {
+    const now = new Date(2027, 0, 20, 0, 30).getTime();
+    const at = (day: number, hour = 12) => dayOf(new Date(2027, 0, day, hour).getTime(), now);
+    expect([at(20, 0), at(19, 23), at(18), at(13), at(12), at(-20)]).toEqual([
+      ...["Today", "Yesterday", "Last 7 days", "Last 7 days", "Last 30 days", "Older"],
+    ]);
   });
 
   it("opens one, and closes with Escape", async () => {
@@ -230,14 +238,14 @@ describe("the list under the name of a conversation", () => {
     const other = talk("Another page", "browse");
     await beside(id);
     fireEvent.click(button("Why tides differ"));
-    fireEvent.keyDown(await screen.findByRole("textbox", { name: "Search all conversations" }), {
+    fireEvent.keyDown(await screen.findByRole("textbox", { name: "Search all chats" }), {
       key: "Escape",
     });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Conversations" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat history" })).toBeNull());
     expect(document.activeElement).toBe(button("Why tides differ"));
     fireEvent.click(button("Why tides differ"));
     fireEvent.click(await screen.findByRole("button", { name: "Another page" }));
     await waitFor(() => expect(threadId()).toBe(other));
-    expect(screen.queryByRole("dialog", { name: "Conversations" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Chat history" })).toBeNull();
   });
 });

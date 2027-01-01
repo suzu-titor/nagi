@@ -4,7 +4,27 @@
  * group's heading inside its category. A section needs nothing else to be found.
  */
 
+/** Whether the text has a word that begins like this. A number has to be the whole number. */
+const has = (text: string, word: string) => {
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    const starts = !/[\p{L}\p{N}]/u.test(text[at - 1] ?? " ") || !/^[\p{L}\p{N}]/u.test(word);
+    if (starts && !(/^\d+$/.test(word) && /\d/.test(text[at + word.length] ?? " "))) return true;
+  }
+  return false;
+};
+
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Where to begin: "mode 1" also finds what is said of a model on 1 May, but means its own row. */
+export function bestOf(hits: readonly HTMLElement[], query: string): number {
+  const phrase = plain(query).trim().replace(/\s+/g, " ");
+  const named = (row: HTMLElement) =>
+    has(
+      plain(row.querySelector(".st-name > :not(p)")?.textContent ?? row.textContent ?? ""),
+      phrase,
+    );
+  return Math.max(0, hits.findIndex(named));
+}
 
 /** Marks every row that has all the words, with `data-hit`, and returns them in order. */
 export function markMatches(root: HTMLElement, query: string): HTMLElement[] {
@@ -19,7 +39,7 @@ export function markMatches(root: HTMLElement, query: string): HTMLElement[] {
         row.closest("[data-category]")?.getAttribute("aria-label"),
       ].join(" "),
     );
-    const hit = words.length > 0 && words.every((word) => text.includes(word));
+    const hit = words.length > 0 && words.every((word) => has(text, word));
     row.toggleAttribute("data-hit", hit);
     if (hit) hits.push(row);
   }

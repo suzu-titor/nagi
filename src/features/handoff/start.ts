@@ -18,14 +18,14 @@ import {
 import { shell } from "../conversation/page";
 import {
   canUse,
-  chosenEffort,
-  chosenModel,
   chosenProvider,
   conversation,
   draft,
   filed,
   loadProviders,
   patchDraft,
+  pickedEffort,
+  pickedModel,
   providers,
   refreshList,
   returnMessage,
@@ -130,7 +130,7 @@ export async function researchThis(run: AgentRun): Promise<void> {
     await startInquiry({
       ...{ from: open.id, workspaceId: here.id, text, topic: aimOf(text) },
       items: [...talk, ...mine, ...(into ? [] : rest)].slice(0, MAX_ATTACHMENTS),
-      who: { provider: using.id, model: chosenModel(), effort: chosenEffort() },
+      who: { provider: using.id, model: pickedModel(), effort: pickedEffort() },
       ...(into ? { into: { ...into } } : {}),
     });
   } catch (cause) {
@@ -173,7 +173,7 @@ function whoBuilds(): Handoff["detail"]["who"] {
   if (!using || why) throw new AppError("unavailable", why ?? unready("build"));
   // Whoever was picked for this very message.
   if (draft().mode === "build") {
-    return { provider: using.id, model: chosenModel(), effort: chosenEffort() };
+    return { provider: using.id, model: pickedModel(), effort: pickedEffort() };
   }
   const set = usual("build");
   const own = set.provider === using.id && using.models.some((m) => m.id === set.model);
@@ -337,7 +337,7 @@ export async function buildFromTalk(talk: { id: string; workspaceId: string }): 
 const whoAsks = (): Handoff["detail"]["who"] | null => {
   const using = chosenProvider();
   return using && whyNot(using, "ask") === null
-    ? { provider: using.id, model: chosenModel(), effort: chosenEffort() }
+    ? { provider: using.id, model: pickedModel(), effort: pickedEffort() }
     : null;
 };
 

@@ -4,6 +4,7 @@ import {
   createSignal,
   createUniqueId,
   For,
+  on,
   onCleanup,
   onMount,
   Show,
@@ -13,7 +14,7 @@ import { runtime, settings, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabRuntime } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { engineByKeyword, SEARCH, type SearchEngine, searchWith } from "../../lib/prefs/search";
-import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
+import { holdOverlay, Icon, IconButton, type IconName, play } from "../../ui";
 import { zoomed, zoomPage } from "../browser/zoom";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
@@ -29,6 +30,7 @@ import {
   type SuggestionPage,
 } from "./suggestions";
 import { arrangement } from "./view";
+import { frameState } from "./window-frame";
 
 const KIND_LABEL: Record<SuggestionKind, string> = {
   tab: "Open tab",
@@ -136,6 +138,14 @@ export function AddressField(props: {
   let field!: HTMLDivElement;
   let input!: HTMLInputElement;
   const listId = createUniqueId();
+  // A page that has just been kept: the star leaps a little. Another tab's is just there.
+  createEffect(
+    on([() => props.tab?.id, () => props.bookmarked], ([id, kept], before) => {
+      const star =
+        before?.[0] === id && !before?.[1] && kept && field.querySelector(".sh-star > *");
+      if (star) play(star, [{ scale: "1" }, { scale: "1.35" }, { scale: "1" }], "--t-side");
+    }),
+  );
   const [editing, setEditing] = createSignal(false);
   const [typed, setTyped] = createSignal(false);
   const [query, setQuery] = createSignal("");
@@ -187,7 +197,8 @@ export function AddressField(props: {
 
   const lookBack = (text: string) => {
     const mine = ++asked;
-    if (!text.trim() || !search().suggest.history) return void setVisited([]);
+    const kept = settings()?.privacy.history !== false && search().suggest.history;
+    if (!text.trim() || !kept) return void setVisited([]);
     void call("history_suggest", { query: text.trim(), limit: 8 })
       .then((found) => {
         if (mine !== asked) return;
@@ -264,6 +275,8 @@ export function AddressField(props: {
   /** While the page under this bar has a search field, this one steps back for it. */
   const beside = () =>
     props.page || props.coming || isPage() ? undefined : searchFieldFor(props.tab?.id);
+  /** While the new tab page is being changed its field takes nothing, and this one does. */
+  const ready = (to: HTMLInputElement | undefined) => (to?.closest("[inert]") ? undefined : to);
   const handOver = (to: HTMLInputElement) => {
     const chosen = engine();
     const words = chosen || (editing() && typed()) ? input.value : "";
@@ -277,9 +290,30 @@ export function AddressField(props: {
     if (chosen) put(`${chosen.keyword} `);
     if (words) put(words);
   };
+  /** What is selected here, while the field's own menu has the keyboard. */
+  let lent: [number, number] | null = null;
+  const inMenu = (at: EventTarget | null) => at instanceof Element && !!at.closest(".ui-menu");
+  const leave = () => {
+    setEditing(false);
+    added = null;
+    delete input.dataset.go;
+    // The field on the new tab page keeps its words, so it keeps their engine too.
+    if (!props.page) leaveKeyword();
+  };
+  /** The keyboard left the window with this field in use: to a page, or to another program. */
+  const [away, setAway] = createSignal(false);
+  createEffect(() => {
+    if (!away() || !frameState().focused) return;
+    // The window is in front, so soon after either the field has the keyboard back or a page has it.
+    const timer = setTimeout(() => {
+      setAway(false);
+      if (!document.hasFocus()) leave();
+    }, 250);
+    onCleanup(() => clearTimeout(timer));
+  });
   // A new tab that arrives takes what was already being typed for it.
   createEffect(() => {
-    const to = beside();
+    const to = ready(beside());
     if (to) queueMicrotask(() => document.activeElement === input && handOver(to));
   });
 
@@ -372,7 +406,14 @@ export function AddressField(props: {
         autocomplete="off"
         title={isPage() ? url() : undefined}
         onFocus={() => {
-          const to = beside();
+          if (away()) return void setAway(false);
+          if (lent) {
+            // Back from its own menu, with what was typed and chosen still there.
+            input.setSelectionRange(...lent);
+            lent = null;
+            return;
+          }
+          const to = ready(beside());
           if (to) return handOver(to);
           setEditing(true);
           if (!props.page) {
@@ -383,16 +424,24 @@ export function AddressField(props: {
           closeList();
           void loadSources();
         }}
-        onBlur={() => {
-          setEditing(false);
-          added = null;
-          delete input.dataset.go;
-          // The field on the new tab page keeps its words, so it keeps their engine too.
-          if (!props.page) leaveKeyword();
+        onBlur={(e) => {
           closeList();
+          if (document.activeElement === input) return setAway(true);
+          if (!inMenu(e.relatedTarget)) return leave();
+          lent = [input.selectionStart ?? 0, input.selectionEnd ?? 0];
+          const wait = () => {
+            if (!lent) return;
+            if (inMenu(document.activeElement)) return void setTimeout(wait, 80);
+            lent = null;
+            // Closed with a click elsewhere, the field is done with.
+            if (document.activeElement !== input) leave();
+          };
+          setTimeout(wait, 80);
         }}
         onInput={(e) => {
           const text = e.currentTarget.value;
+          // Whoever types here has the keyboard here, whatever the window has said meanwhile.
+          setAway(false);
           added = null;
           typing = !(e.inputType ?? "").startsWith("delete");
           // From "Paste and go" in the field's menu.
@@ -502,6 +551,7 @@ export function AddressField(props: {
       >
         <IconButton
           icon="star"
+          class="sh-star"
           filled={props.bookmarked}
           label={props.bookmarked ? "Remove bookmark" : "Bookmark this page"}
           onClick={() => props.onToggleBookmark()}

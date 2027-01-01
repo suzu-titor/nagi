@@ -2,7 +2,10 @@
  * Finding words on a page. The page's own browser does the searching and marks the places;
  * this keeps what each tab looks for and how far it has come.
  */
-import { createStore } from "solid-js/store";
+import { untrack } from "solid-js";
+import { createStore, produce } from "solid-js/store";
+import { runtime } from "../../lib/app-state";
+import type { TabRuntime } from "../../lib/contracts";
 import { call, on } from "../../lib/ipc";
 import { pageInSight } from "./on-screen";
 
@@ -90,10 +93,33 @@ export function closeFind(id: string, giveBack = true): void {
   if (giveBack) void call("browser_focus", { id }).catch(() => {});
 }
 
-/** The page has loaded: its marks are gone, and on another page so is the search. */
-export function pageLoaded(id: string, samePage: boolean): void {
-  if (!finds[id]) return;
-  if (samePage) search(id);
+/** A closed tab looks for nothing. */
+export function forgetFind(id: string): void {
+  clearTimeout(waiting.get(id));
+  waiting.delete(id);
+  began.delete(id);
+  if (finds[id]) setFinds(produce((all) => void Reflect.deleteProperty(all, id)));
+}
+
+const withoutPlace = (url: string | undefined) => url?.split("#")[0];
+/** The address that was searched, of tabs whose page is loading now. */
+const began = new Map<string, string | undefined>();
+/**
+ * Follows a tab whose words are looked for, on screen or not. Once a page has loaded its marks
+ * are gone, and on another page so is the search. Told before `runtime` changes.
+ */
+export function pageMoved(page: Pick<TabRuntime, "id" | "url" | "loading">): void {
+  const { id } = page;
+  if (!finds[id]) return void began.delete(id);
+  const was = untrack(() => runtime[id]);
+  if (page.loading) {
+    if (!began.has(id)) began.set(id, withoutPlace(was?.url));
+    return;
+  }
+  if (!began.has(id)) return;
+  const same = began.get(id) === withoutPlace(page.url);
+  began.delete(id);
+  if (same) search(id);
   else closeFind(id, false);
 }
 

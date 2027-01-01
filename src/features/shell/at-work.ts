@@ -10,11 +10,11 @@ import { call, on as hear } from "../../lib/ipc";
 import { shell } from "../conversation/page";
 import { stepWords } from "../conversation/steps";
 import { spaceOf } from "../spaces/state";
-import { buildWork, isInBuild, openThread } from "../t3";
+import { buildWork, isInBuild } from "../t3";
 import { continueIn, enterProject } from "./between";
 import { attempt } from "./data";
 import { lookupIn, workState } from "./lookups";
-import { goToLayout } from "./navigate";
+import { showInBuild } from "./navigate";
 import { rail, useRail } from "./rail";
 import { isWorking, STATE_WORD, type ThreadState, threadState } from "./threads";
 import type { ShellActions } from "./types";
@@ -72,6 +72,42 @@ export interface Background {
   finished: ThreadSummary[];
 }
 
+const DISMISSED = "nagi.dismissed";
+/** How many are remembered. What was put away longest ago is forgotten first. */
+const KEPT = 200;
+function remembered(): [string, number][] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DISMISSED) ?? "[]");
+    return Array.isArray(saved) ? saved.filter(Array.isArray).map(([id, at]) => [id, at]) : [];
+  } catch {
+    return [];
+  }
+}
+/** What the person put away without opening it, and how far it had got by then. */
+const [dismissed, setDismissed] = createSignal<ReadonlyMap<string, number>>(new Map(remembered()));
+
+/** Takes conversations out of the corner. They stay unread, and come back with their next news. */
+export function dismiss(threads: readonly ThreadSummary[]): void {
+  const next = new Map(dismissed());
+  for (const t of threads) {
+    next.delete(t.id);
+    next.set(t.id, t.activeAt);
+  }
+  const all = [...next].slice(-KEPT);
+  setDismissed(new Map(all));
+  try {
+    localStorage.setItem(DISMISSED, JSON.stringify(all));
+  } catch {
+    // It holds until Nagi closes.
+  }
+}
+/** Work that goes on, or that waits for a yes or no, cannot be put away. */
+export const canDismiss = (t: ThreadSummary): boolean => {
+  const state = workState(t);
+  return state !== "approval" && !isWorking(state);
+};
+const isDismissed = (t: ThreadSummary) => (dismissed().get(t.id) ?? -1) >= t.activeAt;
+
 const FINISHED: ThreadState[] = ["review", "done"];
 const STOPPED: ThreadState[] = ["failed", "cut"];
 
@@ -83,6 +119,7 @@ export function background(threads: readonly ThreadSummary[]): Background {
   const all: Background = { needs: [], running: [], stopped: [], finished: [] };
   for (const t of threads) {
     const state = workState(t);
+    if (isDismissed(t) && canDismiss(t)) continue;
     if (state === "approval" || (state === "question" && t.unread)) all.needs.push(t);
     else if (isWorking(state)) all.running.push(t);
     else if (!t.unread || t.archived) continue;
@@ -147,13 +184,13 @@ const placeOf = (t: ThreadSummary): Origin => t.origin ?? (t.mode === "build" ? 
 /** Goes to a conversation where it belongs. From another project there is a way back. */
 export function goTo(t: ThreadSummary, actions: Opens): void {
   if (isInBuild(t.id)) {
-    return void attempt("Couldn't open that conversation", async () => {
-      if (t.workspaceId) {
+    return void attempt("Couldn't open that conversation", () =>
+      showInBuild(t.id, () => {
+        if (!t.workspaceId) return;
         visit(t.workspaceId);
-        await enterProject(t, actions);
-      }
-      if (goToLayout("build")) await openThread(t.id);
-    });
+        return enterProject(t, actions);
+      }),
+    );
   }
   visit(t.workspaceId);
   const lookup = lookupIn(t.id);

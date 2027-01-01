@@ -21,6 +21,7 @@ import {
 } from "../../ui";
 import { BrowserPane } from "../browser/BrowserPane";
 import { attachContextMenu } from "../context-menu";
+import type { CategoryId, ViewId } from "../settings/state";
 import { CaptionButtons } from "../shell/CaptionButtons";
 import { SiteMark } from "../shell/SiteDialog";
 import { bindShortcuts, keysOf, runCombo } from "../shell/shortcuts";
@@ -88,6 +89,12 @@ function Tab(props: { page: PrivatePage }) {
   );
 }
 
+/** The settings, the history and the bookmarks are Nagi's, so its main window shows them. */
+const settingsOutside = (category?: CategoryId, view?: ViewId) =>
+  void call("window_hand", { mode: null, task: { kind: "settings", category, view } }).catch(() =>
+    showToast("Nagi's own window could not be reached.", { error: true }),
+  );
+
 export function Incognito() {
   useIncognitoTheme();
   useWindowFrame();
@@ -124,6 +131,7 @@ export function Incognito() {
     })),
     "separator",
     { label: "Find a command…", hint: keysOf("palette"), onSelect: () => setPalette(true) },
+    { label: "Settings", hint: keysOf("settings"), onSelect: () => settingsOutside() },
     { label: "Close window", onSelect: closeWindow },
   ];
   const commands = (): Command[] => [
@@ -136,6 +144,7 @@ export function Incognito() {
       { label: "New incognito window", keys: keysOf("incognito"), run: () => newIncognito() },
       { label: "Reopen closed tab", keys: keysOf("reopenTab"), run: reopen },
       ...(onPage() ? tools() : []),
+      { label: "Settings", keys: keysOf("settings"), run: () => settingsOutside() },
       { label: "Close window", run: closeWindow },
     ].map((c) => ({ ...c, id: c.label, group: "Actions" })),
   ];
@@ -161,6 +170,9 @@ export function Incognito() {
         ask: () => void showToast(NO_ASSISTANT),
         palette: () => setPalette((shown) => !shown),
         ...{ nextRegion: region, previousRegion: region },
+        settings: () => settingsOutside(),
+        history: () => settingsOutside("privacy", "history"),
+        bookmarks: () => settingsOutside("general", "bookmarks"),
       }),
     );
     const read = async () => setSettings(normalizeSettings(await call("settings_load")));

@@ -1,6 +1,7 @@
 import {
   type Accessor,
   createEffect,
+  createMemo,
   createSignal,
   type JSX,
   Match,
@@ -30,18 +31,18 @@ type Asked = Pick<AgentQuestion, "requestId"> & Pick<OpenQuestion, "service">;
 /** Answers for what waits in one place, each sent once. */
 export function useAnswers(waiting: Accessor<readonly Asked[]>) {
   const [settled, setSettled] = createSignal(false);
+  // As a memo, or looking at the same ones again would lock them again.
+  const which = createMemo(() =>
+    waiting()
+      .map((q) => q.requestId)
+      .join(),
+  );
   createEffect(
-    on(
-      () =>
-        waiting()
-          .map((q) => q.requestId)
-          .join(),
-      () => {
-        setSettled(false);
-        const wait = setTimeout(() => setSettled(true), SETTLE);
-        onCleanup(() => clearTimeout(wait));
-      },
-    ),
+    on(which, () => {
+      setSettled(false);
+      const wait = setTimeout(() => setSettled(true), SETTLE);
+      onCleanup(() => clearTimeout(wait));
+    }),
   );
   const [problem, setProblem] = createSignal<{ id: string; text: string } | null>(null);
   const [answering, setAnswering] = createSignal<ReadonlySet<string>>(new Set());

@@ -78,34 +78,55 @@ fn guarded(
 
 /// How long the interface gets to save before Nagi closes regardless.
 const CLOSE_LIMIT: Duration = Duration::from_secs(4);
+/// One that says it is saving still has the words, and asks the person itself if that takes long.
+const SAVE_LIMIT: Duration = Duration::from_secs(30);
 
-/// How often the window was asked to close, and whether it is closing now.
 #[derive(Default)]
-struct Closing(Mutex<(u32, bool)>);
+struct Close {
+    /// How often the window was asked to close.
+    attempt: u32,
+    under_way: bool,
+    /// The interface has heard of it, and saves.
+    saving: bool,
+}
+
+#[derive(Default)]
+struct Closing(Mutex<Close>);
 
 impl Closing {
-    fn lock(&self) -> MutexGuard<'_, (u32, bool)> {
+    fn lock(&self) -> MutexGuard<'_, Close> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// The number of this attempt. None if one is under way.
     fn begin(&self) -> Option<u32> {
         let mut now = self.lock();
-        if now.1 {
+        if now.under_way {
             return None;
         }
-        *now = (now.0.wrapping_add(1), true);
-        Some(now.0)
+        *now = Close {
+            attempt: now.attempt.wrapping_add(1),
+            under_way: true,
+            saving: false,
+        };
+        Some(now.attempt)
     }
     fn stay(&self) {
-        self.lock().1 = false;
+        self.lock().under_way = false;
     }
     fn finish(&self, attempt: u32) -> bool {
         let mut now = self.lock();
-        if *now != (attempt, true) {
+        if !now.under_way || now.attempt != attempt {
             return false;
         }
-        now.1 = false;
+        now.under_way = false;
         true
+    }
+    fn still(&self, attempt: u32) -> bool {
+        let now = self.lock();
+        now.under_way && now.attempt == attempt
+    }
+    fn saving(&self, attempt: u32) -> bool {
+        self.still(attempt) && self.lock().saving
     }
 }
 
@@ -199,6 +220,12 @@ fn start_again(app: AppHandle) -> ! {
     engine::start_again(&app)
 }
 
+/// The interface has heard that Nagi is to close, and saves.
+#[tauri::command]
+fn app_saving(closing: State<'_, Closing>) {
+    closing.lock().saving = true;
+}
+
 /// Something needs an answer first. The window closes when it is asked to again.
 #[tauri::command]
 fn app_stay(closing: State<'_, Closing>) {
@@ -237,8 +264,28 @@ pub fn side_job() -> bool {
     true
 }
 
+/// How many commands can be at work at once.
+const AT_WORK: usize = 32;
+
+/// Most commands wait for something: a page that loads, a picture of one, Git, another program.
+/// Each holds a thread for that long, and there are only as many as the PC has processors unless
+/// more are asked for. A few slow ones at once then held up all the others, such as the one that
+/// takes a page away when the mode changes.
+fn make_room() {
+    let made = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(AT_WORK)
+        .thread_name("nagi-command")
+        .enable_all()
+        .build();
+    if let Ok(runtime) = made {
+        // It is there for as long as Nagi runs.
+        tauri::async_runtime::set(Box::leak(Box::new(runtime)).handle().clone());
+    }
+}
+
 pub fn run() {
     LazyLock::force(&STARTED);
+    make_room();
     let mut builder = engine::builder().manage(users::Links::new());
     // A run with its own data folder is a separate copy, such as a test.
     if std::env::var_os("NAGI_DATA_DIR").is_none() {
@@ -265,6 +312,7 @@ pub fn run() {
             users::user_change,
             app_quit,
             app_stay,
+            app_saving,
             app_appearance,
             dictation::dictation_model,
             dictation::dictation_download,
@@ -539,6 +587,7 @@ pub fn run() {
             windowing::window_bars,
             windowing::window_open,
             windowing::window_leave,
+            windowing::window_saving,
             windowing::windows_home,
             windowing::window_bring_back,
             windowing::window_hand,
@@ -548,6 +597,7 @@ pub fn run() {
             windowing::carry_picture,
             windowing::carry_move,
             windowing::carry_cancel,
+            windowing::carry_pointer,
             windowing::carry_drop,
             keys::keys_forward,
             // The right click.
@@ -612,6 +662,8 @@ pub fn run() {
             frame::frame_corners,
             frame::frame_hole,
             frame::frame_under,
+            frame::frame_painted,
+            frame::frame_pointer,
             // The application rail.
             apps::apps_sync,
             apps::apps_open,
@@ -664,11 +716,14 @@ pub fn run() {
             t3::t3_bounds,
             t3::t3_hide,
             t3::t3_sidebar,
+            t3::t3_peek,
             t3::t3_snapshot,
             t3::t3_keepsake,
             t3::t3_reload,
             t3::t3_focus,
             t3::t3_look,
+            t3::t3_settings,
+            t3::t3_ready,
         ]))
         .setup(|app| {
             // NAGI_DATA_DIR lets tests and demos run without touching real data.
@@ -687,7 +742,6 @@ pub fn run() {
             let store = Store::open(&data.join("nagi.db"))?;
             checkpoint::remember_data(data.clone());
             agent::recover(&store)?;
-            let _ = uploads::tidy(&store);
             downloads::recover(&store)?;
             // Read preferences before any webview exists so hardware acceleration takes effect.
             let initial_prefs = prefs::Prefs::load(&store);
@@ -729,6 +783,7 @@ pub fn run() {
             passwords::follow(app.handle(), keeper);
 
             browser::start(app.handle().clone());
+            uploads::tidy_later(app.handle().clone());
             spaces::sweep(app.handle().clone());
             let window = WindowBuilder::new(app, MAIN_WINDOW)
                 .title("nagi")
@@ -755,6 +810,10 @@ pub fn run() {
                 let app = app_handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(CLOSE_LIMIT);
+                    let end = Instant::now() + SAVE_LIMIT;
+                    while app.state::<Closing>().saving(attempt) && Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
                     if app.state::<Closing>().finish(attempt) {
                         leave(&app);
                         app.exit(0);

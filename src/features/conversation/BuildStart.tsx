@@ -6,7 +6,7 @@ import { shell } from "./page";
 import { draft, focusComposer, newThread, patchDraft } from "./state";
 import { isUpload } from "./uploads";
 
-/** The words over a new message. The project in them is a button that changes it. */
+/** The words over a new message. The project below them is a button that changes it. */
 export function BuildStart() {
   const here = () => (workspace()?.path ? workspace() : undefined);
   const moveTo = async (project: NonNullable<ReturnType<typeof workspace>>) => {
@@ -43,9 +43,10 @@ export function BuildStart() {
     <div class="bc-start-wrap">
       <h2 class="bc-start">
         <Show when={here()} fallback={<>Build in {button("a project of yours")}</>}>
-          {(p) => <>What should we build in {button(p().name)}?</>}
+          What should change?
         </Show>
       </h2>
+      <Show when={here()}>{(p) => <p class="bc-start-in">in {button(p().name)}</p>}</Show>
       <Show when={!here()}>
         <div class="bc-start-actions">
           <Button icon="folderPlus" onClick={() => shell().openFolder()}>

@@ -191,19 +191,17 @@ pub(super) fn tool(w: &Webview, tool: trail::Tool) -> Result<()> {
 }
 
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
-    picture(w, "png")
-}
-pub(crate) fn keepsake(w: &Webview) -> Result<Option<String>> {
-    picture(w, "jpeg")
-}
-fn picture(w: &Webview, kind: &'static str) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     view::run(w, move |browser| {
-        view::picture(browser, kind, move |picture| {
+        view::picture(browser, "jpeg", move |picture| {
             let _ = tx.send(picture);
         });
     })?;
     Ok(rx.recv_timeout(Duration::from_millis(650)).ok().flatten())
+}
+
+pub(super) fn mute(w: &Webview, muted: bool) -> Result<()> {
+    view::run(w, move |browser| view::mute(browser, muted))
 }
 
 pub(super) fn suspend(
@@ -597,7 +595,10 @@ impl PageClient for Page {
         Some(RightClick::new(Arc::new(page)))
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.app))
+        Some(crate::downloads::handler(
+            &self.app,
+            &format!("tab-{}", self.id),
+        ))
     }
     fn find_handler(&self) -> Option<FindHandler> {
         Some(Found::new(self.app.clone(), self.id.clone()))

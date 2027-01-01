@@ -15,7 +15,9 @@ export function windowHandlers(): Handlers {
     frame_end_page_fullscreen: () => null,
     frame_corners: () => null,
     frame_hole: () => null,
+    frame_pointer: () => null,
     frame_under: () => false,
+    frame_painted: () => true,
     frame_action: ({ action }) => {
       if (action === "maximize") {
         state.maximized = !state.maximized;

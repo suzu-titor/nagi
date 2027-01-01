@@ -326,16 +326,11 @@ export function retryClone(
   startClone(job.url, job.parentPath, job.name, onReady, job.firstMessage);
 }
 
-/** "All conversations" shows them once. The filter the person chose is still there afterwards. */
-const [passing, setPassing] = createSignal<TalkFilter | null>(null);
-export const railFilter = (): TalkFilter => passing() ?? session.talks.build.filter;
+export const railFilter = (): TalkFilter => session.talks.build.filter;
 export function chooseFilter(filter: TalkFilter): void {
-  setPassing(null);
   setSession("talks", "build", "filter", filter);
   saveSession();
 }
-export const passAll = () => setPassing("all");
-export const endPassing = () => setPassing(null);
 
 /**
  * The modes in which a conversation of this project waits for the person, apart from the one

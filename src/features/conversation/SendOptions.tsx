@@ -4,7 +4,9 @@ import type { AgentProvider } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
 import { calledIn, itsDefault } from "../providers/names";
 import { newBuild } from "../t3";
+import { ProviderMark } from "./ProviderMark";
 import {
+  automatic,
   type Choice,
   type ChoicePatch,
   carryOn,
@@ -13,15 +15,18 @@ import {
   chosenModel,
   chosenProvider,
   continuedRun,
+  conversation,
   draft,
   effortsOf,
   fullName,
   helperLimits,
   helpersAtOnce,
   limitHelpers,
+  modelName,
   mostHelpers,
   patchDraft,
   permission,
+  pickedModel,
   providers,
   providersError,
   runs,
@@ -40,14 +45,27 @@ interface Elsewhere {
 /** More models than these get a menu of their own, so that every provider stays in sight. */
 const MOST_MODELS = 4;
 
+/** Where Nagi picks the model itself: for a question in Browse. */
+const chooses = (from: Choice) => from.mode === "ask" && conversation.mode === "browse";
+
 /** Every provider with its models, or with why it can't be used for this message. */
-export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuItem[] =>
-  (providers() ?? []).flatMap((p): MenuItem[] => {
+export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuItem[] => [
+  ...(chooses(at.from)
+    ? [
+        {
+          label: "Automatic",
+          checked: !!automatic(at.from),
+          hint: "Fast, smarter when needed",
+          onSelect: () => at.choose({ model: null, effort: null }),
+        },
+      ]
+    : []),
+  ...(providers() ?? []).flatMap((p): MenuItem[] => {
     const why = whyNot(p, at.from.mode);
     const current = chosenProvider(at.from)?.id === p.id;
     const item = (label: string, model: string | null) => ({
       label,
-      checked: current && chosenModel(at.from) === model,
+      checked: current && !automatic(at.from) && pickedModel(at.from) === model,
       onSelect: () => at.choose({ provider: p.id, model }),
     });
     const called = calledIn(p, at.from.mode);
@@ -56,69 +74,102 @@ export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuIt
     const picked = models.find((m) => m.checked)?.label;
     return [
       { heading: called },
-      item(itsDefault(p), null),
+      // In Browse, Automatic stands for all of these, unless there is nothing else to choose.
+      ...(chooses(at.from) && models.length ? [] : [item(itsDefault(p), null)]),
       ...(models.length > MOST_MODELS
         ? [{ label: "Another model", checked: !!picked, hint: picked, items: models }]
         : models),
     ];
-  });
+  }),
+];
 
 /** A build from Browse or Research starts a conversation of its own in the new Build. */
 const buildsThere = (mode: Choice["mode"]) =>
   mode === "build" && newBuild() && session.layout !== "build";
 
-/** Who answers, and with which model. Without `at`, for the open conversation. */
+/** How hard it thinks, as one row under the models. */
+const effortItems = (
+  efforts: string[],
+  now: string | null,
+  auto: boolean,
+  take: (one: string | null) => void,
+) =>
+  efforts.length === 0
+    ? []
+    : ([
+        "separator",
+        {
+          label: "Effort",
+          hint: now === null && auto ? "Automatic" : EFFORT(now),
+          items: [null, ...efforts].map((one) => ({
+            label: one === null && auto ? "Automatic" : EFFORT(one),
+            checked: now === one,
+            onSelect: () => take(one),
+          })),
+        },
+      ] satisfies MenuItem[]);
+
+/** Who answers, with which model and how hard it thinks. Without `at`, for the open conversation. */
 export function ProviderPicker(props: { at?: Elsewhere }) {
   const at = (): Elsewhere => props.at ?? { from: draft(), choose };
   const using = () => chosenProvider(at().from);
   const effort = () => chosenEffort(at().from);
+  const auto = () => automatic(at().from) !== null;
+  /** What was chosen, and not what Nagi picks with the model. */
+  const ownEffort = () =>
+    auto() ? (at().from.provider && at().from.effort ? effort() : null) : effort();
   /** The new Build decides that in its own conversation. */
   const efforts = () =>
     buildsThere(at().from.mode) ? [] : effortsOf(using(), chosenModel(at().from));
+  /** The logo says whose it is, so the name of the model is enough beside it. */
+  const short = (p: AgentProvider) =>
+    modelName(p.id, chosenModel(at().from)) ?? p.ownModel ?? calledIn(p, at().from.mode);
+  const said = () => {
+    const p = using();
+    if (!p) return undefined;
+    const who = fullName(p, chosenModel(at().from), at().from.mode);
+    const how = efforts().length && ownEffort() ? `${who}, ${EFFORT(ownEffort())} effort` : who;
+    return auto() ? `${how}, picked automatically` : how;
+  };
   return (
-    <>
-      <button
-        type="button"
-        class="cv-provider"
-        aria-haspopup="menu"
-        data-waiting={providers() ? undefined : ""}
-        disabled={!providers()}
-        onClick={(e) => openMenu(e.currentTarget, "Provider", providerItems(at()))}
+    <button
+      type="button"
+      class="cv-provider cv-who"
+      aria-haspopup="menu"
+      aria-label={said()}
+      title={said()}
+      data-waiting={providers() ? undefined : ""}
+      disabled={!providers()}
+      onClick={(e) =>
+        openMenu(e.currentTarget, "Provider", [
+          ...providerItems(at()),
+          ...effortItems(efforts(), ownEffort(), auto(), (one) => at().choose({ effort: one })),
+        ])
+      }
+    >
+      <Show
+        when={using()}
+        fallback={
+          <span>
+            {providers() ? "Provider" : providersError() ? "Unavailable" : "Finding assistants…"}
+          </span>
+        }
       >
-        <span>
-          {using()
-            ? fullName(using() as AgentProvider, chosenModel(at().from), at().from.mode)
-            : providers()
-              ? "Provider"
-              : providersError()
-                ? "Unavailable"
-                : "Finding assistants…"}
-        </span>
-        <Icon name="down" size={12} />
-      </button>
-      <Show when={efforts().length > 0}>
-        <button
-          type="button"
-          class="cv-provider cv-effort"
-          aria-haspopup="menu"
-          aria-label={`Effort: ${EFFORT(effort())}`}
-          title="How long it thinks before it answers"
-          onClick={(e) =>
-            openMenu(e.currentTarget, "Effort", [
-              { heading: "Effort" },
-              ...[null, ...efforts()].map((one) => ({
-                label: EFFORT(one),
-                checked: effort() === one,
-                onSelect: () => at().choose({ effort: one }),
-              })),
-            ])
-          }
-        >
-          <span>{effort() ? `${EFFORT(effort())} effort` : "Effort"}</span>
-          <Icon name="down" size={12} />
-        </button>
+        {(p) => (
+          <>
+            <ProviderMark id={p().id} />
+            <span>{short(p())}</span>
+            <Show when={efforts().length > 0 && ownEffort()}>
+              {(how) => <small>{EFFORT(how())}</small>}
+            </Show>
+            <Show when={auto() && !ownEffort()}>
+              <small>Auto</small>
+            </Show>
+          </>
+        )}
       </Show>
-    </>
+      <Icon name="down" size={12} />
+    </button>
   );
 }
 

@@ -33,6 +33,7 @@ import {
   spaces,
 } from "../spaces/state";
 import { newNote, openNote, openWall } from "../sticky";
+import { newBuild } from "../t3";
 import { showTasks, write } from "../tasks/state";
 import { openAside } from "../windows/carry";
 import { modeItems } from "../windows/ModeSwitch";
@@ -60,7 +61,9 @@ import {
 import {
   arrangement,
   closeTool,
+  fitsBeside,
   openTool,
+  pageBeside,
   setNarrowPane,
   setPanelOpen,
   showNotebook,
@@ -109,7 +112,16 @@ const pageCommands: Source = (shell) => [
       ]
     : []),
   ...(shell.building()
-    ? []
+    ? fitsBeside()
+      ? [
+          action(
+            "beside",
+            pageBeside() ? "Hide the page beside Build" : "Show a page beside Build",
+            shell.toggleBeside,
+            { icon: "split", keys: keysOf("split") },
+          ),
+        ]
+      : []
     : [
         action(
           "split",
@@ -171,6 +183,8 @@ const readingCommands: Source = (shell) => {
 
 /** Side panels in Browse and Research, tools in Build. */
 const surfaceCommands: Source = (shell) => {
+  // Build has a list of its own for its files, terminals and panels.
+  if (shell.building() && newBuild()) return [];
   if (shell.building()) {
     const f = frameOf();
     const open = session.buildTool;
@@ -333,10 +347,15 @@ const appCommands: Source = (shell) => [
         : [],
     ),
   ),
-  action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
-    icon: "rail",
-    keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
-  }),
+  shell.building() && newBuild()
+    ? action("rail", "Show or hide sidebar", shell.toggleRail, {
+        icon: "rail",
+        keys: keysOf("rail"),
+      })
+    : action("rail", shell.railOpen() ? "Hide sidebar" : "Show sidebar", shell.toggleRail, {
+        icon: "rail",
+        keys: shell.building() || arrangement().compact ? keysOf("rail") : undefined,
+      }),
   action("settings", "Settings", shell.openSettings, {
     icon: "settings",
     keys: keysOf("settings"),

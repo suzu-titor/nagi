@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { reconcile } from "solid-js/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  overlays,
   setSession,
   setSettings,
   setTabGroups,
@@ -156,6 +157,40 @@ describe("a compact sidebar", () => {
     toggleRail();
     await waitFor(() => expect(rail()).not.toBeNull());
     fireEvent.pointerDown(document.body);
+    expect(rail()).toBeNull();
+  });
+
+  const holes = () =>
+    calls.filter((c) => c.command === "frame_hole" && c.args.of === "sidebar").map((c) => c.args);
+
+  it("lies in an opening of the pages, which are not put away for it", async () => {
+    await open({ compact: true });
+    toggleRail();
+    await waitFor(() => expect(rail()).not.toBeNull());
+    expect(overlays()).toBe(0);
+    await waitFor(() => expect(holes().length).toBeGreaterThan(0));
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(holes().at(-1)?.hole).toBeNull());
+  });
+
+  it("comes out where the rail of apps stands at its edge, but not for an app", async () => {
+    await open({ compact: true, tabs: "right", sidebar: "right", apps: "right" });
+    const apps = document.querySelector(".ap-rail") as HTMLElement;
+    // Nothing has a size here, so the last pixels before the end are everywhere but far away.
+    const inside = { clientX: -100, bubbles: true };
+    fireEvent.pointerMove(within(apps).getAllByRole("button")[0] as HTMLElement, inside);
+    await new Promise((done) => setTimeout(done, 250));
+    expect(rail()).toBeNull();
+    fireEvent.pointerMove(apps, inside);
+    await waitFor(() => expect(rail()).not.toBeNull());
+    fireEvent.pointerMove(document.body, inside);
+    await waitFor(() => expect(rail()).toBeNull());
+  });
+
+  it("stays away for the rail of apps on the other side", async () => {
+    await open({ compact: true, apps: "right" });
+    fireEvent.pointerMove(document.querySelector(".ap-rail") as HTMLElement, { bubbles: true });
+    await new Promise((done) => setTimeout(done, 250));
     expect(rail()).toBeNull();
   });
 });

@@ -93,6 +93,8 @@ struct Page {
     woken: u64,
     /// Whether the last new window it asked for came from the person.
     by_person: bool,
+    /// It fell asleep with something written in it, which closing the page would lose.
+    written: bool,
 }
 
 impl Page {
@@ -281,6 +283,7 @@ fn destroy(app: &AppHandle, id: &str) {
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         let _ = w.close();
+        crate::downloads::lost(app, w.label());
     }
     if let Some(window) = app.get_window(&window_label(id)) {
         let _ = window.destroy();
@@ -306,6 +309,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         .browser_extensions_enabled(true)
         .focused(false)
         .scroll_bar_style(ScrollBarStyle::FluentOverlay)
+        .initialization_script(IN_USE)
         .on_navigation(|u| web_url(u.as_str()).is_ok())
         .on_new_window(move |url, features| {
             new_window(&popup_app, &popup_id, instance, url, features)
@@ -332,6 +336,7 @@ fn create(app: &AppHandle, id: &str) -> Result<Webview> {
         hidden: Some(Instant::now()),
         woken: 0,
         by_person: false,
+        written: false,
     };
     // Chromium's page is on its way before this has a view of it.
     if engine::CHROMIUM {
@@ -486,11 +491,91 @@ fn watch(app: &AppHandle) {
     });
 }
 
+/// Notes in an app's page whether it uses the camera, the microphone or the screen, as a silent call
+/// does, and whether the person has written something.
+const IN_USE: &str = r#"(() => {
+  let written = false;
+  const note = () => { written = true };
+  // What is typed in a frame, such as an editor from elsewhere, cannot be seen from here.
+  window.addEventListener('blur', () => {
+    if (document.activeElement?.tagName === 'IFRAME') note();
+  });
+  addEventListener('input', note, true);
+  addEventListener('change', note, true);
+  const tracks = new Set();
+  const capture = () =>
+    [...tracks].some(t => t.readyState === 'live') ||
+    [...document.querySelectorAll('video,audio')].some(e => e.srcObject?.active);
+  Object.defineProperty(window, '__nagiInUse', { get: () => ({ capture: capture(), written }) });
+  const devices = navigator.mediaDevices;
+  for (const method of ['getUserMedia', 'getDisplayMedia']) {
+    if (!devices?.[method]) continue;
+    const request = devices[method].bind(devices);
+    devices[method] = async (...args) => {
+      const stream = await request(...args);
+      for (const t of stream.getTracks()) tracks.add(t);
+      return stream;
+    };
+  }
+})()"#;
+
+/// What the page says of itself: whether it captures, and whether something is written in it. One
+/// that does not answer is left alone.
+fn in_use(app: &AppHandle, id: &str) -> Option<(bool, bool)> {
+    let limit = Duration::from_millis(1200);
+    let said = browser::script_with_limit(&view(app, id).ok()?, "window.__nagiInUse", limit, 1024);
+    let said = said.ok()?;
+    // A page that is not one of the web, such as a PDF, has nothing to say.
+    let is = |what: &str| said.get(what).and_then(Value::as_bool).unwrap_or(false);
+    Some((is("capture"), is("written")))
+}
+
 fn settle(app: &AppHandle, limits: (Duration, Duration)) {
     let apps = app.state::<SideApps>();
-    let _gate = lock(&apps.gate);
+    let due: Vec<_> = {
+        let _gate = lock(&apps.gate);
+        due(app, limits)
+    };
+    for (id, instance, woken, what, asleep) in due {
+        // Asked without the gate, so nothing waits for a page that is slow to answer.
+        let written = if asleep {
+            lock(&apps.pages).get(&id).is_some_and(|p| p.written)
+        } else {
+            match in_use(app, &id) {
+                Some((false, written)) => written,
+                _ => continue,
+            }
+        };
+        let _gate = lock(&apps.gate);
+        // Opened again meanwhile, or another page by now.
+        let same = lock(&apps.pages)
+            .get(&id)
+            .is_some_and(|p| p.instance == instance && p.woken == woken && p.hidden.is_some());
+        if !same {
+            continue;
+        }
+        // What it still downloads would end with it.
+        let closes = what == Rest::Close && !written && !crate::downloads::holds(&label(&id));
+        if closes {
+            let at = state_of(app, &id).url;
+            lock(&apps.left_at).insert(id.clone(), at);
+            destroy(app, &id);
+        } else if !asleep {
+            update(app, &id, instance, |p| p.written = written);
+            if let Ok(w) = view(app, &id) {
+                native::suspend(&w, app, &id, instance, woken);
+            }
+        }
+    }
+}
+
+type Due = (String, u64, u64, Rest, bool);
+/// The pages that have been out of sight for long enough.
+fn due(app: &AppHandle, limits: (Duration, Duration)) -> Vec<Due> {
+    let apps = app.state::<SideApps>();
     let entries = lock(&apps.entries).clone();
-    let due: Vec<_> = lock(&apps.pages)
+    let pages = lock(&apps.pages);
+    pages
         .iter()
         .map(|(id, page)| {
             let stays = entries.get(id).is_none_or(|e| e.background)
@@ -498,24 +583,20 @@ fn settle(app: &AppHandle, limits: (Duration, Duration)) {
                 || page.state.popped;
             let hidden = page.hidden.map(|since| since.elapsed());
             let what = rest(hidden, stays, page.state.asleep, limits);
-            (id.clone(), page.instance, page.woken, what)
+            let asleep = page.state.asleep;
+            (id.clone(), page.instance, page.woken, what, asleep)
         })
-        .collect();
-    for (id, instance, woken, what) in due {
-        match what {
-            Rest::Awake => {}
-            Rest::Sleep => {
-                if let Ok(w) = view(app, &id) {
-                    native::suspend(&w, app, &id, instance, woken);
-                }
-            }
-            Rest::Close => {
-                let at = state_of(app, &id).url;
-                lock(&apps.left_at).insert(id.clone(), at);
-                destroy(app, &id);
-            }
-        }
-    }
+        .filter(|(_, _, _, what, _)| *what != Rest::Awake)
+        .collect()
+}
+
+/// The window an app has for itself, while it has one.
+#[cfg(windows)]
+pub(crate) fn own_window(app: &AppHandle, id: &str) -> Option<tauri::Window> {
+    state_of(app, id)
+        .popped
+        .then(|| app.get_window(&window_label(id)))
+        .flatten()
 }
 
 #[tauri::command(async)]
@@ -575,7 +656,7 @@ pub fn apps_open(app: AppHandle, id: String, bounds: Bounds, under: Option<bool>
     wake(&app, &id, &w)?;
     w.set_bounds(placed(bounds, state_of(&app, &id).ready)?)?;
     if under == Some(true) {
-        crate::frame::frame_under(app.clone(), id.clone(), true);
+        crate::frame::slide_under(app.clone(), id.clone(), true);
     } else {
         // Before the page, which would otherwise be square for a moment.
         crate::frame::fit_corners(&app, &id);
@@ -850,6 +931,7 @@ mod tests {
             hidden: long_ago,
             woken: 0,
             by_person: false,
+            written: false,
         };
         page.sounds(true);
         assert_eq!(page.hidden, long_ago, "starting to play changes nothing");

@@ -45,6 +45,18 @@ import { focusedTabId } from "./view";
 /** Between two tabs along the top. */
 export const GAP = 4;
 const DRAG_START = 5;
+/** So near an end of the list, a tab that is dragged takes the list along. */
+const EDGE = 26;
+/** What a list scrolls in, if it is longer than its place. */
+function scrollerOf(list: HTMLElement): HTMLElement | null {
+  for (let at: HTMLElement | null = list; at; at = at.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(at);
+    const [x, y] = [at.scrollWidth - at.clientWidth, at.scrollHeight - at.clientHeight];
+    if ((x > 1 && /auto|scroll/.test(overflowX)) || (y > 1 && /auto|scroll/.test(overflowY)))
+      return at;
+  }
+  return null;
+}
 /** This far beside the list a tab comes out of the window. */
 const TEAR = 30;
 /** The least a tab along the top keeps its title in, as arrangement.css draws it. */
@@ -96,11 +108,13 @@ export function TabList(props: {
     props.across ? e.ctrlKey && e.shiftKey : e.altKey && !e.ctrlKey;
   const chord = () => (props.across ? "Ctrl+Shift+" : "Alt+");
   useGlide(() => list, focusedTabId, ".sb-row[data-current]");
-  useListMotion(() => list);
+  useListMotion(() => list, { across: () => props.across === true, leaving: true });
   // The strip along the top does this itself, once it knows its own width.
   createEffect(
-    on([() => keys().length, focusedTabId], () => {
+    on([() => keys().length, focusedTabId], ([count, id], before) => {
       if (props.across) return;
+      // One that goes elsewhere in the list is no reason to leave the place looked at.
+      if (before && before[1] === id && count <= before[0]) return;
       queueMicrotask(() =>
         list?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" }),
       );
@@ -125,7 +139,8 @@ export function TabList(props: {
   /** The tab that is out of the window now, under the pointer. */
   const [out, setOut] = createSignal<string | null>(null);
   const extentsNow = (): Extent[] =>
-    [...list.children].map((li) => {
+    // Without one that was closed and is still fading.
+    [...list.querySelectorAll(":scope > :not([data-leaving])")].map((li) => {
       const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = li as HTMLElement;
       return props.across
         ? { start: offsetLeft, size: offsetWidth }
@@ -179,7 +194,38 @@ export function TabList(props: {
     if (e.button !== 0) return;
     const row = e.currentTarget;
     const axis = props.across ? "clientX" : "clientY";
-    const from = e[axis];
+    const start = e[axis];
+    /** What the list scrolls in, how far it can go, and where it was. */
+    const box = scrollerOf(list);
+    const scrolled = () => (box ? (props.across ? box.scrollLeft : box.scrollTop) : 0);
+    const least = scrolled();
+    const most = box
+      ? props.across
+        ? box.scrollWidth - box.clientWidth
+        : box.scrollHeight - box.clientHeight
+      : 0;
+    let last: PointerEvent | null = null;
+    let edging = 0;
+    /** Held near an end of a long list, it goes on that way. */
+    const edge = () => {
+      edging = 0;
+      if (!box || !last || !dragged || carried || target()) return;
+      const seen = box.getBoundingClientRect();
+      const [near, far] = props.across ? [seen.left, seen.right] : [seen.top, seen.bottom];
+      const into = Math.min(0, last[axis] - near - EDGE) + Math.max(0, last[axis] - far + EDGE);
+      if (!into) return;
+      const to = Math.max(
+        0,
+        Math.min(most, scrolled() + Math.sign(into) * Math.min(14, 2 + Math.abs(into) / 3)),
+      );
+      if (to === scrolled()) return;
+      if (props.across) box.scrollLeft = to;
+      else box.scrollTop = to;
+      onMove(last);
+    };
+    const onScroll = () => {
+      if (last && dragged && !edging) onMove(last);
+    };
     let extents: Extent[] = [];
     let carried: Carry | null = null;
     /** How far beside the list, or past the edge of the window, the pointer is. */
@@ -194,7 +240,9 @@ export function TabList(props: {
       return Math.max(across, past);
     };
     const onMove = (m: PointerEvent) => {
-      const by = m[axis] - from;
+      last = m;
+      if (!edging && box) edging = requestAnimationFrame(edge);
+      const by = m[axis] - start + scrolled() - least;
       const tab = tabs.find((t) => t.id === key);
       const pulled = tab ? beside(m) : 0;
       if (!dragged && Math.abs(by) < DRAG_START && pulled <= 0) return;
@@ -232,11 +280,14 @@ export function TabList(props: {
       carried = null;
       setOut(null);
       const at = keys().indexOf(key);
-      const shifts = lines().map((_, i) => (i === at ? m[axis] - from : 0));
+      const shifts = lines().map((_, i) => (i === at ? m[axis] - start + scrolled() - least : 0));
       setDrag({ key, drop: { shifts, group: null, result: null } });
       return true;
     };
     const end = (m: PointerEvent | null) => {
+      cancelAnimationFrame(edging);
+      last = null;
+      box?.removeEventListener("scroll", onScroll);
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", end);
       removeEventListener("pointercancel", end);
@@ -268,6 +319,7 @@ export function TabList(props: {
     };
     // Pulled straight out, the pointer leaves the row before the row has hold of it.
     addEventListener("pointermove", onMove);
+    box?.addEventListener("scroll", onScroll);
     addEventListener("pointerup", end);
     addEventListener("pointercancel", end);
     addEventListener("keydown", giveUp, true);
@@ -288,7 +340,7 @@ export function TabList(props: {
   const key = (e: KeyboardEvent, tab: Tab) => {
     const by = e.key === way().on ? 1 : e.key === way().back ? -1 : 0;
     if (by && moves(e)) move(tab.id, tabTitle(tab), step(tab, by));
-    else if (e.key === "Delete") close(tab);
+    else if (e.key === "Delete") closeHere(tab);
     else if (!walk(e, tab.id)) return;
     e.preventDefault();
   };
@@ -302,6 +354,12 @@ export function TabList(props: {
   };
   const close = (tab: Tab) =>
     void attempt("Couldn't close that tab", () => props.actions.closeTab(tab.id));
+  /** Closed with the keyboard, which stays in the list on the row that takes its place. */
+  const closeHere = (tab: Tab) => {
+    const at = keys().indexOf(tab.id);
+    close(tab);
+    queueMicrotask(() => focusRow(keys()[Math.min(at, keys().length - 1)]));
+  };
 
   const menu = (at: MouseEvent, tab: Tab) => {
     const pin = props.actions.setTabPinned;
@@ -386,6 +444,8 @@ export function TabList(props: {
           title={tabTitle(tab)}
           onPointerDown={(e) => startDrag(e, tab.id, tabTitle(tab))}
           onClick={() => !dragged && props.onSelect(tab.id)}
+          // In a list that scrolls, Windows would begin to scroll with the wheel's press.
+          onMouseDown={(e) => e.button === 1 && e.preventDefault()}
           onAuxClick={(e) => e.button === 1 && close(tab)}
           onContextMenu={(e) => menu(e, tab)}
           onKeyDown={(e) => key(e, tab)}

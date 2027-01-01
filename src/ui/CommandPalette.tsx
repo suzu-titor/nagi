@@ -9,7 +9,7 @@ import {
   Show,
 } from "solid-js";
 import { Icon, type IconName } from "./Icon";
-import { leave } from "./motion";
+import { comesBack, leave } from "./motion";
 import { holdOverlay } from "./overlay";
 
 export interface Command {
@@ -83,6 +83,7 @@ function Surface(props: PaletteProps) {
 
   onCleanup(() => leave(root, { opacity: 0, translate: "0 -4px" }, { overlay: true }));
   onMount(() => {
+    comesBack(root);
     root.showModal();
     root.querySelector("input")?.focus();
   });

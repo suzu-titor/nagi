@@ -171,7 +171,8 @@ part("users", async ({ run, docs, step, ui }) => {
       assert.equal(await page.evaluate(() => document.activeElement.textContent), "Me");
       await page.keyboard.press("ArrowDown");
       assert.equal(await page.evaluate(() => document.activeElement.textContent), "Avery");
-      await follow(avery, () => page.keyboard.press("Enter"), ".sh");
+      // The window can be gone before the press is answered.
+      await follow(avery, () => page.keyboard.press("Enter").catch(() => {}), ".sh");
       const urls = async () => {
         const all = await invoke("workspace_list");
         const tabs = await Promise.all(all.map((w) => invoke("tab_list", { workspaceId: w.id })));

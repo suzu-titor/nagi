@@ -6,7 +6,46 @@
   display: flex;
   min-height: 0;
   margin: 0 0 calc(-1 * var(--desk)) calc(-1 * var(--desk));
-  outline: none;
+}
+/* A page of the browser next to it. Its tabs stand over it, as they do along the top in Browse. */
+.t3-row {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.t3-row[data-sidebar="right"] {
+  flex-direction: row-reverse;
+}
+.t3-beside {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.t3-beside > .sh-strip {
+  position: static;
+  flex: none;
+  padding: 0 0 4px;
+}
+.t3-beside > .sheet {
+  min-height: 0;
+}
+/* Which project it is, is said by the list in Build. */
+.t3-beside .pj-chip {
+  display: none;
+}
+.sh[data-page-fullscreen] :is(.t3-page, .t3-beside > .sh-strip) {
+  display: none;
+}
+/* The frame has no margin then. With one taken off, the page would begin outside the window. */
+:root[data-fullscreen] .t3-page {
+  --desk: 0px;
+}
+/* What stands at the window's edge is not covered. */
+.t3-page[data-left] {
+  margin-left: 0;
+}
+.t3-page[data-sidebar="right"]:not([data-right]) {
+  margin-right: calc(-1 * var(--desk));
 }
 .t3-page > * {
   flex: 1;
@@ -18,6 +57,9 @@
   display: flex;
   background: var(--chrome);
 }
+.t3-page[data-sidebar="right"] .t3-frame {
+  flex-direction: row-reverse;
+}
 .t3-side {
   flex: none;
   display: flex;
@@ -26,12 +68,51 @@
   width: 256px;
   padding: 8px;
 }
+/* What Build looked like when it was left has its list in it, and comes over what stands in for it. */
+.t3-page .browser-pane > img {
+  z-index: 2;
+}
+/* The sidebar was out in the mode before, and the list is going to be there: see `ui-drawer`. */
+.t3-side[data-over] {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 0;
+  background: var(--chrome);
+  .t3-page[data-sidebar="right"] & {
+    inset: 0 0 0 auto;
+  }
+}
+.t3-side[data-over]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 8px;
+  left: 100%;
+  width: var(--radius-sheet);
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+  corner-shape: superellipse(1.4);
+  box-shadow: 0 0 0 var(--radius-sheet) var(--chrome);
+  clip-path: inset(0 0 -4px);
+  .t3-page[data-sidebar="right"] & {
+    right: 100%;
+    left: auto;
+    border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
+  }
+}
 .t3-sheet {
   flex: 1;
   display: grid;
   place-items: center;
   min-width: 0;
   margin-bottom: 8px;
+  /* As in `look.css`, whether the sidebar is on that side or not there at all. */
+  .t3-page[data-sidebar="right"]:not([data-left]) &,
+  .t3-page:not([data-left]) [data-hides] & {
+    margin-left: 8px;
+  }
+  .t3-page[data-sidebar="right"]:not([data-right]) [data-hides] & {
+    margin-right: 8px;
+  }
   border-radius: var(--radius-sheet);
   corner-shape: superellipse(1.4);
   background: var(--surface);

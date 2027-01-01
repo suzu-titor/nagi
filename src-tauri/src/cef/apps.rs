@@ -255,7 +255,7 @@ impl PageClient for Side {
         })))
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.app))
+        Some(crate::downloads::handler(&self.app, &label(&self.id)))
     }
     fn permission_handler(&self) -> Option<PermissionHandler> {
         let (app, id, instance) = (self.app.clone(), self.id.clone(), self.instance);
@@ -360,6 +360,7 @@ impl PageClient for SignIn {
         mist::closed(browser);
         crate::site::left(browser);
         crate::shield::forget_in(&self.app, &self.id);
+        crate::downloads::lost(&self.app, &self.id);
     }
     fn before_page(&self, browser: &cef::Browser, url: &str) {
         crate::site::left(browser);
@@ -372,7 +373,7 @@ impl PageClient for SignIn {
         mist::request(&self.app, &self.id, asked)
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.app))
+        Some(crate::downloads::handler(&self.app, &self.id))
     }
     fn permission_handler(&self) -> Option<PermissionHandler> {
         Some(crate::site::permissions(&self.app, |_, _| Rule::Chromium))

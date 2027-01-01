@@ -153,6 +153,41 @@ pub fn pressed(key: u32) -> Option<String> {
     combo_name(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
 }
 
+/// The key that a US keyboard has in the same place, for those that move with the layout. Plus and
+/// minus are meant wherever they are, and so are letters and digits.
+fn by_place(key: u32, scan: u32) -> u32 {
+    if !matches!(key, 0xba | 0xbc | 0xbe..=0xc0 | 0xdb..=0xdf | 0xe2) {
+        return key;
+    }
+    match scan {
+        0x0c => 0xbd,
+        0x0d => 0xbb,
+        0x1a => 0xdb,
+        0x1b => 0xdd,
+        0x27 => 0xba,
+        0x28 => 0xde,
+        0x29 => 0xc0,
+        0x2b => 0xdc,
+        0x33 => 0xbc,
+        0x34 => 0xbe,
+        0x35 => 0xbf,
+        _ => key,
+    }
+}
+
+/// The key pressed on a page, as `combo_name` takes it.
+#[cfg(all(windows, not(feature = "cef")))]
+pub fn key_of(
+    args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2AcceleratorKeyPressedEventArgs,
+) -> windows::core::Result<u32> {
+    let (mut key, mut place) = (0, Default::default());
+    unsafe {
+        args.VirtualKey(&mut key)?;
+        args.PhysicalKeyStatus(&mut place)?;
+    }
+    Ok(by_place(key, place.ScanCode))
+}
+
 /// Names a key press as the interface does, such as "ctrl+shift+t".
 pub fn combo_name(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
     let name: String = match key {
@@ -246,6 +281,16 @@ mod tests {
             None,
             "Ctrl alone is no combo"
         );
+    }
+
+    #[test]
+    fn a_key_that_moves_with_the_layout_is_known_by_its_place() {
+        let german = |key, scan| combo_name(by_place(key, scan), true, false, false);
+        assert_eq!(german(0xbf, 0x2b).as_deref(), Some("ctrl+\\"), "#");
+        assert_eq!(german(0xdc, 0x29).as_deref(), Some("ctrl+`"), "^");
+        assert_eq!(german(0xbd, 0x35).as_deref(), Some("ctrl+-"));
+        assert_eq!(german(0xbb, 0x1b).as_deref(), Some("ctrl+="));
+        assert_eq!(german(0x5a, 0x15).as_deref(), Some("ctrl+z"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ it is in the repository.
 | ------------- | -------------------------------------------------------------------------- |
 | `source.json` | The upstream commit, and the Node and pnpm versions it is built with       |
 | `patches/`    | Our changes, applied in the order of their names                           |
+| `fonts/`      | Newsreader for what Build asks first, copied in beside the patches         |
 | `names.mjs`   | The rule by which sentences say Nagi instead of T3 Code. Credits stay      |
 | `build.mjs`   | Gets the commit, applies all this, builds, and lays out `src-tauri/t3code` |
 

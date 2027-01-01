@@ -1,8 +1,9 @@
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
+import { session } from "../../lib/app-state";
 import type { ContextAttachment } from "../../lib/contracts";
 import { AppError } from "../../lib/ipc";
-import { isMain } from "../../lib/windows";
+import { isAway, isMain } from "../../lib/windows";
 import { Button, Dialog, Icon, IconButton, showToast } from "../../ui";
 import { extent, kindOf, missing } from "../conversation/ContextList";
 import { exactText } from "../conversation/exact";
@@ -13,7 +14,7 @@ import { firstLine } from "../conversation/words";
 import { SiteMark } from "../shell/SiteDialog";
 import { getReady, newBuild } from "../t3";
 import { promptFor } from "./build";
-import { type Looking, looking, setLooking } from "./looking";
+import { type Looking, looking, putAside, setLooking, takeUp } from "./looking";
 import { besideResearch, labeled, pageMeant, planPrompt } from "./plan";
 import { isNotReady, showAssistant, wholeOf } from "./service";
 import type { Chosen } from "./start";
@@ -400,8 +401,14 @@ function Sheet(props: { from: Looking }) {
                 {(who) => (
                   <Button
                     onClick={() => {
-                      // What was written is back in the message box behind this.
-                      setLooking(null);
+                      // A message is back in its box behind this. Anything else is only here.
+                      if (props.from.inConversation) setLooking(null);
+                      else if (!isAway("build"))
+                        putAside({
+                          ...props.from,
+                          ...structuredClone(chosen()),
+                          writing: undefined,
+                        });
                       void showAssistant(who().id);
                     }}
                   >
@@ -419,6 +426,16 @@ function Sheet(props: { from: Looking }) {
 
 /** What a research or a build starts from, to read and to change before it does. */
 export function HandoffSheet() {
+  // Back from signing in to an assistant in Build, what was being looked over is there again.
+  createEffect(
+    on(
+      () => session.layout,
+      (now, before) => {
+        if (before === "build" && now !== "build") takeUp();
+      },
+      { defer: true },
+    ),
+  );
   return (
     <Show when={looking()} keyed>
       {(from) => <Sheet from={from} />}

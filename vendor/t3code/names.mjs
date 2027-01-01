@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Names of other things: its makers, their other products, and the sentence that credits them. */
-const KEEP = /T3 (?:Tools|Chat|Connect|Stack)\b|open source T3 Code/g;
+const KEEP = /T3 (?:Tools|Chat|Connect|Stack)\b|open source T3 Code|T3 Code on the other computer/g;
 
 export function renamed(text) {
   const kept = [];

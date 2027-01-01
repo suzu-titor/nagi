@@ -54,7 +54,7 @@ pub(super) fn is_theirs(combo: &str) -> bool {
     let letter = combo
         .strip_prefix("ctrl+shift+")
         .is_some_and(|key| key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase());
-    THEIRS.contains(&combo) || digit("ctrl+") || digit("ctrl+shift+") || letter
+    THEIRS.contains(&combo) || digit("ctrl+") || letter
 }
 
 #[cfg(test)]

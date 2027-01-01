@@ -1,7 +1,5 @@
 /** Who uses Nagi here. Each user has a data folder of their own, and changing over restarts Nagi. */
 import { createSignal } from "solid-js";
-import { flushSession } from "../../lib/app-state";
-import { flushAll } from "../../lib/flush";
 import { AppError, call } from "../../lib/ipc";
 import { askMain, comeHome, isMain } from "../../lib/windows";
 import { type MenuItem, showToast } from "../../ui";
@@ -72,12 +70,10 @@ function hold(): () => void {
   };
 }
 
-async function saveAll(): Promise<void> {
+async function saveHere(): Promise<void> {
   if (!(await comeHome())) throw new Error("Another window has something that is not saved.");
-  await flushAll(true);
-  await flushSession();
-  const { unsavedPages } = await import("../notebook");
-  if (unsavedPages() > 0) throw new Error("A page is not saved.");
+  const { saveAll } = await import("../windows/save");
+  if ((await saveAll()) > 0) throw new Error("Something is not saved.");
 }
 
 /** Saves everything and starts Nagi again for someone else. */
@@ -101,7 +97,7 @@ export async function switchTo(user: User, stop = false): Promise<void> {
     release();
   };
   try {
-    await saveAll();
+    await saveHere();
   } catch {
     back();
     showToast(`Something could not be saved, so Nagi did not switch to ${user.name}. Try again.`, {

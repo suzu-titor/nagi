@@ -1,5 +1,5 @@
 /** Every shortcut, and changing one by pressing the new keys. */
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import { Button } from "../../ui";
 import { saveSettings } from "../shell/data";
@@ -15,17 +15,20 @@ import {
   type ShortcutGroup,
   withKeys,
 } from "../shell/shortcuts";
+import { newBuild } from "../t3";
+import { BuildSettingsRow } from "../t3/SettingsRow";
 import { Group, Row } from "./parts";
 
-const GROUPS: ShortcutGroup[] = ["Pages", "Tabs", "Window", "Go to a tab", "Apps", "Build"];
+const GROUPS: ShortcutGroup[] = ["Pages", "Tabs", "Window", "Go to a tab", "Modes", "Apps"];
 
 /** Keys that belong to one part of Nagi and stay as they are. */
 const FIXED = [
   { label: "Close what is open", keys: "Esc" },
-  { label: "Save the file, in the Build editor", keys: "Ctrl+S" },
   { label: "Open the link at the cursor, in a notebook", keys: "Ctrl+Enter" },
   { label: "Rename the chosen conversation", keys: "F2" },
 ];
+
+const SAVE_FILE = { label: "Save the file, in the Build editor", keys: "Ctrl+S" };
 
 interface Change {
   id: string;
@@ -58,6 +61,18 @@ export function KeyboardSettings() {
     row?.querySelector<HTMLElement>("button[data-change]")?.focus();
   };
   onCleanup(end);
+  // Escape says no to the question, as it does while the keys are being pressed.
+  createEffect(() => {
+    if (!change()?.wants) return;
+    const no = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    };
+    addEventListener("keydown", no, true);
+    onCleanup(() => removeEventListener("keydown", no, true));
+  });
 
   const apply = (action: KeyAction, combos: readonly string[]) => {
     void saveSettings({ keys: withKeys(overrides(), action.id, combos) });
@@ -186,7 +201,7 @@ export function KeyboardSettings() {
 
   return (
     <>
-      <For each={GROUPS}>
+      <For each={newBuild() ? GROUPS : [...GROUPS, "Build" as const]}>
         {(group) => (
           <Group title={group}>
             <For each={KEY_ACTIONS.filter((a) => a.group === group)}>
@@ -195,8 +210,18 @@ export function KeyboardSettings() {
           </Group>
         )}
       </For>
+      <Show when={newBuild()}>
+        <Group title="Build">
+          <BuildSettingsRow
+            label="Shortcuts in Build"
+            note="While Build has the keyboard, its own shortcuts come first. They are set there."
+            also="shortcut key keyboard keybindings"
+            page="keybindings"
+          />
+        </Group>
+      </Show>
       <Group title="Always the same">
-        <For each={FIXED}>
+        <For each={newBuild() ? FIXED : [SAVE_FILE, ...FIXED]}>
           {(fixed) => (
             <Row label={fixed.label} also={`shortcut key ${fixed.keys}`}>
               <span class="se-keys">
@@ -208,7 +233,12 @@ export function KeyboardSettings() {
         <div class="se-actions" data-setting="reset all shortcuts keys default">
           <Button
             disabled={Object.keys(overrides()).length === 0}
-            onClick={() => void saveSettings({ keys: {} })}
+            onClick={(e) => {
+              // It has nothing left to reset then, and cannot keep the keyboard.
+              const list = e.currentTarget.closest(".st-group");
+              void saveSettings({ keys: {} });
+              list?.querySelector<HTMLElement>("button[data-change]")?.focus();
+            }}
           >
             Reset all shortcuts
           </Button>

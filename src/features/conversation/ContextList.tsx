@@ -1,4 +1,4 @@
-import { createResource, For, type JSX, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, type JSX, on, Show } from "solid-js";
 import type {
   AgentProvider,
   AgentRun,
@@ -7,10 +7,18 @@ import type {
   RunMode,
 } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { IconButton } from "../../ui";
+import { appear, Icon, IconButton } from "../../ui";
 import { siteName } from "../shell/sites";
 import { exactText } from "./exact";
-import { chosenProvider, draft, permission, removeContext, turn } from "./state";
+import {
+  activeRun,
+  chosenProvider,
+  draft,
+  permission,
+  removeContext,
+  threadId,
+  turn,
+} from "./state";
 import { contextKey, isKept, isSource, isTalk } from "./turn";
 
 const size = (n: number) => `${n.toLocaleString()} characters`;
@@ -126,7 +134,11 @@ export function ExactText(props: {
   );
 }
 
-/** Everything the next message carries besides its text. Each item can be read and removed. */
+/**
+ * Everything the next message carries besides its text. What this conversation already had is
+ * one small sign, which opens. What was just added stands beside it by name. Each item can be
+ * read and removed.
+ */
 export function ContextList(props: {
   /** A handoff has its own controls for earlier messages. */
   draftOnly?: boolean;
@@ -146,15 +158,79 @@ export function ContextList(props: {
   const listed = () =>
     items().filter((item) => contextKey(item) !== props.above && !props.without?.(item));
   const history = () => !props.draftOnly && turn().earlier.length > 0;
+  const had = (item: ContextAttachment) => !props.draftOnly && turn().carried.includes(item);
+  const fresh = () => listed().filter((item) => !had(item));
+  const carried = () => listed().filter(had);
   const shown = () => items().find((item) => contextKey(item) === props.open);
+
+  const [unfolded, setUnfolded] = createSignal(false);
+  const some = () => history() || carried().length > 0;
+  const open = () => unfolded() && some();
+  const fold = () => {
+    setUnfolded(false);
+    // The text of something that is folded away goes with it.
+    const at = props.open;
+    if (at === "earlier" || carried().some((item) => contextKey(item) === at))
+      props.onToggle(at as string);
+  };
+  createEffect(on([threadId, () => activeRun()?.id], () => unfolded() && fold(), { defer: true }));
+  const amount = () => {
+    const [messages, sources] = [history() ? turn().earlier.length : 0, carried().length];
+    return [
+      messages && `${messages} ${messages === 1 ? "message" : "messages"}`,
+      sources && `${sources} ${sources === 1 ? "source" : "sources"}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  };
 
   const earlierTitle = (list: AgentRun[]) =>
     list.length === 1 ? "1 earlier message" : `${list.length} earlier messages`;
 
   return (
     <>
-      <Show when={history() || listed().length > 0}>
+      <Show when={some() || fresh().length > 0}>
         <ul class="cv-chips" aria-label="Goes with this message">
+          <Show when={some()}>
+            <li class="cv-chip cv-context" data-open={open() ? "" : undefined}>
+              <button
+                type="button"
+                aria-expanded={open()}
+                title="What this conversation already had goes along again"
+                onClick={() => (open() ? fold() : setUnfolded(true))}
+              >
+                <span>Context</span>
+                <small>{amount()}</small>
+                <Icon name="down" size={12} />
+              </button>
+            </li>
+          </Show>
+          <For each={fresh()}>
+            {(item) => (
+              <Chip
+                mark={isSource(item) ? item.label : undefined}
+                title={item.title}
+                detail={
+                  turn().reports.includes(item)
+                    ? item.kind === "note"
+                      ? "research"
+                      : "helper's report"
+                    : extent(item)
+                }
+                open={props.open === contextKey(item)}
+                onOpen={() => props.onToggle(contextKey(item))}
+                onRemove={() => removeContext(contextKey(item))}
+              />
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={open()}>
+        <ul
+          ref={(el) => requestAnimationFrame(() => appear([el]))}
+          class="cv-chips cv-carried"
+          aria-label="Context from this conversation"
+        >
           <Show when={history()}>
             <Chip
               title={earlierTitle(turn().earlier)}
@@ -166,26 +242,30 @@ export function ContextList(props: {
               }}
             />
           </Show>
-          <For each={listed()}>
+          <For each={carried()}>
             {(item) => (
               <Chip
                 mark={isSource(item) ? item.label : undefined}
                 title={item.title}
-                detail={
-                  turn().carried.includes(item)
-                    ? "sent before"
-                    : turn().reports.includes(item)
-                      ? item.kind === "note"
-                        ? "research"
-                        : "helper's report"
-                      : extent(item)
-                }
+                detail=""
                 open={props.open === contextKey(item)}
                 onOpen={() => props.onToggle(contextKey(item))}
                 onRemove={() => removeContext(contextKey(item))}
               />
             )}
           </For>
+          <li class="cv-none">
+            <button
+              type="button"
+              class="cv-link"
+              onClick={() => {
+                const ids = history() ? turn().earlier.map((run) => run.id) : [];
+                removeContext(...ids, ...carried().map(contextKey));
+              }}
+            >
+              Leave all out
+            </button>
+          </li>
         </ul>
       </Show>
       <Show when={props.open === "earlier" && history()}>

@@ -59,6 +59,7 @@ fn emit_updated(app: &AppHandle, dl: &Download) {
 wrap_download_handler! {
     pub(crate) struct Downloads {
         app: AppHandle,
+        label: String,
     }
 
     impl DownloadHandler {
@@ -80,7 +81,7 @@ wrap_download_handler! {
         ) -> std::os::raw::c_int {
             if let (Some(item), Some(callback)) = (download_item, callback) {
                 let name = suggested_name.map(ToString::to_string).unwrap_or_default();
-                begin(&self.app, item, &name, callback);
+                begin(&self.app, &self.label, item, &name, callback);
             }
             1
         }
@@ -125,7 +126,7 @@ wrap_download_handler! {
             let dir = resolve_download_dir(prefs.general.downloads.as_deref());
             if let (Ok(dir), Some(callback)) = (dir, callback) {
                 let name = suggested_name.map(ToString::to_string).unwrap_or_default();
-                let target = unique_target_path(&dir, &sanitize_filename(&name));
+                let target = claim_target_path(&dir, &sanitize_filename(&name));
                 let path = CefString::from(target.to_string_lossy().as_ref());
                 callback.cont(Some(&path), prefs.general.ask_where_to_save.into());
             }
@@ -145,7 +146,13 @@ wrap_download_handler! {
     }
 }
 
-fn begin(app: &AppHandle, item: &DownloadItem, name: &str, callback: &BeforeDownloadCallback) {
+fn begin(
+    app: &AppHandle,
+    label: &str,
+    item: &DownloadItem,
+    name: &str,
+    callback: &BeforeDownloadCallback,
+) {
     let raw = text(&item.url());
     let total = item.total_bytes();
     let about = About {
@@ -169,10 +176,11 @@ fn begin(app: &AppHandle, item: &DownloadItem, name: &str, callback: &BeforeDown
         number: item.id(),
         about,
     };
-    if !prefs.general.ask_where_to_save {
-        return keep(app, asking, unique_target_path(&dir, &safe_name));
-    }
     let prompt = new_id();
+    owners().insert(prompt.clone(), label.to_owned());
+    if !prefs.general.ask_where_to_save {
+        return keep(app, prompt, asking, claim_target_path(&dir, &safe_name));
+    }
     ASKING.with_borrow_mut(|all| all.insert(prompt.clone(), asking));
     let app = app.clone();
     std::thread::spawn(move || {
@@ -190,14 +198,15 @@ fn begin(app: &AppHandle, item: &DownloadItem, name: &str, callback: &BeforeDown
         let _ = app.run_on_main_thread(move || {
             let asking = ASKING.with_borrow_mut(|all| all.remove(&prompt));
             if let (Some(asking), Some(target)) = (asking, chosen) {
-                keep(&handle, asking, target);
+                keep(&handle, prompt, asking, target);
+            } else {
+                release(&handle, &prompt);
             }
         });
     });
 }
 
-fn keep(app: &AppHandle, asking: Asking, target: PathBuf) {
-    let id = new_id();
+fn keep(app: &AppHandle, id: String, asking: Asking, target: PathBuf) {
     let file_name = target.file_name().and_then(|s| s.to_str());
     let initial = Download {
         id: id.clone(),
@@ -214,8 +223,10 @@ fn keep(app: &AppHandle, asking: Asking, target: PathBuf) {
         ended_at: None,
         file_exists: false,
     };
-    let _ = insert(&app.state::<Store>(), &initial);
-    emit_updated(app, &initial);
+    write_soon(app, move |app| {
+        let _ = insert(&app.state::<Store>(), &initial);
+        emit_updated(app, &initial);
+    });
     let active = Active {
         id,
         path: target.clone(),
@@ -272,24 +283,79 @@ fn updated(app: &AppHandle, item: &DownloadItem, callback: Option<&mut DownloadI
     if !state.is_active() && !can_resume {
         let gone = ACTIVE.with_borrow_mut(|all| all.remove(&number));
         drop(gone);
+        release(app, &id);
     }
     if state == DownloadState::Completed {
         mark(&path, &text(&item.url()));
     }
     let total = item.total_bytes();
-    let changed = update_record(
-        &app.state::<Store>(),
-        &id,
-        item.received_bytes().max(0),
-        (total > 0).then_some(total),
-        state,
-        can_resume,
-        error,
-        (!state.is_active()).then(now_ms),
-    );
-    if let Ok(Some(dl)) = changed {
-        emit_updated(app, &dl);
+    let bytes = item.received_bytes().max(0);
+    write_soon(app, move |app| {
+        let changed = update_record(
+            &app.state::<Store>(),
+            &id,
+            bytes,
+            (total > 0).then_some(total),
+            state,
+            can_resume,
+            error,
+            (!state.is_active()).then(now_ms),
+        );
+        if let Ok(Some(dl)) = changed {
+            emit_updated(app, &dl);
+        }
+    });
+}
+
+/// Remove the callbacks first. Cancelling can report a new state immediately.
+fn forget(app: &AppHandle, ids: &[String]) {
+    let gone = ACTIVE.with_borrow_mut(|all| {
+        let numbers: Vec<_> = all
+            .iter()
+            .filter(|(_, a)| ids.contains(&a.id))
+            .map(|(n, _)| *n)
+            .collect();
+        numbers
+            .into_iter()
+            .filter_map(|n| all.remove(&n))
+            .collect::<Vec<_>>()
+    });
+    for active in gone {
+        if let Some(callback) = active.callback {
+            callback.cancel();
+        }
     }
+    for id in ids {
+        drop(ASKING.with_borrow_mut(|all| all.remove(id)));
+        release(app, id);
+    }
+}
+
+pub fn let_go(app: &AppHandle, ids: Vec<String>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || forget(&handle, &ids));
+}
+
+pub fn lost(app: &AppHandle, label: String) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let ids: Vec<_> = owners()
+            .iter()
+            .filter(|(_, owner)| **owner == label)
+            .map(|(id, _)| id.clone())
+            .collect();
+        forget(&handle, &ids);
+        for id in ids {
+            write_soon(&handle, move |app| {
+                let error = Some("Stopped, because the page it came from is gone.");
+                if let Ok(Some(dl)) =
+                    end_record(&app.state::<Store>(), &id, DownloadState::Failed, error)
+                {
+                    emit_updated(app, &dl);
+                }
+            });
+        }
+    });
 }
 
 /// Tells Windows that a file came from the web, so that it is checked when it is opened.

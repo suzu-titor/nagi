@@ -47,6 +47,19 @@ describe("Motion set to Less", () => {
   });
 });
 
+describe("what reduced motion leaves out", () => {
+  it("is left out for those who chose Less here too", () => {
+    const REDUCE = /@media \(prefers-reduced-motion: reduce\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g;
+    const asked = sources("src/features", ".css")
+      .map((css) => css.replace(/\/\*[\s\S]*?\*\//g, ""))
+      .flatMap((css) => [...css.matchAll(REDUCE)].flatMap((m) => rules(m[1] as string)))
+      .flatMap((rule) => rule.selectors);
+    const here = rules(readFileSync("src/styles/motion.css", "utf8")).flatMap((r) => r.selectors);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.filter((s) => !here.includes(`:root[data-motion="less"] ${s}`))).toEqual([]);
+  });
+});
+
 describe("the short name every part begins its classes with", () => {
   it("belongs to one feature, as all style sheets are loaded together", () => {
     const owners = new Map<string, Set<string>>();

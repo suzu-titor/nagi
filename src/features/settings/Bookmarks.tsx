@@ -3,7 +3,7 @@ import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { workspace, workspaces } from "../../lib/app-state";
 import type { Bookmark } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Button, Dialog, IconButton } from "../../ui";
+import { Button, Dialog, IconButton, rowsMove } from "../../ui";
 import { attempt, refreshBookmarks } from "../shell/data";
 import { SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
@@ -120,7 +120,7 @@ export function Bookmarks(props: { openUrl: (url: string) => void }) {
                 onClick={() => setLeaving(folder)}
               />
             </div>
-            <ul>
+            <ul ref={rowsMove}>
               <For each={folder.shown}>
                 {(mark) => (
                   <li>

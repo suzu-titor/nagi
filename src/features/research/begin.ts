@@ -6,11 +6,11 @@ import type { Notebook, Thread } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { askMain, isMain } from "../../lib/windows";
 import {
-  chosenEffort,
-  chosenModel,
   chosenProvider,
   openThread,
   patchDraft,
+  pickedEffort,
+  pickedModel,
   prepareCaptures,
   send,
   setNotice,
@@ -61,7 +61,7 @@ async function beginLooking(workspaceId: string, text: string): Promise<boolean>
   const using = chosenProvider(draft);
   if (!using) return false;
   const who = {
-    ...{ provider: using.id, model: chosenModel(draft), effort: chosenEffort(draft) },
+    ...{ provider: using.id, model: pickedModel(draft), effort: pickedEffort(draft) },
   };
   const items = structuredClone(message().context.map((c) => unwrap(c)));
   const sources = structuredClone(chosenSources().map((s) => unwrap(s)));
@@ -99,7 +99,7 @@ export async function lookInto(
     const { startInquiry } = await import("../handoff/inquiry");
     await startInquiry({
       ...{ from: null, workspaceId, text, topic: aimOf(text), items: [] },
-      who: { provider: using.id, model: chosenModel(draft), effort: chosenEffort(draft) },
+      who: { provider: using.id, model: pickedModel(draft), effort: pickedEffort(draft) },
       ...{ into: { ...research }, covered },
     });
     return true;

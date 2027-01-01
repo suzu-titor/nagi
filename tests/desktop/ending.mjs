@@ -66,7 +66,7 @@ part("ending", async ({ run, docs, ui, step }) => {
   await step("nothing goes on after closing in the middle of an answer", async () => {
     await begin(true);
     const all = await busy();
-    assert.equal(await run.close(), 0);
+    assert.equal(await run.close({ anyway: true }), 0);
     await gone(all);
   });
 
@@ -76,8 +76,13 @@ part("ending", async ({ run, docs, ui, step }) => {
     const agents = run.agent("run").length;
     await run.app.crashInterface();
     assert.equal(run.agent("run").length, agents);
-    const after = await below(run.app.pid);
-    assert.ok(after.length <= all.length + 2, `${all.length} processes, then ${after.length}`);
+    // Those of the interface that crashed can still be leaving. What was started twice would stay.
+    let after;
+    await until(async () => {
+      after = await below(run.app.pid);
+      if (after.length > all.length + 2) throw new Error(`${all.length}, then ${after.length}`);
+      return true;
+    }, "no more processes than before");
     await run.kill();
     await gone([...all, ...after]);
   });

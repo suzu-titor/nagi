@@ -203,6 +203,10 @@
 .rs-question-box {
   --hang: 16px;
 }
+/* More stands in this bar than in the one beside a page, so a narrow one takes a second line. */
+.rs-question-box .cv-bar {
+  flex-wrap: wrap;
+}
 .rs-question-box .cv-box {
   padding: 14px;
   border-radius: var(--radius-panel);
@@ -1579,9 +1583,6 @@
   }
 }
 @container research (width < 460px) {
-  .rs-question-box .cv-bar {
-    flex-wrap: wrap;
-  }
   .rs-spread {
     grid-template-columns: 1fr;
   }

@@ -43,13 +43,16 @@ export function asWork(t: T3Thread): ThreadSummary {
   };
 }
 
+/** A project that is off Nagi's list takes its conversations along, but for work that still runs. */
+const listed = () => listThreads().filter((t) => t.workspaceId !== null || t.state === "working");
+
 /** Empty in copies of Nagi with the earlier Build, whose conversations are in the store. */
-export const buildWork = (): ThreadSummary[] => (newBuild() ? listThreads().map(asWork) : []);
+export const buildWork = (): ThreadSummary[] => (newBuild() ? listed().map(asWork) : []);
 /** What waits there for the person, as everything else that waits is told. */
 export const buildAsks = (): OpenQuestion[] =>
   !newBuild()
     ? []
-    : listThreads().flatMap((t) =>
+    : listed().flatMap((t) =>
         (t.asks ?? []).map((ask) => ({
           ...{ requestId: ask.requestId, askedAt: ask.askedAt, name: ask.name, detail: ask.detail },
           ...{ runId: t.id, threadId: t.id, workspaceId: t.workspaceId ?? "", title: t.title },

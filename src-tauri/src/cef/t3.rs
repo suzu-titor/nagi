@@ -6,11 +6,10 @@ use crate::{
     error::Result,
     menu::{Clicked, Place, RightClick},
     site::{PermissionKind, Rule},
-    UI_WEBVIEW,
 };
 use serde_json::json;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, Webview};
+use tauri::{AppHandle, Manager, Webview};
 use tauri_runtime_cef::{
     cef::{Browser, ContextMenuHandler, DownloadHandler, PermissionHandler},
     ChromeCommandGroup, PageClient, PagePopup, RuntimeStyle, WebviewBuilderCefExt,
@@ -43,7 +42,7 @@ impl PageClient for Build {
         let taken = combo.is_some();
         if let Some(combo) = combo {
             let shortcut = json!({ "combo": combo });
-            let _ = self.0.emit_to(UI_WEBVIEW, "t3:shortcut", shortcut);
+            super::view::tell_host(&self.0, "t3:shortcut", shortcut);
         }
         taken
     }
@@ -56,7 +55,7 @@ impl PageClient for Build {
         Some(RightClick::new(Arc::new(Self(self.0.clone()))))
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.0))
+        Some(crate::downloads::handler(&self.0, VIEW))
     }
     fn permission_handler(&self) -> Option<PermissionHandler> {
         // Pasting is all it needs. Notices are Nagi's own, and it neither listens nor looks.

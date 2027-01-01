@@ -275,6 +275,29 @@ describe("what an app says", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("asks one thing after the other when a call wants two", () => {
+    start();
+    fireEvent.click(mark("Chat"));
+    const asks = (requestId: string, kind: string) =>
+      tell("site:permission", {
+        requestId,
+        tabId: "chat",
+        origin: "https://chat.example",
+        kind,
+        userInitiated: true,
+      });
+    asks("r1", "camera");
+    asks("r2", "microphone");
+    expect(screen.getByRole("alert").textContent).toContain("camera");
+    fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(screen.getByRole("alert").textContent).toContain("microphone");
+    tell("site:permission_closed", { requestId: "r2" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(commands("permission_respond")).toEqual([
+      { requestId: "r1", allow: true, remember: false },
+    ]);
+  });
+
   it("keeps the site's own icon for an address the person added", async () => {
     start();
     tell("apps:state", page("chat", { favicon: "data:image/png;base64,AAAA" }));

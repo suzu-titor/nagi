@@ -1,7 +1,7 @@
 {
   "productName": "nagi-chromium",
   "mainBinaryName": "nagi-chromium",
-  "version": "0.10.0",
+  "version": "0.10.7",
   "identifier": "app.nagi.chromium",
   "build": {
     "frontendDist": "../dist"

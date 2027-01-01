@@ -10,15 +10,23 @@ const WORDS: [T3Thread["state"], string][] = [
 
 /**
  * The conversations worth speaking of after a change: one that has come to an end, or that
- * waits for the person. The first list after a start is where things stand, not news.
+ * waits for the person. The first list after a start is where things stand, not news, and neither
+ * is an old conversation that comes into the list, such as one of a folder opened again.
  */
-export function newsOf(before: readonly T3Thread[], now: readonly T3Thread[]): T3Thread[] {
+export function newsOf(
+  before: readonly T3Thread[] | null,
+  now: readonly T3Thread[],
+  since = 0,
+): T3Thread[] {
+  if (!before) return [];
   const was = new Map(before.map((thread) => [thread.id, thread.state]));
   const rank = (thread: T3Thread) => WORDS.findIndex(([state]) => state === thread.state);
   return now
     .filter((thread) => {
+      // A quick one is over, or asks, before it was ever seen at work.
       const old = was.get(thread.id);
-      if (old === undefined || old === thread.state || rank(thread) < 0) return false;
+      if (old === thread.state || rank(thread) < 0) return false;
+      if (old === undefined && thread.createdAt < since) return false;
       const ended = thread.state === "failed" || thread.state === "done";
       // Read there already, or put away.
       return !ended || (thread.unread && !thread.settled);
