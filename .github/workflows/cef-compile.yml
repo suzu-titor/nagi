@@ -1,0 +1,227 @@
+name: Compile CEF for Windows
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Successful "Build CEF for Windows" run ID on this branch
+        type: string
+        required: true
+      full:
+        description: Continue after the two short stages pass
+        type: boolean
+        default: false
+  # Before this workflow reaches the default branch, dispatch is unavailable.
+  push:
+    branches: [chromium-engine]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: cef-compile-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Build CEF from ') }}
+  cancel-in-progress: true
+jobs:
+  inputs:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Build CEF from ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      source: ${{ steps.check.outputs.source }}
+      full: ${{ steps.check.outputs.full }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Only use successful runs of our own preparation workflow on this branch
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source }}
+          FULL: ${{ inputs.full }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            [[ $(git log -1 --format=%s) =~ ^Build\ CEF\ from\ ([0-9]+)(\ in\ full)?$ ]]
+            SOURCE=${BASH_REMATCH[1]}
+            FULL=false
+            if [[ -n ${BASH_REMATCH[2]} ]]; then FULL=true; fi
+          fi
+          [[ $SOURCE =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE" |
+            jq -e '.conclusion == "success" and .head_repository.full_name == env.GITHUB_REPOSITORY
+              and .head_branch == env.GITHUB_REF_NAME and .path == ".github/workflows/cef-engine.yml"
+              and (.event == "push" or .event == "workflow_dispatch")'
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
+          echo "full=$FULL" >> "$GITHUB_OUTPUT"
+      - name: Make one-second test clips
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          bash src-cef/engine/samples.sh samples
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: media-samples
+          path: samples
+          if-no-files-found: error
+          retention-days: 7
+  first:
+    needs: inputs
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 1
+  resume:
+    needs: [inputs, first]
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 2
+  # Explicit dependencies keep one runner busy and make failed stages retryable.
+  build1:
+    needs: [inputs, resume]
+    if: needs.inputs.outputs.full == 'true'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 3
+  build2:
+    needs: [inputs, build1]
+    if: needs.build1.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 4
+  build3:
+    needs: [inputs, build2]
+    if: needs.build2.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 5
+  build4:
+    needs: [inputs, build3]
+    if: needs.build3.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 6
+  build5:
+    needs: [inputs, build4]
+    if: needs.build4.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 7
+  build6:
+    needs: [inputs, build5]
+    if: needs.build5.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 8
+  build7:
+    needs: [inputs, build6]
+    if: needs.build6.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 9
+  build8:
+    needs: [inputs, build7]
+    if: needs.build7.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 10
+  build9:
+    needs: [inputs, build8]
+    if: needs.build8.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 11
+  build10:
+    needs: [inputs, build9]
+    if: needs.build9.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 12
+  build11:
+    needs: [inputs, build10]
+    if: needs.build10.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 13
+  build12:
+    needs: [inputs, build11]
+    if: needs.build11.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 14
+  build13:
+    needs: [inputs, build12]
+    if: needs.build12.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 15
+  build14:
+    needs: [inputs, build13]
+    if: needs.build13.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 16
+  build15:
+    needs: [inputs, build14]
+    if: needs.build14.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 17
+  build16:
+    needs: [inputs, build15]
+    if: needs.build15.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 18
+  build17:
+    needs: [inputs, build16]
+    if: needs.build16.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 19
+  build18:
+    needs: [inputs, build17]
+    if: needs.build17.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 20
+  build19:
+    needs: [inputs, build18]
+    if: needs.build18.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 21
+  build20:
+    needs: [inputs, build19]
+    if: needs.build19.outputs.done == 'false'
+    uses: ./.github/workflows/cef-stage.yml
+    with:
+      source: ${{ needs.inputs.outputs.source }}
+      number: 22
+  exhausted:
+    needs: build20
+    if: needs.build20.outputs.done == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::CEF still needs work after 20 full stages."
+          exit 1
