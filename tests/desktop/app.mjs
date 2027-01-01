@@ -18,6 +18,8 @@ import {
   released,
 } from "./engine.mjs";
 
+export { BROWSER_ARGUMENTS } from "./engine.mjs";
+
 export const repo = resolve(import.meta.dirname, "../..");
 const windowScript = join(import.meta.dirname, "window.ps1");
 
