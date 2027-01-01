@@ -2479,6 +2479,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "thiserror 2.0.24",
+ "tokio",
  "url",
  "uuid",
  "webview2-com",

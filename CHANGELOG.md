@@ -11,6 +11,10 @@ sentence that stands for the rest.
 - You see what it searched for and which pages it read. It uses your own search engine, and none of your sign-ins.
 - You can turn it off in Settings, under **Pages beside a question**. **Research this** is still there for a thorough answer.
 
+### ⚡ No more waiting for slow pages
+
+- Nagi no longer freezes while it reads slow pages for a search or a research. Before, on many PCs, four of them at once held up clicks, tabs and the sidebar until they were done.
+
 ### 🪟 Changing modes
 
 - Browse, Research and Build can be dragged off the switch while you are in Build too, into a window of their own.

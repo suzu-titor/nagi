@@ -283,6 +283,9 @@ Nagi searches the same way, reads up to four pages and starts a second Ask run w
 and those pages. The conversation shows the two as one question. It happens in the window the
 question was sent from; after a restart the question offers **Look it up**.
 
+Most commands of the core wait for something while they hold a thread, such as a page that loads, so
+the core gives them 32 threads instead of one for each processor (`make_room` in `lib.rs`).
+
 How far each one is lives in `handoffs`. Stopping keeps what was read, and **Go on** begins at
 the step it stopped at. After a restart nothing goes on by itself.
 

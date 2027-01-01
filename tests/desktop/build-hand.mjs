@@ -3,6 +3,7 @@
 // over a web page while the mode changes under the pointer. Only where nobody is at the computer.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { sleep, until } from "./app.mjs";
 import { build, needsBuild } from "./build.mjs";
@@ -70,6 +71,25 @@ part("build-hand", async ({ run, docs, ui, step }) => {
     }, 50);
   };
 
+  /** As many pages as Nagi reads at once, none of which ever answers, as in a research. */
+  const readSlowly = async () => {
+    const slow = createServer(() => {});
+    await new Promise((done) => slow.listen(0, "127.0.0.1", done));
+    slow.unref();
+    await ui.page().evaluate((at) => {
+      const read = (address) =>
+        window.__TAURI_INTERNALS__.invoke("lookup_read", { address, engine: `${at}find?q=%s` });
+      window.__reading = 4;
+      for (let i = 0; i < 4; i += 1) {
+        void read(`${at}${i}`)
+          .catch(() => {})
+          .finally(() => {
+            window.__reading -= 1;
+          });
+      }
+    }, `http://127.0.0.1:${slow.address().port}/`);
+  };
+
   await step("the sidebar stays out over a page while the mode changes", async () => {
     await b.start();
     await ui.openSample();
@@ -93,14 +113,30 @@ part("build-hand", async ({ run, docs, ui, step }) => {
     const half = (await ui.page().evaluate(() => innerHeight)) / 2;
     const press = (place) => [...rest(place, 2), [...place, DOWN], [...place, UP]];
     const out = [[300, half], ...rest([1, half], 4), [60, half]];
-    for (const name of ["Browse", "Research"]) {
+    for (const [name, busy] of [
+      ["Browse", false],
+      ["Research", false],
+      // What waits for the web holds nothing else up.
+      ["Browse", true],
+    ]) {
+      if (busy) await readSlowly();
       await ui.page().evaluate(watch);
       const there = [...press(at.Build), ...rest(at.Build, 6), ...press(at[name])];
-      await hand([...out, ...there, ...rest(at[name], 5)], 200, `over-a-page-in-${name}`);
+      await hand(
+        [...out, ...there, ...rest(at[name], 5)],
+        200,
+        `over-a-page-in-${name}${busy ? "-busy" : ""}`,
+      );
       const seen = await ui.page().evaluate(() => window.__out);
+      if (busy) {
+        assert.equal(await ui.page().evaluate(() => window.__reading), 4, "they are being read");
+      }
       const inBuildAt = seen.findIndex(([shown], i) => i > 0 && !shown && seen[i - 1][0]);
       const back = seen.slice(inBuildAt).findIndex(([shown]) => shown) + inBuildAt;
-      assert.ok(inBuildAt > 0 && back > inBuildAt, `it went to Build and on to ${name}`);
+      assert.ok(
+        inBuildAt > 0 && back > inBuildAt,
+        `it went to Build and on to ${name}: ${seen.map((s) => s.map(Number).join("")).join(" ")}`,
+      );
       const after = seen.slice(back, back + 14).map(([, sidebar]) => sidebar);
       assert.ok(!after.includes(false), `it stays out in ${name}: ${after}`);
       // The pointer is where it was before now, which is not in the sidebar.
