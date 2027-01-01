@@ -348,14 +348,17 @@ part("handover", async ({ run, docs, ui, step }) => {
     const searched = page().getByText("Searched for “harbour sill low water”");
     await searched.waitFor({ timeout: 60_000 });
     await page().getByText("This reply is scripted for a test.").last().waitFor();
-    assert.equal(await ui.messages().getByText("Is the sill dry for long?").count(), 1);
+    // Asked twice, and seen once.
+    const mine = ui.messages().getByText("Is the sill dry for long?");
+    assert.equal(await mine.filter({ visible: true }).count(), 1);
     const looked = engine.seen.slice(before);
     assert.ok(looked.some((s) => s.path === "/sill"));
     assert.ok(
       looked.every((s) => !s.cookie),
       "without what the person is signed in to",
     );
-    await searched.click();
+    // With the keyboard, for what asks in the corner may lie over it.
+    await searched.locator("xpath=..").press("Enter");
     await page().getByRole("button", { name: "About the sill" }).first().waitFor();
     await run.shot("looked up for a question");
   });
