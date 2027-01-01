@@ -182,7 +182,13 @@ part("settings looks and AI", async ({ run, docs, ui, step }) => {
     await conversation();
     await ui.say("Hello.", "Ask");
     await ui.lastRun(project.id);
+    // Browse takes the fast one by itself. The choice counts in the other places.
+    assert.deepEqual([flag("--model"), flag("--effort")], ["haiku", "low"]);
+    await ui.layout("Build").click();
+    await ui.say("Hello again.", "Ask");
+    await ui.lastRun(project.id);
     assert.deepEqual([flag("--model"), flag("--effort")], ["opus", "high"]);
+    await ui.layout("Browse").click();
 
     await option("Builds go to", /Haiku/);
     await ui.choose("AI and agents", "Wait for you before", "Commands and changes to files");
