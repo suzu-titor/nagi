@@ -2,7 +2,7 @@
 // apart, crashes that stay small, files, print and video. The same on WebView2 and on Chromium.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { powershell, sleep, until } from "./app.mjs";
@@ -11,8 +11,8 @@ import { part } from "./part.mjs";
 
 /** Windows' names for how much a process is trusted. */
 const LEVELS = { 0: "untrusted", 4096: "low", 8192: "medium", 12288: "high" };
-/** A short video with H.264 and AAC, such as a phone makes. Without one that step says so. */
-const VIDEO = process.env.NAGI_TEST_VIDEO;
+/** A second of blue and silence, encoded with H.264 Baseline and AAC-LC. */
+const VIDEO = process.env.NAGI_TEST_VIDEO ?? join(import.meta.dirname, "blue.mp4");
 
 const PAGE = `<!doctype html><title>Parts</title><h1>Parts</h1>
   <input id="pick" type="file"><p id="picked"></p>
@@ -24,14 +24,14 @@ const PAGE = `<!doctype html><title>Parts</title><h1>Parts</h1>
   </script>`;
 
 function serve() {
-  const video = VIDEO && existsSync(VIDEO) ? readFileSync(VIDEO) : null;
+  const video = readFileSync(VIDEO);
   const server = createServer((request, response) => {
     const html = (text) => {
       response.setHeader("content-type", "text/html; charset=utf-8");
       response.end(text);
     };
     const other = `http://localhost:${server.address().port}`;
-    if (request.url === "/video.mp4" && video) {
+    if (request.url === "/video.mp4") {
       response.setHeader("content-type", "video/mp4");
       return response.end(video);
     }
@@ -175,9 +175,16 @@ part(
         assert.equal(there.url(), `${own.url}/files`);
       });
 
-      await step("H.264 and AAC play", async () => {
-        if (!VIDEO) return console.log("Not tried: NAGI_TEST_VIDEO names no video.");
+      await step("H.264 and AAC play", async (t) => {
         const there = await open("/video");
+        const missing = await there.evaluate(() => {
+          const video = document.querySelector("video");
+          return [
+            !video.canPlayType('video/mp4; codecs="avc1.42C01E"') && "H.264",
+            !video.canPlayType('audio/mp4; codecs="mp4a.40.2"') && "AAC",
+          ].filter(Boolean);
+        });
+        if (missing.length) return t.skip(`The engine cannot play ${missing.join(" and ")}.`);
         const seen = await until(
           () =>
             there.evaluate(() => {
