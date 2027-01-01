@@ -2,7 +2,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Tab, TabGroup } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { Icon, IconButton, type MenuItem, openMenu, rowsMove } from "../../ui";
 import { attempt } from "./data";
 import {
   groupsIn,
@@ -130,6 +130,7 @@ export function PlaceTabs(props: {
         title={tabTitle(row.tab)}
         onPointerDown={(e) => lift(e, row.tab.id)}
         onClick={() => !dragged && props.onOpen(row.tab.id)}
+        onMouseDown={(e) => e.button === 1 && e.preventDefault()}
         onAuxClick={(e) => e.button === 1 && close(row.tab)}
         onContextMenu={(e) => menu(e, row.tab)}
         onKeyDown={(e) => {
@@ -204,6 +205,7 @@ export function PlaceTabs(props: {
   };
   return (
     <ul
+      ref={rowsMove}
       class="sb-list"
       aria-label={`Tabs in ${props.name}`}
       data-dragging={held() ? "" : undefined}

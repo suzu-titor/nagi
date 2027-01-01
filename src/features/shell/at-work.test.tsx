@@ -22,7 +22,7 @@ await Promise.all([import("../conversation/Conversation"), import("../notebook/N
 const { closeWorkspace, openWorkspace, session, setSession, workspace } = await import(
   "../../lib/app-state"
 );
-const { background, inShort } = await import("./at-work");
+const { background, dismiss, inShort } = await import("./at-work");
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
@@ -204,5 +204,19 @@ describe("the list", () => {
     const failed = background([thread({ state: "failed", unread: true })]);
     expect(failed.finished).toEqual([]);
     expect(inShort(failed)).toBe("1 stopped");
+  });
+
+  it("lets go of what was put away, until there is more to say", () => {
+    const ended = thread({ id: "put away", unread: true, activeAt: 5 });
+    const stopped = thread({ id: "stopped", state: "failed", unread: true, activeAt: 5 });
+    dismiss([ended, stopped]);
+    expect(inShort(background([ended, stopped]))).toBe("All quiet");
+    // It is remembered, and the conversation itself stays unread.
+    expect(localStorage.getItem("nagi.dismissed")).toContain("put away");
+    expect(ended.unread).toBe(true);
+    expect(background([{ ...ended, activeAt: 6 }]).finished).toHaveLength(1);
+    // What needs a yes or no cannot be missed.
+    const asks = thread({ id: "put away", state: "waiting", activeAt: 5 });
+    expect(background([asks]).needs).toHaveLength(1);
   });
 });

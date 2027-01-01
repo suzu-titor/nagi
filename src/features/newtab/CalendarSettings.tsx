@@ -1,5 +1,5 @@
 import { createSignal, createUniqueId, For, onMount, Show } from "solid-js";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, rowsMove } from "../../ui";
 import { Row } from "../settings/parts";
 import {
   addCalendar,
@@ -41,7 +41,7 @@ export function CalendarSettings(props: { newTab: (url: string) => Promise<unkno
         </Button>
       </Row>
       <Show when={calendars().length}>
-        <ul class="nt-kept" aria-label="Connected calendars">
+        <ul ref={rowsMove} class="nt-kept" aria-label="Connected calendars">
           <For each={calendars()}>
             {(calendar) => (
               <li>

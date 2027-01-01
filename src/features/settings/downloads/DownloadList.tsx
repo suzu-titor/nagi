@@ -1,6 +1,6 @@
 import { For, onMount, Show } from "solid-js";
 import type { Download } from "../../../lib/commands/system";
-import { Button, Icon } from "../../../ui";
+import { Button, Icon, rowsMove } from "../../../ui";
 import { act, downloads, forget, refreshDownloads, running, status } from "./store";
 import "./downloads.css";
 
@@ -48,7 +48,7 @@ function Item(props: { download: Download }) {
 
 export function DownloadList(props: { items: Download[] }) {
   return (
-    <ul class="dl-list">
+    <ul ref={rowsMove} class="dl-list">
       <For each={props.items} fallback={<li class="se-empty">No downloads yet.</li>}>
         {(download) => <Item download={download} />}
       </For>

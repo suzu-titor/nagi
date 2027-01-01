@@ -20,6 +20,8 @@
   --t-side: 280ms;
   --t-space: 280ms;
   --t-book: 280ms;
+  /* The time moving on, which nobody asked for and nobody waits for. */
+  --t-clock: 600ms;
   /* The welcome, the one place with time to spare. */
   --t-dawn: 720ms;
   /* What is left of any of them when movement is turned off. */
@@ -43,6 +45,7 @@
     --t-side-out: 0ms;
     --t-space: 0ms;
     --t-book: 0ms;
+    --t-clock: 0ms;
     --rise: 0px;
     --grow-from: 1;
     --press-scale: 1;
@@ -60,8 +63,15 @@
 :root[data-motion="less"] .pr-wait,
 :root[data-motion="less"] .cv-glyph[data-shape="turning"],
 :root[data-motion="less"] .wk-task-dot[data-state="doing"],
-:root[data-motion="less"] .cv-state[data-turning]::before {
+:root[data-motion="less"] .cv-state[data-turning]::before,
+:root[data-motion="less"] .dl-meter[data-unknown]::after,
+:root[data-motion="less"] .dl-sign,
+:root[data-motion="less"] .dl-sign *,
+:root[data-motion="less"] .dl-sign::before {
   animation: none;
+}
+:root[data-motion="less"] .dl-sign::before {
+  display: none;
 }
 :root[data-motion="less"] [data-glint] {
   animation: none;
@@ -143,6 +153,11 @@
 }
 .ui-pop {
   transform-origin: top right;
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
+/* A button that joins the bar because something began. */
+.aw-button,
+.dl-button {
   animation: ui-pop-in var(--t-pop) var(--ease);
 }
 /* The mark on the setting a search led to fades away. */

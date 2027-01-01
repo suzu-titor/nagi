@@ -15,6 +15,7 @@ export {
   panelMotion,
   play,
   reducedMotion,
+  rowsMove,
   settling,
   slideIn,
   stand,

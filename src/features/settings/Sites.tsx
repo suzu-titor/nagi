@@ -1,7 +1,7 @@
 /** A list of sites the person keeps: shortcuts of the new tab, or pinned sites. */
 import { createSignal, For } from "solid-js";
 import { settings } from "../../lib/app-state";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, rowsMove } from "../../ui";
 import { removeSite } from "../shell/data";
 import { SiteDialog, type SiteEdit, type SiteList, SiteMark } from "../shell/SiteDialog";
 import { siteName } from "../shell/sites";
@@ -10,7 +10,7 @@ export function Sites(props: { list: SiteList; add: string; empty: string }) {
   const [edit, setEdit] = createSignal<SiteEdit | null>(null);
   return (
     <>
-      <ul class="se-sites">
+      <ul ref={rowsMove} class="se-sites">
         <For each={settings()?.[props.list]} fallback={<li class="se-empty">{props.empty}</li>}>
           {(site) => (
             <li data-setting={`${site.title} ${siteName(site.url)} site`}>

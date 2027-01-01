@@ -1,5 +1,5 @@
 import { createSignal, For, onMount, Show } from "solid-js";
-import { Icon, IconButton, type MenuItem, openMenu, showToast } from "../../../ui";
+import { Icon, IconButton, type MenuItem, openMenu, rowsMove, showToast } from "../../../ui";
 import { kept } from "../kept";
 import {
   activeList,
@@ -97,7 +97,7 @@ export function Tasks() {
           />
         </Show>
       </header>
-      <ul>
+      <ul ref={rowsMove}>
         <For each={list().tasks}>
           {(task) => (
             <li data-done={task.done ? "" : undefined}>
