@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { HistoryEntry } from "../../lib/commands/system";
 import { call } from "../../lib/ipc";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, rowsMove } from "../../ui";
 import { attempt } from "../shell/data";
 import { siteName } from "../shell/sites";
 import { ClearData } from "./ClearData";
@@ -95,7 +95,7 @@ export function History(props: { openUrl: (url: string) => void }) {
           {(name) => (
             <section class="st-group se-day">
               <h3>{name}</h3>
-              <ul>
+              <ul ref={rowsMove}>
                 <For each={entries().filter((e) => day(e.visitedAt) === name)}>
                   {(entry) => (
                     <li>

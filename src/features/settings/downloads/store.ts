@@ -19,11 +19,52 @@ export { downloads, setUnseen, unseen };
 export const running = (d: Download) => d.state === "in_progress" || d.state === "paused";
 export const shown = () => downloads().filter((d) => recent().has(d.id) || running(d));
 
+/** What the button shows for a moment, so that nobody has to open it to know. */
+export interface Flash {
+  kind: "began" | "done";
+  name: string;
+}
+const [flash, setFlash] = createSignal<Flash | null>(null);
+
+export { flash };
+
+/** How long each is seen. */
+const BEGAN = 1400;
+const DONE = 1600;
+let fading: ReturnType<typeof setTimeout> | undefined;
+/** A small file is there before its start has been seen, and waits for that. */
+let next: Flash | null = null;
+
+function show(what: Flash): void {
+  clearTimeout(fading);
+  next = null;
+  setFlash(what);
+  fading = setTimeout(
+    () => {
+      if (next) show(next);
+      else setFlash(null);
+    },
+    what.kind === "began" ? BEGAN : DONE,
+  );
+}
+
+function tell(d: Download, before?: Download["state"]): void {
+  if (d.state === before) return;
+  const done: Flash = { kind: "done", name: d.fileName };
+  if (!before && running(d)) show({ kind: "began", name: d.fileName });
+  else if (d.state !== "completed") {
+    // What failed or was called off is not to be seen arriving.
+    if (next?.name === d.fileName) next = null;
+  } else if (flash()?.kind === "began") next = done;
+  else show(done);
+}
+
 let revision = 0;
 
 function upsert(next: Download): void {
   revision += 1;
   const known = downloads().find((d) => d.id === next.id);
+  tell(next, known?.state);
   setDownloads((all) => (known ? all.map((d) => (d.id === next.id ? next : d)) : [next, ...all]));
   if (!recent().has(next.id)) setRecent((ids) => new Set(ids).add(next.id));
   if (next.state !== known?.state && (next.state === "completed" || next.state === "failed")) {

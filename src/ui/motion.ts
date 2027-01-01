@@ -79,6 +79,7 @@ const HOOKS = [
   "data-region",
   "data-page",
   "data-tab",
+  "data-line",
   "data-thread",
   "data-book",
   "data-value",
@@ -499,20 +500,74 @@ export function useGlide(
   );
 }
 
+interface Place {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+/** More than this go at once when a whole group is folded away, and then they are just gone. */
+const AT_ONCE = 6;
+
+/** A row that has gone from its list fades where it stood, and nothing waits for it. */
+function fadeWhere(list: HTMLElement, row: HTMLElement, was: Place, across: boolean): void {
+  if (!was.width || !was.height) return;
+  const copy = ghostOf(row);
+  for (const el of [copy, ...copy.querySelectorAll("*")]) el.removeAttribute("aria-current");
+  place(copy, {
+    position: "absolute",
+    left: `${was.left}px`,
+    top: `${was.top}px`,
+    width: `${was.width}px`,
+    height: `${was.height}px`,
+    "min-width": "0",
+    margin: "0",
+    "pointer-events": "none",
+  });
+  list.append(copy);
+  // Cut away as the rows after it come over where it was, so that no words lie on others.
+  const cut = (by: string) => (reducedMotion() ? {} : { clipPath: `inset(${by})` });
+  const animation = play(
+    copy,
+    [
+      { opacity: 1, ...cut("0px") },
+      { opacity: 0, ...cut(across ? "0px 100% 0px 0px" : "0px 0px 100% 0px") },
+    ],
+    "--t-tab",
+    { fill: "forwards" },
+  );
+  if (animation) after(animation, () => copy.remove());
+  else copy.remove();
+}
+
 /**
  * Rows that join a list fade in, and the rows after them make room by sliding.
- * A row that leaves lets the rest close up. Only membership counts: dragging and
- * reordering move rows their own way.
+ * A row that leaves lets the rest close up, and with `leaving` it fades where it was. Only
+ * membership counts: dragging and reordering move rows their own way.
  */
-export function useListMotion(list: () => HTMLElement): void {
+export function useListMotion(
+  list: () => HTMLElement,
+  options: { across?: () => boolean; leaving?: boolean } = {},
+): void {
   onMount(() => {
     const el = list();
     if (typeof MutationObserver !== "function" || typeof el.animate !== "function") return;
-    let places = new Map<Element, number>();
-    const read = () => {
-      const top = el.offsetTop;
-      return new Map([...el.children].map((row) => [row, (row as HTMLElement).offsetTop - top]));
-    };
+    // What fades out is placed by its list.
+    if (options.leaving && getComputedStyle(el).position === "static")
+      el.style.position = "relative";
+    let places = new Map<Element, Place>();
+    const read = () =>
+      new Map(
+        [...el.children]
+          .filter((row) => !row.hasAttribute("data-leaving"))
+          .map((row) => {
+            const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = row as HTMLElement;
+            return [
+              row,
+              { left: offsetLeft, top: offsetTop, width: offsetWidth, height: offsetHeight },
+            ];
+          }),
+      );
     places = read();
     const watcher = new MutationObserver(() => {
       const before = places;
@@ -522,20 +577,44 @@ export function useListMotion(list: () => HTMLElement): void {
       if (!survivors.length) return;
       const changed = survivors.length !== before.size || survivors.length !== places.size;
       if (!changed) return;
-      for (const [row, top] of places) {
+      // As many as before: rows that were drawn anew, such as a download that got further.
+      if (options.leaving && before.size === places.size) return;
+      const across = options.across?.() ?? false;
+      const gone = [...before].filter(([row]) => !places.has(row) && !row.isConnected);
+      if (options.leaving && gone.length <= AT_ONCE) {
+        for (const [row, was] of gone) {
+          // One that was dragged away has gone with the pointer.
+          if (row.matches("[data-carried], [data-lifted]")) continue;
+          fadeWhere(el, row as HTMLElement, was, across);
+        }
+      }
+      for (const [row, now] of places) {
         const old = before.get(row);
         if (old === undefined) {
           play(
             row,
             [
-              { opacity: 0, translate: "0 -8px" },
+              { opacity: 0, translate: across ? "-8px 0" : "0 -8px" },
               { opacity: 1, translate: "0 0" },
             ],
             "--t-tab",
           );
-        } else if (old !== top) {
-          play(row, [{ translate: `0 ${old - top}px` }, { translate: "0 0" }], "--t-tab");
+          continue;
         }
+        const [x, y] = across ? [old.left - now.left, 0] : [0, old.top - now.top];
+        // Along the top they share the room, so one that gets more of it is seen to grow.
+        const more = across && !reducedMotion() ? Math.max(0, now.width - old.width) : 0;
+        if (!x && !y && !more) continue;
+        const cut = (by: number) =>
+          more ? { clipPath: `inset(-6px ${by}px -6px -6px round 8px)` } : {};
+        play(
+          row,
+          [
+            { translate: `${x}px ${y}px`, ...cut(more) },
+            { translate: "0 0", ...cut(-6) },
+          ],
+          "--t-tab",
+        );
       }
     });
     watcher.observe(el, { childList: true });
@@ -550,6 +629,9 @@ export function useListMotion(list: () => HTMLElement): void {
     });
   });
 }
+
+/** The same for any list whose rows come and go by themselves, given as its `ref`. */
+export const rowsMove = (el: HTMLElement): void => useListMotion(() => el, { leaving: true });
 
 /** Plays when `key` changes after the first time, for content swapped in place. */
 export function useSwapIn(

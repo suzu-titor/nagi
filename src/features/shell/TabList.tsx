@@ -108,7 +108,7 @@ export function TabList(props: {
     props.across ? e.ctrlKey && e.shiftKey : e.altKey && !e.ctrlKey;
   const chord = () => (props.across ? "Ctrl+Shift+" : "Alt+");
   useGlide(() => list, focusedTabId, ".sb-row[data-current]");
-  useListMotion(() => list);
+  useListMotion(() => list, { across: () => props.across === true, leaving: true });
   // The strip along the top does this itself, once it knows its own width.
   createEffect(
     on([() => keys().length, focusedTabId], ([count, id], before) => {
@@ -139,7 +139,8 @@ export function TabList(props: {
   /** The tab that is out of the window now, under the pointer. */
   const [out, setOut] = createSignal<string | null>(null);
   const extentsNow = (): Extent[] =>
-    [...list.children].map((li) => {
+    // Without one that was closed and is still fading.
+    [...list.querySelectorAll(":scope > :not([data-leaving])")].map((li) => {
       const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = li as HTMLElement;
       return props.across
         ? { start: offsetLeft, size: offsetWidth }
@@ -443,6 +444,8 @@ export function TabList(props: {
           title={tabTitle(tab)}
           onPointerDown={(e) => startDrag(e, tab.id, tabTitle(tab))}
           onClick={() => !dragged && props.onSelect(tab.id)}
+          // In a list that scrolls, Windows would begin to scroll with the wheel's press.
+          onMouseDown={(e) => e.button === 1 && e.preventDefault()}
           onAuxClick={(e) => e.button === 1 && close(tab)}
           onContextMenu={(e) => menu(e, tab)}
           onKeyDown={(e) => key(e, tab)}

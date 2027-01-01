@@ -32,10 +32,19 @@ export function TabStrip(props: {
   const [full, setFull] = createSignal(false);
   /** What the project's name takes at the start. */
   const chip = () => (strip.querySelector<HTMLElement>(".pj-chip")?.offsetWidth ?? -GAP) + GAP;
+  /**
+   * The room the tabs take where they belong. What the scroller says counts in tabs that are still
+   * sliding to their places after one was closed.
+   */
+  const needed = () => {
+    const rows = scroller.querySelectorAll<HTMLElement>(".sb-list > :not([data-leaving])");
+    const [first, last] = [rows[0], rows[rows.length - 1]];
+    return first && last ? last.offsetLeft + last.offsetWidth - first.offsetLeft : 0;
+  };
   const measure = () => {
     setFull(shownTabs().length * (NARROWEST + GAP) > strip.clientWidth - BESIDE_TABS - chip());
     // Once the tabs have taken the widths that follow from that.
-    requestAnimationFrame(() => setOver(scroller.scrollWidth > scroller.clientWidth + 1));
+    requestAnimationFrame(() => setOver(needed() > scroller.clientWidth + 1));
   };
   onMount(() => {
     movesWindow(strip);

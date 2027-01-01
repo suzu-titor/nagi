@@ -100,7 +100,7 @@ When a build needs an answer while you are somewhere else, Nagi plays a short so
 
 ## See who is at work
 
-When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. A mode or a project where something works has a sign too. Open the corner to see what each one is doing, answer it, or go there. A button there takes you back.
+When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. A mode or a project where something works has a sign too. Open the corner to see what each one is doing, answer it, or go there. A button there takes you back. The cross beside it puts away what has stopped or finished; the conversation stays unread.
 
 ## Change how the window is laid out
 

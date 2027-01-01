@@ -3,6 +3,29 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.5, 1 January 2027
+
+### ⬇️ Downloads
+
+- The downloads button lights up when a download starts, and an arrow drops into it. When the file is there, it shows a tick.
+- When a site does not say how big a file is, the line under the button keeps moving. Before, it stood still and looked stuck.
+
+### 🤖 Agents that are done
+
+- When your agents have stopped or finished, a small cross beside them puts that away without opening anything. You can also dismiss them one by one in the list.
+- What you dismiss stays unread in the sidebar, and comes back when there is news. An agent that waits for your permission cannot be dismissed.
+
+### ✨ Movement
+
+- The clock on a new tab moves on smoothly, on every clock face. Only the figure that changed moves, and the hands turn.
+- A tab that you close folds away, in the sidebar and along the top, and the others slide together.
+- Bookmarks, history, downloads, tasks and other lists close up in the same way when you remove something. The star leaps when you keep a page.
+- All of it is left out when you choose **Less** motion.
+
+### 🖱️ Tabs
+
+- A click with the wheel closes a tab in a long list too. Before, a list that could scroll began to scroll instead.
+
 ## 0.10.4, 1 January 2027
 
 ### ⚙️ Settings

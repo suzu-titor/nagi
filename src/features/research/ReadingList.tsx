@@ -2,7 +2,7 @@ import { createEffect, createResource, createSignal, For, on, onCleanup, Show } 
 import { session, workspace } from "../../lib/app-state";
 import type { ResearchFolder, ResearchSource, SourceMatch } from "../../lib/commands/research";
 import { call } from "../../lib/ipc";
-import { Icon, IconButton, type MenuItem, openMenu } from "../../ui";
+import { Icon, IconButton, type MenuItem, openMenu, rowsMove } from "../../ui";
 import { writeSourceDrag } from "../conversation";
 import { SiteMark } from "../shell/SiteDialog";
 import { askAcross } from "./ask";
@@ -267,7 +267,7 @@ export function ReadingList() {
             />
           </div>
           <Show when={open()}>
-            <ul>
+            <ul ref={rowsMove}>
               <For each={inside()}>{(source) => <Row source={source} />}</For>
             </ul>
           </Show>

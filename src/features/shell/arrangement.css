@@ -92,6 +92,11 @@
   gap: 4px;
   width: 100%;
 }
+/* While they all fit, one that is still on its way to its place makes nothing to scroll. */
+.sh-strip:not([data-over]) .sb-list {
+  overflow: clip;
+  overflow-clip-margin: 2px;
+}
 /* Tabs share the strip down to a width that still shows a few words of the title. */
 .sh-strip .sb-row {
   flex: 0 1 auto;

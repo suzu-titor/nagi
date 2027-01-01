@@ -404,6 +404,40 @@ describe("downloads", () => {
     expect(within(sheet()).getByRole("heading", { name: "Downloads" })).toBeTruthy();
   });
 
+  it("shows on the button that a download began, and then that it is there", async () => {
+    answer.downloads_list = () => [];
+    start();
+    const file = (state: string, id = "q1") =>
+      emit("download:updated", {
+        id,
+        url: "https://data.example.net/b.csv",
+        fileName: `${id}.csv`,
+        path: `C:\\Users\\example\\Downloads\\${id}.csv`,
+        mimeType: "text/csv",
+        bytesReceived: 10,
+        totalBytes: 10,
+        state,
+        canResume: false,
+        error: null,
+        startedAt: Date.now(),
+        endedAt: null,
+        fileExists: state === "completed",
+      });
+    const sign = () => document.querySelector<HTMLElement>(".dl-sign")?.dataset.kind;
+    await file("in_progress");
+    // A small file is there at once, and its start is still seen.
+    await file("completed");
+    expect(sign()).toBe("began");
+    expect(screen.getByText("Downloading q1.csv")).toBeTruthy();
+    await waitFor(() => expect(sign()).toBe("done"), { timeout: 2_500 });
+    await waitFor(() => expect(sign()).toBeUndefined(), { timeout: 2_500 });
+    // One that is called off never arrives.
+    await file("in_progress", "q2");
+    await file("cancelled", "q2");
+    await waitFor(() => expect(sign()).toBeUndefined(), { timeout: 2_500 });
+    expect(screen.queryByText("Downloaded q2.csv")).toBeNull();
+  });
+
   it("tells the user right away when a download is blocked as unsafe", async () => {
     answer.downloads_list = () => [];
     start();

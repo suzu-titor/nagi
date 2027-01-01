@@ -4,6 +4,7 @@ import {
   createSignal,
   createUniqueId,
   For,
+  on,
   onCleanup,
   onMount,
   Show,
@@ -13,7 +14,7 @@ import { runtime, settings, tabs, workspace } from "../../lib/app-state";
 import type { Tab, TabRuntime } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
 import { engineByKeyword, SEARCH, type SearchEngine, searchWith } from "../../lib/prefs/search";
-import { holdOverlay, Icon, IconButton, type IconName } from "../../ui";
+import { holdOverlay, Icon, IconButton, type IconName, play } from "../../ui";
 import { zoomed, zoomPage } from "../browser/zoom";
 import { searchFieldFor } from "../newtab/search-field";
 import { bookmarks } from "./data";
@@ -137,6 +138,14 @@ export function AddressField(props: {
   let field!: HTMLDivElement;
   let input!: HTMLInputElement;
   const listId = createUniqueId();
+  // A page that has just been kept: the star leaps a little. Another tab's is just there.
+  createEffect(
+    on([() => props.tab?.id, () => props.bookmarked], ([id, kept], before) => {
+      const star =
+        before?.[0] === id && !before?.[1] && kept && field.querySelector(".sh-star > *");
+      if (star) play(star, [{ scale: "1" }, { scale: "1.35" }, { scale: "1" }], "--t-side");
+    }),
+  );
   const [editing, setEditing] = createSignal(false);
   const [typed, setTyped] = createSignal(false);
   const [query, setQuery] = createSignal("");
@@ -542,6 +551,7 @@ export function AddressField(props: {
       >
         <IconButton
           icon="star"
+          class="sh-star"
           filled={props.bookmarked}
           label={props.bookmarked ? "Remove bookmark" : "Bookmark this page"}
           onClick={() => props.onToggleBookmark()}

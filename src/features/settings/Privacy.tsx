@@ -3,7 +3,7 @@ import { settings } from "../../lib/app-state";
 import type { ShieldStatus, TrackingLevel } from "../../lib/commands/system";
 import { call, on } from "../../lib/ipc";
 import { PRIVACY } from "../../lib/prefs/use";
-import { Button } from "../../ui";
+import { Button, rowsMove } from "../../ui";
 import { saveSection } from "../shell/data";
 import { ClearData } from "./ClearData";
 import { DangerousSitesSettings } from "./DangerousSites";
@@ -133,7 +133,7 @@ export function PrivacySettings() {
           </Show>
         </Row>
         <Show when={(shield()?.sitesOff.length ?? 0) > 0}>
-          <ul class="se-sites">
+          <ul ref={rowsMove} class="se-sites">
             <For each={shield()?.sitesOff}>
               {(origin) => (
                 <li>
@@ -158,7 +158,7 @@ export function PrivacySettings() {
             Update now
           </Button>
         </Row>
-        <ul class="se-sites">
+        <ul ref={rowsMove} class="se-sites">
           <For each={shield()?.lists ?? []}>
             {(list) => (
               <li>
