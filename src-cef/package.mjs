@@ -80,10 +80,7 @@ for (const file of all) {
   size += statSync(path).size;
 }
 const generatedHooks = join(target, "chromium-hooks.nsh");
-writeFileSync(
-  generatedHooks,
-  `${nsisDefines(ed)}\n!include "${join(here, "staging.nsh")}"\n`,
-);
+writeFileSync(generatedHooks, `${nsisDefines(ed)}\n!include "${join(here, "staging.nsh")}"\n`);
 const settings = join(target, "chromium-bundle.json");
 const bundleConfig = {
   ...(ed.tauriConfig ?? {}),

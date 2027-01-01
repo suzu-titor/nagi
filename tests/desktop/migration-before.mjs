@@ -68,86 +68,93 @@ part("migration-before", async ({ run, ui, step }) => {
   let pagesConn;
 
   try {
-    await step("plant web cookie, localStorage, IndexedDB, zoom, permissions, and UI state", async () => {
-      await run.start({ agent: false });
+    await step(
+      "plant web cookie, localStorage, IndexedDB, zoom, permissions, and UI state",
+      async () => {
+        await run.start({ agent: false });
 
-      // Remember a UI localStorage setting on tauri.localhost.
-      await run.app.ui.evaluate(() => localStorage.setItem("nagi.notebooks.view", "map"));
+        // Remember a UI localStorage setting on tauri.localhost.
+        await run.app.ui.evaluate(() => localStorage.setItem("nagi.notebooks.view", "map"));
 
-      // Plant the password-keeper extension with storage permission and select 1Password.
-      plantKeeperWithStorage(run.data);
-      const settings = await run.app.invoke("settings_load");
-      await run.app.invoke("settings_save", {
-        settings: {
-          ...settings,
-          welcomed: true,
-          privacy: { ...settings.privacy, passwords: "onepassword" },
-        },
-      });
+        // Plant the password-keeper extension with storage permission and select 1Password.
+        plantKeeperWithStorage(run.data);
+        const settings = await run.app.invoke("settings_load");
+        await run.app.invoke("settings_save", {
+          settings: {
+            ...settings,
+            welcomed: true,
+            privacy: { ...settings.privacy, passwords: "onepassword" },
+          },
+        });
 
-      // Use a temporary workspace so update-before.mjs's project and saved tab titles stay untouched.
-      const tempDir = run.folder("mig-site");
-      const project = await run.app.invoke("workspace_open_folder", { path: tempDir });
-      await ui.openProject(project.name);
-      const page = await ui.newTab(`${ORIGIN}/set`);
-      await until(async () => (await page.title()) === "set-done", "storage & cookie written", 20_000);
-      const gotCookie = await page.evaluate(() => document.cookie);
-      assert.ok(gotCookie.includes("nagi_mig=harbour-cookie"), "cookie set in WebView2");
+        // Use a temporary workspace so update-before.mjs's project and saved tab titles stay untouched.
+        const tempDir = run.folder("mig-site");
+        const project = await run.app.invoke("workspace_open_folder", { path: tempDir });
+        await ui.openProject(project.name);
+        const page = await ui.newTab(`${ORIGIN}/set`);
+        await until(
+          async () => (await page.title()) === "set-done",
+          "storage & cookie written",
+          20_000,
+        );
+        const gotCookie = await page.evaluate(() => document.cookie);
+        assert.ok(gotCookie.includes("nagi_mig=harbour-cookie"), "cookie set in WebView2");
 
-      const tabs = await run.app.invoke("tab_list", { workspaceId: project.id });
-      tabId = tabs.find((t) => t.url.startsWith(ORIGIN))?.id;
-      assert.ok(tabId, "migration tab found in tab_list");
+        const tabs = await run.app.invoke("tab_list", { workspaceId: project.id });
+        tabId = tabs.find((t) => t.url.startsWith(ORIGIN))?.id;
+        assert.ok(tabId, "migration tab found in tab_list");
 
-      // Set per-site zoom to 1.25x (two steps up from 1.0: 1.1 -> 1.25).
-      await run.app.invoke("browser_zoom", { id: tabId, step: "in" });
-      const zoomed = await run.app.invoke("browser_zoom", { id: tabId, step: "in" });
-      assert.equal(zoomed, 1.25);
+        // Set per-site zoom to 1.25x (two steps up from 1.0: 1.1 -> 1.25).
+        await run.app.invoke("browser_zoom", { id: tabId, step: "in" });
+        const zoomed = await run.app.invoke("browser_zoom", { id: tabId, step: "in" });
+        assert.equal(zoomed, 1.25);
 
-      // Set non-default site permissions (popups live in nagi.db, notifications in WebView2).
-      await run.app.invoke("permissions_set", {
-        origin: ORIGIN,
-        kind: "popups",
-        state: "allow",
-      });
-      await run.app.invoke("permissions_set", {
-        origin: ORIGIN,
-        kind: "notifications",
-        state: "allow",
-      });
+        // Set non-default site permissions (popups live in nagi.db, notifications in WebView2).
+        await run.app.invoke("permissions_set", {
+          origin: ORIGIN,
+          kind: "popups",
+          state: "allow",
+        });
+        await run.app.invoke("permissions_set", {
+          origin: ORIGIN,
+          kind: "notifications",
+          state: "allow",
+        });
 
-      // Wait for the password-keeper service worker and write an extension storage entry.
-      pagesConn = await connect(join(run.data, "pages"));
-      run.app.keep(pagesConn);
-      const sw = await until(
-        () =>
-          pagesConn
-            .contexts()
-            .flatMap((c) => c.serviceWorkers())
-            .find((w) => w.url().includes(KEEPER_ID)),
-        "password-keeper service worker in WebView2",
-        25_000,
-      );
-      await sw.evaluate(() => chrome.storage.local.set({ migCheck: "ext-ok" }));
-      const stored = await sw.evaluate(() => chrome.storage.local.get("migCheck"));
-      assert.equal(stored.migCheck, "ext-ok");
+        // Wait for the password-keeper service worker and write an extension storage entry.
+        pagesConn = await connect(join(run.data, "pages"));
+        run.app.keep(pagesConn);
+        const sw = await until(
+          () =>
+            pagesConn
+              .contexts()
+              .flatMap((c) => c.serviceWorkers())
+              .find((w) => w.url().includes(KEEPER_ID)),
+          "password-keeper service worker in WebView2",
+          25_000,
+        );
+        await sw.evaluate(() => chrome.storage.local.set({ migCheck: "ext-ok" }));
+        const stored = await sw.evaluate(() => chrome.storage.local.get("migCheck"));
+        assert.equal(stored.migCheck, "ext-ok");
 
-      // Close and forget the temporary workspace so update-after.mjs sees the exact workspace/tab list.
-      await ui.address().focus();
-      await run.app.ui.keyboard.press("Control+w");
-      await until(
-        async () =>
-          !(await run.app.invoke("tab_list", { workspaceId: project.id })).some(
-            (t) => t.id === tabId,
-          ),
-        "temporary migration tab closed",
-      );
-      await ui.command("close project");
-      await run.app.ui.waitForSelector(".gr");
-      await run.app.invoke("workspace_forget", { id: project.id });
-      await sleep(1000);
-      await pagesConn.close().catch(() => {});
-      await run.close();
-    });
+        // Close and forget the temporary workspace so update-after.mjs sees the exact workspace/tab list.
+        await ui.address().focus();
+        await run.app.ui.keyboard.press("Control+w");
+        await until(
+          async () =>
+            !(await run.app.invoke("tab_list", { workspaceId: project.id })).some(
+              (t) => t.id === tabId,
+            ),
+          "temporary migration tab closed",
+        );
+        await ui.command("close project");
+        await run.app.ui.waitForSelector(".gr");
+        await run.app.invoke("workspace_forget", { id: project.id });
+        await sleep(1000);
+        await pagesConn.close().catch(() => {});
+        await run.close();
+      },
+    );
 
     await step("hash original WebView2 files and record non-secret diagnostics", async () => {
       const eb = join(run.data, "pages", "EBWebView");

@@ -140,23 +140,26 @@ part("migration-after", async ({ run, ui, step }) => {
   let report;
 
   try {
-    await step("migration report is present and original WebView2 files are untouched", async () => {
-      const markerPath = join(run.data, "chromium", ".webview2-migration.json");
-      assert.ok(existsSync(markerPath), "migration report written");
-      report = JSON.parse(readFileSync(markerPath, "utf8"));
-      console.log("MIGRATION_REPORT", JSON.stringify(report));
+    await step(
+      "migration report is present and original WebView2 files are untouched",
+      async () => {
+        const markerPath = join(run.data, "chromium", ".webview2-migration.json");
+        assert.ok(existsSync(markerPath), "migration report written");
+        report = JSON.parse(readFileSync(markerPath, "utf8"));
+        console.log("MIGRATION_REPORT", JSON.stringify(report));
 
-      const savedPath = process.env.NAGI_MIGRATION_STATE;
-      if (savedPath && existsSync(savedPath)) {
-        const { hashes } = JSON.parse(readFileSync(savedPath, "utf8"));
-        const eb = join(run.data, "pages", "EBWebView");
-        for (const [rel, expected] of Object.entries(hashes)) {
-          const full = join(eb, rel);
-          assert.ok(existsSync(full), `original WebView2 file missing: ${rel}`);
-          assert.equal(sha256(full), expected, `original WebView2 file modified: ${rel}`);
+        const savedPath = process.env.NAGI_MIGRATION_STATE;
+        if (savedPath && existsSync(savedPath)) {
+          const { hashes } = JSON.parse(readFileSync(savedPath, "utf8"));
+          const eb = join(run.data, "pages", "EBWebView");
+          for (const [rel, expected] of Object.entries(hashes)) {
+            const full = join(eb, rel);
+            assert.ok(existsSync(full), `original WebView2 file missing: ${rel}`);
+            assert.equal(sha256(full), expected, `original WebView2 file modified: ${rel}`);
+          }
         }
-      }
-    });
+      },
+    );
 
     await step("verify live upgrade state and record bookmark for rollback check", async () => {
       await run.start({ agent: false });
@@ -218,14 +221,21 @@ part("migration-after", async ({ run, ui, step }) => {
             }
 
             seenHeaders.length = 0;
-            const app = await launch({ data: copyData, output: copyOut, path: pathWithoutAgents() });
+            const app = await launch({
+              data: copyData,
+              output: copyOut,
+              path: pathWithoutAgents(),
+            });
             try {
               const news = app.ui.getByRole("dialog", { name: /^What's new/ });
               if (await news.count()) await news.getByRole("button", { name: "Done" }).click();
               await verifyMigratedData(app, copyData, seenHeaders, async (project) => {
                 const start = app.ui.locator(".gr");
                 if (await start.isVisible()) {
-                  await app.ui.locator(".gr-project .gr-row").filter({ hasText: project.name }).click();
+                  await app.ui
+                    .locator(".gr-project .gr-row")
+                    .filter({ hasText: project.name })
+                    .click();
                   await app.ui.waitForSelector(".sh");
                 }
                 await app.ui.locator(".pw-button").waitFor({ timeout: 20_000 });
@@ -234,7 +244,10 @@ part("migration-after", async ({ run, ui, step }) => {
                 await app.ui.keyboard.press("Control+t");
                 await addr.fill(`${ORIGIN}/check`);
                 await addr.press("Enter");
-                return app.page((p) => p.url().startsWith(`${ORIGIN}/check`), "migration copy check page");
+                return app.page(
+                  (p) => p.url().startsWith(`${ORIGIN}/check`),
+                  "migration copy check page",
+                );
               });
             } finally {
               await app.close();

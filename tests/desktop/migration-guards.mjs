@@ -61,7 +61,9 @@ async function runGuardCase(t, name, seed, expectedStatus) {
   }
 }
 
-test("a newer WebView2 profile leaves a working empty CEF profile and original untouched", { skip }, async (t) => {
+test("a newer WebView2 profile leaves a working empty CEF profile and original untouched", {
+  skip,
+}, async (t) => {
   await runGuardCase(
     t,
     "newer",
@@ -85,7 +87,9 @@ test("a newer WebView2 profile leaves a working empty CEF profile and original u
   );
 });
 
-test("a damaged WebView2 profile leaves a working empty CEF profile and original untouched", { skip }, async (t) => {
+test("a damaged WebView2 profile leaves a working empty CEF profile and original untouched", {
+  skip,
+}, async (t) => {
   await runGuardCase(
     t,
     "damaged",
