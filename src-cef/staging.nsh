@@ -68,7 +68,9 @@ Var NagiLegacyReg
   ${If} "${NAGI_DISPLAY_NAME}" != "${PRODUCTNAME}"
     ; Replace the legacy shortcut name with the visible display name, keeping the same AppUserModelID.
     Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
-    Delete "$SMPROGRAMS\Nagi.lnk"
+    !if "${NAGI_IS_SIDE_BY_SIDE}" == "0"
+      Delete "$SMPROGRAMS\Nagi.lnk"
+    !endif
     ${If} $NagiHadStartShortcut = 1
     ${OrIf} $UpdateMode <> 1
       ${If} $NoShortcutMode <> 1
@@ -78,7 +80,9 @@ Var NagiLegacyReg
     ${EndIf}
 
     Delete "$DESKTOP\${PRODUCTNAME}.lnk"
-    Delete "$DESKTOP\Nagi.lnk"
+    !if "${NAGI_IS_SIDE_BY_SIDE}" == "0"
+      Delete "$DESKTOP\Nagi.lnk"
+    !endif
     ${If} $NagiHadDesktopShortcut = 1
       CreateShortcut "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
       !insertmacro SetLnkAppUserModelId "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
@@ -108,16 +112,24 @@ Var NagiLegacyReg
   ; recreating shortcuts the person intentionally deleted.
   StrCpy $NagiHadStartShortcut 0
   ${If} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"
-  ${OrIf} ${FileExists} "$SMPROGRAMS\Nagi.lnk"
   ${OrIf} ${FileExists} "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk"
     StrCpy $NagiHadStartShortcut 1
   ${EndIf}
+  !if "${NAGI_IS_SIDE_BY_SIDE}" == "0"
+    ${If} ${FileExists} "$SMPROGRAMS\Nagi.lnk"
+      StrCpy $NagiHadStartShortcut 1
+    ${EndIf}
+  !endif
   StrCpy $NagiHadDesktopShortcut 0
   ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
-  ${OrIf} ${FileExists} "$DESKTOP\Nagi.lnk"
   ${OrIf} ${FileExists} "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
     StrCpy $NagiHadDesktopShortcut 1
   ${EndIf}
+  !if "${NAGI_IS_SIDE_BY_SIDE}" == "0"
+    ${If} ${FileExists} "$DESKTOP\Nagi.lnk"
+      StrCpy $NagiHadDesktopShortcut 1
+    ${EndIf}
+  !endif
 
   ; Clean up any leftover staging directory from an earlier interrupted install.
   RMDir /r "$NagiTargetDir.new"
@@ -136,6 +148,9 @@ Var NagiLegacyReg
     ${OrIfNot} ${FileExists} "$NagiTargetDir.new\resources.pak"
       Goto nagi_swap_rollback_meta
     ${EndIf}
+
+    ; Move NSIS's current working directory out of $NagiTargetDir.new so Windows allows renaming it.
+    SetOutPath "$TEMP"
 
     ; Stop old Nagi, Build's node.exe, and Nagi's own WebView2 processes before replacing files.
     !insertmacro NAGI_STOP_PROCESSES "$NagiTargetDir" "${BUNDLEID}"
@@ -180,13 +195,14 @@ Var NagiLegacyReg
     Goto nagi_swap_done
 
     nagi_swap_rollback_meta:
+      SetOutPath "$TEMP"
       StrCpy $INSTDIR "$NagiTargetDir"
-      SetOutPath "$INSTDIR"
       ${If} $NagiPrevVersion != ""
         WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "$NagiPrevVersion"
         !insertmacro NAGI_WRITE_LOCATIONS
       ${EndIf}
       RMDir /r "$NagiTargetDir.new"
+      SetOutPath "$INSTDIR"
       Abort "Could not replace the existing folder. Close ${NAGI_DISPLAY_NAME} and try again."
 
     nagi_swap_done:

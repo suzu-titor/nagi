@@ -168,7 +168,7 @@ jobs:
           $setup = "src-cef/target/release/bundle/nsis/nagi-chromium-setup.exe"
           if (-not (Test-Path $setup)) { throw "Side-by-side setup exe missing." }
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/install.ps1 -Setup $setup -Name nagi-chromium -Pictures test-results/side-by-side
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/setup/install.ps1 -Setup $setup -Name nagi-chromium -Button 'Install Nagi Chromium' -Pictures test-results/side-by-side
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Test-Path "$env:LOCALAPPDATA\nagi-chromium\nagi-chromium.exe")) { throw "Side-by-side binary missing." }
           if (-not (Test-Path "$env:LOCALAPPDATA\app.nagi.chromium\nagi.db")) { throw "Side-by-side data dir was not created." }
