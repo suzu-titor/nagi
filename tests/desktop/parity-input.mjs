@@ -75,9 +75,9 @@ part("parity input", async ({ run, ui, step }) => {
     });
 
     await step("Inspect opens the page's own tools in this build", async () => {
-      const web = await ui.go(site.at("/tree"));
-      await web.locator("h1").click({ button: "right" });
-      await ui.page().getByRole("menuitem", { name: "Inspect" }).click();
+      await ui.go(site.at("/tree"));
+      await ui.page().getByRole("button", { name: "More for this page" }).click();
+      await ui.page().getByRole("menuitem", { name: "Developer tools" }).click();
       await until(async () => {
         const pages = await run.app.pagesNow();
         return pages.some((p) => /devtools/i.test(p.url()));
