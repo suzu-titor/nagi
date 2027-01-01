@@ -3,6 +3,14 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.7, 1 January 2027
+
+### 💬 A tidier sidebar chat
+
+- **Chat history** opens right in the sidebar, from the clock or the name of the chat, sorted by day and with a search. It no longer sends you to Build. Chats from the other modes are one press away.
+- What a chat already had is one small **Context** sign instead of a pile of labels. Press it to see each thing, or to leave some or all of it out.
+- The message box has one tidy line again: the logo and name of the model, the microphone and a round send button. How hard the model thinks is chosen in the model's menu.
+
 ## 0.10.6, 1 January 2027
 
 ### ⬇️ Downloads that got stuck

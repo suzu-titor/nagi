@@ -1,10 +1,10 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
 import { workspace } from "../../lib/app-state";
 import type { Origin, ThreadSummary } from "../../lib/contracts";
-import { Icon } from "../../ui";
+import { appear, Icon } from "../../ui";
 import { conversation, openThread, threadId } from "../conversation";
 import { attempt } from "./data";
-import { layoutOf } from "./layouts";
+import { LAYOUTS, layoutOf } from "./layouts";
 import { useRail, useWritten } from "./rail";
 import { ThreadRow } from "./ThreadRow";
 import { useThreadActions } from "./thread-actions";
@@ -12,16 +12,30 @@ import { arrange, threadState } from "./threads";
 import "./talks.css";
 
 const LIMIT = 6;
+/** So many rows at a time. Nobody reads more of them at once, and a search finds the others. */
+const PART = 60;
+const PINNED = "Pinned";
+
+/** Under which heading of the history a day stands, as a calendar has it. */
+export function dayOf(at: number, now: number): string {
+  const day = new Date(now);
+  const before = (days: number) =>
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() - days).getTime();
+  if (at >= before(0)) return "Today";
+  if (at >= before(1)) return "Yesterday";
+  if (at >= before(7)) return "Last 7 days";
+  return at >= before(30) ? "Last 30 days" : "Older";
+}
 
 /**
  * The latest conversations of one mode in the open project, those from before modes had their
- * own at the end. With `full` there is a search, which looks everywhere, and a way to the
- * list of all conversations.
+ * own at the end. With `full` it is the whole history by day, with a search that looks in
+ * every mode, and the other modes' conversations for who wants them.
  */
 export function RecentConversations(props: {
   origin: Origin;
   limit?: number;
-  full?: { onAll: () => void };
+  full?: boolean;
   /** Runs once a conversation was chosen. */
   onOpen?: () => void;
 }): JSX.Element {
@@ -31,6 +45,8 @@ export function RecentConversations(props: {
   const written = useWritten(search);
   const searching = () => search().trim() !== "";
   const limit = () => props.limit ?? LIMIT;
+  const [everyMode, setEveryMode] = createSignal(false);
+  const [most, setMost] = createSignal(PART);
   const state = (t: ThreadSummary) => threadState(t, conversation.open);
 
   const found = createMemo(() => {
@@ -48,7 +64,32 @@ export function RecentConversations(props: {
     const shown = first(own, limit());
     return { own: shown, earlier: first(all.earlier, Math.max(2, limit() - shown.length)) };
   });
-  const rows = () => [...found().own, ...found().earlier];
+
+  /** Everything that was asked here, put away or not, the latest first. */
+  const past = createMemo(() => {
+    const project = workspace();
+    if (!props.full || !project) return { list: [], others: [] };
+    const all = arrange(conversation.list, [project], {
+      ...{ filter: "all", mode: props.origin, search: "", state },
+    });
+    const list = [
+      ...all.groups.flatMap((g) => g.threads),
+      ...all.earlier,
+      ...all.snoozed,
+      ...all.settled,
+    ].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.activeAt - a.activeAt);
+    const isHere = (t: ThreadSummary) => t.origin === null || t.origin === props.origin;
+    return {
+      list: everyMode() ? list : list.filter(isHere),
+      others: list.filter((t) => !isHere(t)),
+    };
+  });
+  const history = () => !!props.full && !searching();
+  const under = (t: ThreadSummary) => (t.pinned ? PINNED : dayOf(t.activeAt, now()));
+  const part = createMemo(() => past().list.slice(0, most()));
+  /** Words, so that a heading and its rows stay when only the time has moved on. */
+  const days = () => [...new Set(part().map(under))];
+  const rows = () => (history() ? part() : [...found().own, ...found().earlier]);
 
   const actions = useThreadActions({
     root: () => root,
@@ -76,6 +117,12 @@ export function RecentConversations(props: {
       props.onOpen?.();
     });
   };
+
+  /** The other modes that have some, as in "Research and Build". */
+  const elsewhere = () =>
+    LAYOUTS.filter((l) => past().others.some((t) => t.origin === l.value))
+      .map((l) => l.label)
+      .join(" and ");
 
   const List = (list: { label: string; threads: ThreadSummary[] }) => (
     <ul class="bw-threads" aria-label={list.label}>
@@ -110,8 +157,8 @@ export function RecentConversations(props: {
           <Icon name="search" size={14} />
           <input
             type="text"
-            aria-label="Search all conversations"
-            placeholder="Search all conversations"
+            aria-label="Search all chats"
+            placeholder="Search all chats"
             value={search()}
             onInput={(e) => setSearch(e.currentTarget.value)}
             onKeyDown={(e) => {
@@ -124,7 +171,27 @@ export function RecentConversations(props: {
         </div>
       </Show>
       <div class="tk-rows">
-        <Show when={found().own.length > 0}>
+        <Show when={history()}>
+          <For each={days()}>
+            {(day) => (
+              <>
+                <h3>{day}</h3>
+                <List label={day} threads={part().filter((t) => under(t) === day)} />
+              </>
+            )}
+          </For>
+          <Show when={past().list.length > most()}>
+            <button
+              type="button"
+              class="tk-all"
+              data-nav="older"
+              onClick={() => setMost((n) => n + PART)}
+            >
+              Show older
+            </button>
+          </Show>
+        </Show>
+        <Show when={!history() && found().own.length > 0}>
           <List
             label={
               searching() ? "Found" : `Recent conversations in ${layoutOf(props.origin).label}`
@@ -132,7 +199,7 @@ export function RecentConversations(props: {
             threads={found().own}
           />
         </Show>
-        <Show when={found().earlier.length > 0}>
+        <Show when={!history() && found().earlier.length > 0}>
           <h3 title="From before Browse, Research and Build had lists of their own">Earlier</h3>
           <List label="Earlier conversations" threads={found().earlier} />
         </Show>
@@ -144,13 +211,20 @@ export function RecentConversations(props: {
           </p>
         </Show>
       </div>
-      <Show when={props.full}>
-        {(full) => (
-          <button type="button" class="tk-all" data-nav="all" onClick={() => full().onAll()}>
-            All conversations
-            <Icon name="right" size={12} />
-          </button>
-        )}
+      <Show when={history() && past().others.length > 0}>
+        <button
+          type="button"
+          class="tk-all"
+          data-nav="all"
+          onClick={() => {
+            setEveryMode((v) => !v);
+            requestAnimationFrame(() => appear(root.querySelectorAll(".tk-rows")));
+          }}
+        >
+          {everyMode()
+            ? `Only chats from ${layoutOf(props.origin).label}`
+            : `Show ${past().others.length} more from ${elsewhere()}`}
+        </button>
       </Show>
       <actions.Confirm />
     </div>

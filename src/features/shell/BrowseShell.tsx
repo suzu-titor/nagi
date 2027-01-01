@@ -639,7 +639,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               <Show when={name === "agent" && visible("agent")}>
                 <TalkHead
                   shell={props.shell}
-                  narrow={narrow()}
                   onClose={narrow() ? undefined : () => closePanel("agent")}
                 />
               </Show>

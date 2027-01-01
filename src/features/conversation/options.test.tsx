@@ -126,12 +126,14 @@ describe("choosing in the composer", () => {
   it("offers effort only where the model knows it", async () => {
     await open({ draft: draft({ text: "Why?", provider: "claude", model: "big" }) });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Effort: Its own default" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Highest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Claude, Big" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Highest" }));
     expect(state.draft().effort).toBe("max");
-    expect(screen.getByRole("button", { name: "Effort: Highest" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Claude, Big, Highest effort" })).toBeTruthy();
     state.choose({ model: "small" });
-    expect(screen.queryByRole("button", { name: /^Effort/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Claude, Small" }));
+    expect(screen.queryByRole("menuitem", { name: /^Effort/ })).toBeNull();
   });
 
   it("shows an assistant that is not there with the reason", async () => {

@@ -4,6 +4,7 @@ import type { AgentProvider } from "../../lib/contracts";
 import { Icon, type MenuItem, openMenu } from "../../ui";
 import { calledIn, itsDefault } from "../providers/names";
 import { newBuild } from "../t3";
+import { ProviderMark } from "./ProviderMark";
 import {
   type Choice,
   type ChoicePatch,
@@ -19,6 +20,7 @@ import {
   helperLimits,
   helpersAtOnce,
   limitHelpers,
+  modelName,
   mostHelpers,
   patchDraft,
   permission,
@@ -67,7 +69,24 @@ export const providerItems = (at: Elsewhere = { from: draft(), choose }): MenuIt
 const buildsThere = (mode: Choice["mode"]) =>
   mode === "build" && newBuild() && session.layout !== "build";
 
-/** Who answers, and with which model. Without `at`, for the open conversation. */
+/** How hard it thinks, as one row under the models. */
+const effortItems = (efforts: string[], now: string | null, take: (one: string | null) => void) =>
+  efforts.length === 0
+    ? []
+    : ([
+        "separator",
+        {
+          label: "Effort",
+          hint: EFFORT(now),
+          items: [null, ...efforts].map((one) => ({
+            label: EFFORT(one),
+            checked: now === one,
+            onSelect: () => take(one),
+          })),
+        },
+      ] satisfies MenuItem[]);
+
+/** Who answers, with which model and how hard it thinks. Without `at`, for the open conversation. */
 export function ProviderPicker(props: { at?: Elsewhere }) {
   const at = (): Elsewhere => props.at ?? { from: draft(), choose };
   const using = () => chosenProvider(at().from);
@@ -75,50 +94,51 @@ export function ProviderPicker(props: { at?: Elsewhere }) {
   /** The new Build decides that in its own conversation. */
   const efforts = () =>
     buildsThere(at().from.mode) ? [] : effortsOf(using(), chosenModel(at().from));
+  /** The logo says whose it is, so the name of the model is enough beside it. */
+  const short = (p: AgentProvider) =>
+    modelName(p.id, chosenModel(at().from)) ?? p.ownModel ?? calledIn(p, at().from.mode);
+  const said = () => {
+    const p = using();
+    if (!p) return undefined;
+    const who = fullName(p, chosenModel(at().from), at().from.mode);
+    return efforts().length && effort() ? `${who}, ${EFFORT(effort())} effort` : who;
+  };
   return (
-    <>
-      <button
-        type="button"
-        class="cv-provider"
-        aria-haspopup="menu"
-        data-waiting={providers() ? undefined : ""}
-        disabled={!providers()}
-        onClick={(e) => openMenu(e.currentTarget, "Provider", providerItems(at()))}
+    <button
+      type="button"
+      class="cv-provider cv-who"
+      aria-haspopup="menu"
+      aria-label={said()}
+      title={said()}
+      data-waiting={providers() ? undefined : ""}
+      disabled={!providers()}
+      onClick={(e) =>
+        openMenu(e.currentTarget, "Provider", [
+          ...providerItems(at()),
+          ...effortItems(efforts(), effort(), (one) => at().choose({ effort: one })),
+        ])
+      }
+    >
+      <Show
+        when={using()}
+        fallback={
+          <span>
+            {providers() ? "Provider" : providersError() ? "Unavailable" : "Finding assistants…"}
+          </span>
+        }
       >
-        <span>
-          {using()
-            ? fullName(using() as AgentProvider, chosenModel(at().from), at().from.mode)
-            : providers()
-              ? "Provider"
-              : providersError()
-                ? "Unavailable"
-                : "Finding assistants…"}
-        </span>
-        <Icon name="down" size={12} />
-      </button>
-      <Show when={efforts().length > 0}>
-        <button
-          type="button"
-          class="cv-provider cv-effort"
-          aria-haspopup="menu"
-          aria-label={`Effort: ${EFFORT(effort())}`}
-          title="How long it thinks before it answers"
-          onClick={(e) =>
-            openMenu(e.currentTarget, "Effort", [
-              { heading: "Effort" },
-              ...[null, ...efforts()].map((one) => ({
-                label: EFFORT(one),
-                checked: effort() === one,
-                onSelect: () => at().choose({ effort: one }),
-              })),
-            ])
-          }
-        >
-          <span>{effort() ? `${EFFORT(effort())} effort` : "Effort"}</span>
-          <Icon name="down" size={12} />
-        </button>
+        {(p) => (
+          <>
+            <ProviderMark id={p().id} />
+            <span>{short(p())}</span>
+            <Show when={efforts().length > 0 && effort()}>
+              {(how) => <small>{EFFORT(how())}</small>}
+            </Show>
+          </>
+        )}
       </Show>
-    </>
+      <Icon name="down" size={12} />
+    </button>
   );
 }
 
