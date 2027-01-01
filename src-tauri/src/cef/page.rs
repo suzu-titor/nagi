@@ -518,6 +518,14 @@ impl PageClient for Page {
         zoom(browser, factor);
     }
     fn load_failed(&self, code: i32, url: &str) {
+        // An error answer with no body is still that page. Chromium reports it as a failed load.
+        if code == -379 {
+            if let Ok(url) = web_url(url) {
+                self.course.arrives();
+                self.update(|p| p.url = url.into());
+            }
+            return;
+        }
         if let (true, Ok(url)) = (self.course.fails(code), web_url(url)) {
             // Chromium tells of an address only where a page arrives.
             self.update(|p| p.url = url.into());
