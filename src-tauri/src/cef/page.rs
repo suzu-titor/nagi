@@ -293,6 +293,26 @@ pub(super) fn end_find(w: &Webview) -> Result<()> {
     })
 }
 
+/// CEF 158's Find() counts the match and leaves the page where it is, so the next one stays
+/// out of sight. The match rectangle is in the page's own pixels: bring that place into view.
+fn show_match(browser: &cef::Browser, selection: Option<&cef::Rect>) {
+    const SHOW: &str = r#"(() => {
+      const sel = getSelection();
+      if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+      const node = sel.getRangeAt(0).startContainer;
+      const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+      el?.scrollIntoView({ block: "center", inline: "nearest" });
+    })()"#;
+    view::script(browser, SHOW);
+    if let Some(rect) = selection.filter(|rect| rect.height > 0 || rect.width > 0) {
+        let js = format!(
+            "(() => {{ const top = {}; if (top < 8 || top > innerHeight - 48) scrollBy(0, top - innerHeight / 2); }})()",
+            rect.y
+        );
+        view::script(browser, &js);
+    }
+}
+
 wrap_find_handler! {
     struct Found {
         app: AppHandle,
@@ -302,15 +322,20 @@ wrap_find_handler! {
     impl FindHandler {
         fn on_find_result(
             &self,
-            _browser: Option<&mut cef::Browser>,
+            browser: Option<&mut cef::Browser>,
             _identifier: c_int,
             count: c_int,
-            _selection: Option<&cef::Rect>,
+            selection: Option<&cef::Rect>,
             at: c_int,
             _last: c_int,
         ) {
             let found = json!({ "tabId": self.id, "count": count.max(0), "at": at.max(0) });
             tell_about(&self.app, &self.id, "browser:find", found);
+            if count > 0 && at > 0 {
+                if let Some(browser) = browser {
+                    show_match(browser, selection);
+                }
+            }
         }
     }
 }
@@ -493,6 +518,14 @@ impl PageClient for Page {
         zoom(browser, factor);
     }
     fn load_failed(&self, code: i32, url: &str) {
+        // An error answer with no body is still that page. Chromium reports it as a failed load.
+        if code == -379 {
+            if let Ok(url) = web_url(url) {
+                self.course.arrives();
+                self.update(|p| p.url = url.into());
+            }
+            return;
+        }
         if let (true, Ok(url)) = (self.course.fails(code), web_url(url)) {
             // Chromium tells of an address only where a page arrives.
             self.update(|p| p.url = url.into());
@@ -587,7 +620,8 @@ impl PageClient for Page {
         code != REVOKED && trust::went_on(url)
     }
     fn wants_to_close(&self) {
-        if self.is_current() {
+        // A page the person opened by going there must not close the tab under them.
+        if self.is_current() && self.course.may_close() {
             let tab = json!({ "tabId": self.id });
             tell_about(&self.app, &self.id, "browser:close", tab);
         }
@@ -691,7 +725,7 @@ pub(super) fn prepare(
     builder
         .browser_runtime_style(RuntimeStyle::Chrome)
         .allow_chrome_commands([ChromeCommandGroup::Document])
-        .devtools(cfg!(debug_assertions))
+        .devtools(true)
         .page_client(Arc::new(Page {
             app: app.clone(),
             id: t.id.clone(),

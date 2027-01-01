@@ -317,13 +317,16 @@ describe("privacy", () => {
     try {
       start();
       openSettings("privacy");
-      const cookies = await screen.findByRole("switch", { name: "Block cookies from other sites" });
-      expect(screen.queryByText("Warn about dangerous sites and downloads")).toBeNull();
-      expect(screen.queryByText("Tracking prevention")).toBeNull();
-      fireEvent.click(cookies);
+      expect(await screen.findByText(/Microsoft SmartScreen is not in this edition/)).toBeTruthy();
+      expect(
+        screen.queryByRole("switch", { name: "Warn about dangerous sites and downloads" }),
+      ).toBeNull();
+      const tracking = (await screen.findByRole("combobox", {
+        name: "Tracking prevention",
+      })) as HTMLSelectElement;
+      tracking.selectedIndex = 3;
+      fireEvent.change(tracking);
       await waitFor(() => expect(saved()?.privacy.tracking).toBe("strict"));
-      fireEvent.click(cookies);
-      await waitFor(() => expect(saved()?.privacy.tracking).toBe("balanced"));
     } finally {
       vi.unstubAllGlobals();
     }

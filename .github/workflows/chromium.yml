@@ -60,10 +60,10 @@ jobs:
         run: |
           $version = node -e "import('./src-cef/versions.mjs').then((m) => console.log(m.CEF))"
           $name = "cef_binary_${version}_windows64_minimal"
-          $url = "https://cef-builds.spotifycdn.com/$([uri]::EscapeDataString("$name.tar.xz"))"
-          $file = "$env:RUNNER_TEMP\cef.tar.xz"
+          $url = "https://cef-builds.spotifycdn.com/$([uri]::EscapeDataString("$name.tar.bz2"))"
+          $file = "$env:RUNNER_TEMP\cef.tar.bz2"
           Invoke-WebRequest $url -OutFile $file
-          if ((Get-FileHash $file -Algorithm SHA1).Hash -ne '637C2CA5B4D0BA851A19DD906517AD4373F8EAE6') { throw "This is another CEF." }
+          if ((Get-FileHash $file -Algorithm SHA1).Hash -ne '2B5634CB982BDAC9463A161E009240FCB2601726') { throw "This is another CEF." }
           7z x $file "-o$env:RUNNER_TEMP" -y | Out-Null
           7z x "$env:RUNNER_TEMP\cef.tar" "-o$env:RUNNER_TEMP" -y | Out-Null
           node src-cef/sdk.mjs "$env:RUNNER_TEMP\$name" "$env:RUNNER_TEMP\cef"
@@ -146,10 +146,10 @@ jobs:
         run: |
           $version = node -e "import('./src-cef/versions.mjs').then((m) => console.log(m.CEF))"
           $name = "cef_binary_${version}_windows64_minimal"
-          $url = "https://cef-builds.spotifycdn.com/$([uri]::EscapeDataString("$name.tar.xz"))"
-          $file = "$env:RUNNER_TEMP\cef.tar.xz"
+          $url = "https://cef-builds.spotifycdn.com/$([uri]::EscapeDataString("$name.tar.bz2"))"
+          $file = "$env:RUNNER_TEMP\cef.tar.bz2"
           Invoke-WebRequest $url -OutFile $file
-          if ((Get-FileHash $file -Algorithm SHA1).Hash -ne '637C2CA5B4D0BA851A19DD906517AD4373F8EAE6') { throw "This is another CEF." }
+          if ((Get-FileHash $file -Algorithm SHA1).Hash -ne '2B5634CB982BDAC9463A161E009240FCB2601726') { throw "This is another CEF." }
           7z x $file "-o$env:RUNNER_TEMP" -y | Out-Null
           7z x "$env:RUNNER_TEMP\cef.tar" "-o$env:RUNNER_TEMP" -y | Out-Null
           node src-cef/sdk.mjs "$env:RUNNER_TEMP\$name" "$env:RUNNER_TEMP\cef"

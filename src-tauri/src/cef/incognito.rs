@@ -54,6 +54,9 @@ impl PageClient for Follower {
         let prefs = self.page.app.state::<crate::prefs::PrefsState>().get();
         crate::site::apply_tracking_on_core(browser, prefs.privacy.tracking);
         on_page::prefer(browser, "credentials_enable_service", false.into());
+        // A private window must not offer or keep what was typed in the ordinary one.
+        on_page::prefer(browser, "autofill.profile_enabled", false.into());
+        on_page::prefer(browser, "autofill.credit_card_enabled", false.into());
     }
     fn closed(&self, browser: &Browser) {
         frames::forget(browser);

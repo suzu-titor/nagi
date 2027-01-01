@@ -147,7 +147,6 @@ const ROWS: &[(&std::ffi::CStr, &str, Option<&str>)] = &[
     ),
     (IDC_CONTENT_CONTEXT_SELECTALL, "selectAll", None),
     (IDC_SPELLCHECK_ADD_TO_DICTIONARY, "addToDictionary", None),
-    #[cfg(debug_assertions)]
     (IDC_CONTENT_CONTEXT_INSPECTELEMENT, "inspectElement", None),
 ];
 

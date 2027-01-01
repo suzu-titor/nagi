@@ -87,6 +87,7 @@ export function suite(name) {
       browser = "",
       sound = false,
       welcome = false,
+      online = false,
     } = {}) {
       await app?.kill();
       app = null;
@@ -97,6 +98,7 @@ export function suite(name) {
         browser,
         sound,
         welcome,
+        online,
         path: agent ? `${simulatedCli}${delimiter}${bare}` : bare,
         env: {
           SIMULATED_AGENT_NODE: process.execPath,

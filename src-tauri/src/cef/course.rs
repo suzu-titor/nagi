@@ -19,6 +19,8 @@ struct State {
     failed: Option<i32>,
     /// Something has been there. Until then the view's own empty page is all there is.
     begun: bool,
+    /// The tab has left the page it opened with. A later `window.close()` must not take it.
+    moved: bool,
     /// The page that is there has the size of its site, and the one before it had.
     sized: bool,
     was_sized: bool,
@@ -33,6 +35,9 @@ impl Course {
     }
     pub fn begins(&self) {
         let mut state = self.state();
+        if state.begun {
+            state.moved = true;
+        }
         if !state.under_way {
             state.was_sized = state.sized;
         }
@@ -54,8 +59,9 @@ impl Course {
     /// Whether the page is now at the address that failed.
     pub fn fails(&self, code: i32) -> bool {
         // -3 is a load that something else replaced or stopped, and -338 is the empty page
-        // behind a server's password prompt.
-        let failed = !matches!(code, -3 | -338);
+        // behind a server's password prompt. -379 is a server that answered with an error
+        // and no body: Chromium calls that a failure, and the page is still that answer.
+        let failed = !matches!(code, -3 | -338 | -379);
         if failed {
             self.state().failed = Some(code);
         }
@@ -80,6 +86,10 @@ impl Course {
     /// from the history, or "back" would lead to it.
     pub fn is_first(&self) -> bool {
         !std::mem::replace(&mut self.state().begun, true)
+    }
+    /// A page may close its tab only while that tab is still on the page it opened with.
+    pub fn may_close(&self) -> bool {
+        !self.state().moved
     }
 }
 
@@ -125,6 +135,13 @@ mod tests {
         course.fails(-3);
         assert_eq!(course.ends(), Some(End::Stayed), "stopped");
         course.begins();
+        course.fails(-379);
+        assert_eq!(
+            course.ends(),
+            Some(End::Stayed),
+            "an empty error answer is the page"
+        );
+        course.begins();
         course.arrives();
         assert_eq!(course.ends(), Some(End::Loaded));
         assert_eq!(course.ends(), None);
@@ -169,5 +186,19 @@ mod tests {
         let course = Course::default();
         assert!(course.is_first());
         assert!(!course.is_first());
+    }
+
+    #[test]
+    fn a_tab_closes_itself_only_on_the_page_it_opened_with() {
+        let course = Course::default();
+        course.begins();
+        course.arrives();
+        course.ends();
+        assert!(course.is_first());
+        assert!(course.may_close(), "the page the tab opened with");
+        course.begins();
+        course.arrives();
+        course.ends();
+        assert!(!course.may_close(), "a page the person went to");
     }
 }
