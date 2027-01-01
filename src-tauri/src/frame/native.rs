@@ -609,6 +609,7 @@ pub fn install(hwnd: HWND) {
 
 /// The interface child does not follow the client by itself. Size it to the client now.
 fn fit_interface(hwnd: HWND) {
+    use tauri::Manager;
     let Some(app) = super::APP.get() else {
         return;
     };

@@ -100,7 +100,7 @@ mod chosen {
 mod chosen {
     use crate::users::Users;
     use std::path::{Path, PathBuf};
-    use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, Window};
+    use tauri::{AppHandle, Url, Webview, WebviewUrl, Window};
     use tauri_runtime_cef::{
         cef::{ImplBrowser, ImplBrowserHost},
         WebviewCefExt,
