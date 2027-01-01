@@ -70,9 +70,6 @@ part("migration-before", async ({ run, ui, step }) => {
   try {
     await step("plant web cookie, localStorage, IndexedDB, zoom, permissions, and UI state", async () => {
       await run.start({ agent: false });
-      const projects = await run.app.invoke("workspace_list");
-      assert.ok(projects.length > 0, "update-before created a project");
-      const [project] = projects;
 
       // Remember a UI localStorage setting on tauri.localhost.
       await run.app.ui.evaluate(() => localStorage.setItem("nagi.notebooks.view", "map"));
@@ -88,6 +85,9 @@ part("migration-before", async ({ run, ui, step }) => {
         },
       });
 
+      // Use a temporary workspace so update-before.mjs's project and saved tab titles stay untouched.
+      const tempDir = run.folder("mig-site");
+      const project = await run.app.invoke("workspace_open_folder", { path: tempDir });
       await ui.openProject(project.name);
       const page = await ui.newTab(`${ORIGIN}/set`);
       await until(async () => (await page.title()) === "set-done", "storage & cookie written", 20_000);
@@ -131,7 +131,7 @@ part("migration-before", async ({ run, ui, step }) => {
       const stored = await sw.evaluate(() => chrome.storage.local.get("migCheck"));
       assert.equal(stored.migCheck, "ext-ok");
 
-      // Close the temporary migration tab so update-after.mjs sees the exact tab list from update-before.mjs.
+      // Close and forget the temporary workspace so update-after.mjs sees the exact workspace/tab list.
       await ui.address().focus();
       await run.app.ui.keyboard.press("Control+w");
       await until(
@@ -141,6 +141,9 @@ part("migration-before", async ({ run, ui, step }) => {
           ),
         "temporary migration tab closed",
       );
+      await ui.command("close project");
+      await run.app.ui.waitForSelector(".gr");
+      await run.app.invoke("workspace_forget", { id: project.id });
       await sleep(1000);
       await pagesConn.close().catch(() => {});
       await run.close();
