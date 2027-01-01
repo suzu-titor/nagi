@@ -21,7 +21,7 @@ const [MOVE, DOWN, UP] = [0, 1, 2];
 
 part("build-hand", async ({ run, docs, ui, step }) => {
   const b = build(run);
-  const { windows } = windowsOf(run);
+  const { windows, other } = windowsOf(run);
   let list;
   const ask = (action, args) =>
     JSON.parse(
@@ -120,6 +120,16 @@ part("build-hand", async ({ run, docs, ui, step }) => {
     const way = [0.1, 0.3, 0.6, 1].map((n) => from.map((v, i) => v + (free[i] - v) * n));
     await hand([...pull, ...way, ...rest(free, 2), [...free, UP]], 150, "dragged");
     await windows("Build");
+    // Its page takes the size of the new window.
+    const window = await other();
+    await until(async () => {
+      const place = await window.locator(".t3-page").boundingBox();
+      const [width, height] = await list.evaluate(() => [innerWidth, innerHeight]);
+      const off = [width - place.width, height - place.height];
+      if (off.some((by) => Math.abs(by) > 2)) throw new Error(`Build is off by ${off}`);
+      return true;
+    }, "Build to fill its window");
+    await sleep(500);
     await run.app.screenshot(join(run.output, "build-alone.png"), named("Build"));
     noProblems(run);
   });

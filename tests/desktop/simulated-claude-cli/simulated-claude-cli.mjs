@@ -14,6 +14,7 @@
 //   [simulate: garbage]           print lines that are not the protocol
 //   [simulate: slow]              stream slowly until the gate "slow" opens
 //   [simulate: unknown citation]  also cite a passage that was never sent
+//   [simulate: look up]           (ask) want something from the web before answering
 //   [simulate: tools]             (ask) claim in the first line to have tools
 //   [simulate: wait]              (build) edit, then stay busy until stopped
 //   [simulate: ask later]         (build) ask for permission once the gate "later" opens
@@ -418,6 +419,11 @@ async function turn() {
       say("**Crossing the sill in a storm**\n\nCover: teal, wave");
       say("I look for what moves the water besides the moon.");
       say("- Search: harbour sill low water\n- Search: storm surge harbour");
+      record({ event: "answered", cited: [] });
+      return finish("done");
+    }
+    if (wants("look up") && request.includes("Nagi can look things up")) {
+      say("Search: harbour sill low water");
       record({ event: "answered", cited: [] });
       return finish("done");
     }

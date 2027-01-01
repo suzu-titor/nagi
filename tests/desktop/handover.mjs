@@ -335,6 +335,31 @@ part("handover", async ({ run, docs, ui, step }) => {
     await run.shot("in Build");
   });
 
+  await step("a question has something looked up, and is answered from it", async () => {
+    await ui.layout("Browse").or(ui.layout("Build")).first().waitFor();
+    await ui.layout("Browse").click();
+    await ui.go(docs.ferry);
+    await ui.showConversation();
+    await ui.newConversation();
+    const before = engine.seen.length;
+    const words = "Is the sill dry for long? Search it up [simulate: look up]";
+    await ui.box().fill(words);
+    await ui.send().click();
+    const searched = page().getByText("Searched for “harbour sill low water”");
+    await searched.waitFor({ timeout: 60_000 });
+    await page().getByText("This reply is scripted for a test.").last().waitFor();
+    assert.equal(await ui.messages().getByText("Is the sill dry for long?").count(), 1);
+    const looked = engine.seen.slice(before);
+    assert.ok(looked.some((s) => s.path === "/sill"));
+    assert.ok(
+      looked.every((s) => !s.cookie),
+      "without what the person is signed in to",
+    );
+    await searched.click();
+    await page().getByRole("button", { name: "About the sill" }).first().waitFor();
+    await run.shot("looked up for a question");
+  });
+
   await step(
     "after a restart it says what was cut off, and nothing goes on by itself",
     async () => {
