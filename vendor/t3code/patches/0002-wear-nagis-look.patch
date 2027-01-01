@@ -149,10 +149,10 @@ index 21a4ca668d954908af26b87e224e9f2efc891511..0b1533a418326bacd24e53236c017e25
  import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 diff --git a/apps/web/src/nagi/look.css b/apps/web/src/nagi/look.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..1c6a264f265741a3c598bfa977dfca6a2b4a0f1e
+index 0000000000000000000000000000000000000000..ef527e290f83d7146a6e72e0128664c7c3d08e46
 --- /dev/null
 +++ b/apps/web/src/nagi/look.css
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,343 @@
 +/*
 + * Nagi's look on this client. Nagi hands over the values of its own tokens as --nagi-*, again
 + * whenever its theme changes; the ones written here are its light and dark, for the first frame.
@@ -449,6 +449,17 @@ index 0000000000000000000000000000000000000000..1c6a264f265741a3c598bfa977dfca6a
 +  font-weight: 500;
 +  white-space: nowrap;
 +}
++.nagi-modes button {
++  touch-action: none;
++  transition: scale 320ms ease-out;
++}
++/* As on Nagi's own switch: it gives a little under the pointer, and leaves its place open. */
++.nagi-modes [data-state="held"] {
++  scale: 0.93;
++}
++.nagi-modes [data-state="lifted"] {
++  opacity: 0.25;
++}
 +.nagi-modes button:hover {
 +  color: var(--nagi-float-ink);
 +}
@@ -487,10 +498,10 @@ index 0000000000000000000000000000000000000000..1c6a264f265741a3c598bfa977dfca6a
 +}
 diff --git a/apps/web/src/nagi/nagi.ts b/apps/web/src/nagi/nagi.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..6249179e838739364b7a1d7c7800e2d9d89958e9
+index 0000000000000000000000000000000000000000..b5595d7879420f0460b268291c1a5ef08fb49911
 --- /dev/null
 +++ b/apps/web/src/nagi/nagi.ts
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,242 @@
 +/**
 + * What this client is to Nagi, the browser it is the Build space of. Nagi's core calls the
 + * functions here. The other way the page can ask for one thing only: another mode of Nagi.
@@ -612,6 +623,10 @@ index 0000000000000000000000000000000000000000..6249179e838739364b7a1d7c7800e2d9
 +
 +/** Nagi takes this address for what it is, and opens no window. */
 +export const toNagiMode = (mode: NagiMode["name"]) => void window.open(`/nagi/mode/${mode}`);
++
++/** Once, for a mode that the pointer has taken off the switch. Nagi follows it from there. */
++export const liftNagiMode = (mode: NagiMode["name"] | "build") =>
++  void window.open(`/nagi/lift/${mode}`);
 +
 +const TOKEN = /^[a-z0-9-]{1,40}$/;
 +

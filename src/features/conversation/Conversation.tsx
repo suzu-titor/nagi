@@ -439,6 +439,8 @@ export function Conversation(props: ConversationProps) {
                     nameOf={nameOf}
                     surface={props}
                     last={runs().at(-1)?.id === run.id}
+                    before={runs()[at() - 1]}
+                    next={runs()[at() + 1]}
                     build={inBuild}
                     onOpenFile={inBuild ? openBuildFile : undefined}
                     onOpenDiff={inBuild ? openBuildDiff : undefined}

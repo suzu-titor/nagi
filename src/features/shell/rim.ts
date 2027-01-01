@@ -41,18 +41,22 @@ export function watchRim(on: { side: () => Side; enter: () => void; leave: () =>
 /** As long as it takes until the pointer is heard where the sidebar now is. */
 const ARRIVED = 200;
 
+/** Whether Windows has the pointer in this place. Null when that can't be told. */
+export async function pointerIn(box: () => DOMRect | undefined): Promise<boolean | null> {
+  const at = await call("frame_pointer").catch(() => null);
+  const here = box();
+  if (!at || !here) return null;
+  const [x, y] = [at[0] / devicePixelRatio, at[1] / devicePixelRatio];
+  return x >= here.left && x <= here.right && y >= here.top && y <= here.bottom;
+}
+
 /**
  * A sidebar that stayed out while the mode changed under the pointer hears nothing of it if the
  * pointer left in that moment. Asks once where it is, and says so if that is elsewhere.
  */
 export function leftMeanwhile(box: () => DOMRect | undefined, gone: () => void): () => void {
   const timer = setTimeout(async () => {
-    const at = await call("frame_pointer").catch(() => null);
-    const here = box();
-    if (!at || !here) return;
-    const [x, y] = [at[0] / devicePixelRatio, at[1] / devicePixelRatio];
-    const inside = x >= here.left && x <= here.right && y >= here.top && y <= here.bottom;
-    if (!inside) gone();
+    if ((await pointerIn(box)) === false) gone();
   }, ARRIVED);
   return () => clearTimeout(timer);
 }

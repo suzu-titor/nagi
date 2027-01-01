@@ -610,10 +610,14 @@ export function threadHandlers(workspaces: string[], reading: Tab | undefined): 
       const r = begin(args, { mode: "ask", target });
       const label = args.context.find((c) => c.kind === "page" || c.kind === "selection");
       const cite = label && "label" in label ? ` [${label.label}.p${label.blocks.length}]` : "";
-      const looking = args.prompt.includes("only plan the searches")
-        ? PLAN
-        : args.prompt.includes("Nagi searched the web and read") &&
-          REPORT.replace(/S1/g, label && "label" in label ? label.label : "S1");
+      const asksWeb =
+        args.prompt.includes("Nagi can look things up") && /\b(search|look)\b/i.test(args.text);
+      const looking = asksWeb
+        ? "Search: tide tables how accurate\nSearch: wave setup high water"
+        : args.prompt.includes("only plan the searches")
+          ? PLAN
+          : args.prompt.includes("Nagi searched the web and read") &&
+            REPORT.replace(/S1/g, label && "label" in label ? label.label : "S1");
       play(
         r,
         looking ||

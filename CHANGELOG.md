@@ -3,6 +3,24 @@
 Nagi shows this list in Settings, General, and after each update. Each line begins with a short
 sentence that stands for the rest.
 
+## 0.10.3, 1 January 2027
+
+### 🔎 Ask Nagi looks things up
+
+- Ask Nagi searches the web when a question needs it, or when you ask it to. It reads a few pages and answers in the same conversation, with its sources.
+- You see what it searched for and which pages it read. It uses your own search engine, and none of your sign-ins.
+- You can turn it off in Settings, under **Pages beside a question**. **Research this** is still there for a thorough answer.
+
+### ⚡ No more waiting for slow pages
+
+- Nagi no longer freezes while it reads slow pages for a search or a research. Before, on many PCs, four of them at once held up clicks, tabs and the sidebar until they were done.
+
+### 🪟 Changing modes
+
+- Browse, Research and Build can be dragged off the switch while you are in Build too, into a window of their own.
+- The sidebar that hides itself stays out when you come from Build to a web page. Before, the page lay over it at once.
+- Build comes up more smoothly, with its list in place from the start.
+
 ## 0.10.2, 1 January 2027
 
 ### 🪟 The sidebar that hides itself

@@ -82,6 +82,16 @@ fn mode_in(url: &Url) -> Option<&'static str> {
     }
 }
 
+/// A mode that was taken off the switch there. The pointer still holds it.
+fn lifted_in(url: &Url) -> Option<&'static str> {
+    match url.path() {
+        "/nagi/lift/browse" => Some("browse"),
+        "/nagi/lift/research" => Some("research"),
+        "/nagi/lift/build" => Some("build"),
+        _ => None,
+    }
+}
+
 /// What asked for a window of its own. Pages of Build open in Build.
 fn window_wanted(app: &AppHandle, url: &Url) {
     let origin = app.state::<Server>().live().map(|live| live.origin());
@@ -90,6 +100,8 @@ fn window_wanted(app: &AppHandle, url: &Url) {
     }
     if let Some(mode) = mode_in(url) {
         let _ = app.emit_to(UI_WEBVIEW, "t3:mode", json!({ "mode": mode }));
+    } else if let Some(mode) = lifted_in(url) {
+        let _ = app.emit_to(UI_WEBVIEW, "t3:lift", json!({ "mode": mode }));
     } else if let Some((thread, path)) = pages::asked(url) {
         let _ = app.emit_to(
             UI_WEBVIEW,
@@ -444,6 +456,8 @@ mod tests {
         assert!(inside("about:blank"));
         assert_eq!(mode_in(&url("/nagi/mode/browse")), Some("browse"));
         assert_eq!(mode_in(&url("/nagi/mode/build")), None);
+        assert_eq!(lifted_in(&url("/nagi/lift/build")), Some("build"));
+        assert_eq!(lifted_in(&url("/nagi/lift/settings")), None);
         for other in [
             "http://127.0.0.1:4101/",
             "https://127.0.0.1:4100/",

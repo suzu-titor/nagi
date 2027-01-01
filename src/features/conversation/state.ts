@@ -37,6 +37,7 @@ import { loadProviders, providers, providersError, setProviders } from "../provi
 import { withAttachment } from "./attachments";
 import { applyBuild, endBuild } from "./build-events";
 import { withoutCover } from "./cover-line";
+import { MAY_LOOK_UP } from "./lookup-words";
 import { projectDefaults } from "./project-defaults";
 import {
   buildPrompt,
@@ -870,6 +871,9 @@ async function showStarted(id: string): Promise<void> {
   }
 }
 
+/** The same for a message that was sent without the person, who may be elsewhere by now. */
+export const showIfOpen = showStarted;
+
 /**
  * `after` is for the assistant alone. It is in the exact text, but not in the message shown.
  * Returns the run it started, which may be over before it is on screen.
@@ -888,8 +892,14 @@ export async function send(after = ""): Promise<string | null> {
   }
 }
 
-async function sendNow(after: string): Promise<string | null> {
+/** It may ask for something from the web in place of an answer. */
+const follow = (place: { workspaceId: string; threadId: string }, runId: string) =>
+  void import("./lookup").then((l) => l.followLookup(place, runId)).catch(console.error);
+
+async function sendNow(extra: string): Promise<string | null> {
   await loadUnseen();
+  const searches = draft().mode === "ask" && settings()?.ai?.lookUp !== false;
+  const after = searches ? extra + MAY_LOOK_UP : extra;
   const { mode } = conversation;
   const using = chosenProvider();
   const next = turn();
@@ -922,6 +932,8 @@ async function sendNow(after: string): Promise<string | null> {
     const id = await ensureThread();
     if (sent.mode === "ask") {
       run = await call("ask_start", { threadId: id, ...common, target: null });
+      const workspaceId = conversation.open?.thread.workspaceId ?? workspace()?.id;
+      if (searches && workspaceId) follow({ workspaceId, threadId: id }, run);
     } else {
       const atOnce = helpers ? sent.helpersAtOnce : null;
       run = await call("agent_start", {

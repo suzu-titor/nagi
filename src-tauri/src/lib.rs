@@ -223,8 +223,28 @@ fn prepare_interface(app: &AppHandle, ui: &Webview) -> tauri::Result<()> {
     menu::watch_interface(ui)
 }
 
+/// How many commands can be at work at once.
+const AT_WORK: usize = 32;
+
+/// Most commands wait for something: a page that loads, a picture of one, Git, another program.
+/// Each holds a thread for that long, and there are only as many as the PC has processors unless
+/// more are asked for. A few slow ones at once then held up all the others, such as the one that
+/// takes a page away when the mode changes.
+fn make_room() {
+    let made = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(AT_WORK)
+        .thread_name("nagi-command")
+        .enable_all()
+        .build();
+    if let Ok(runtime) = made {
+        // It is there for as long as Nagi runs.
+        tauri::async_runtime::set(Box::leak(Box::new(runtime)).handle().clone());
+    }
+}
+
 pub fn run() {
     LazyLock::force(&STARTED);
+    make_room();
     let mut builder = tauri::Builder::default().manage(users::Links::new());
     // A run with its own data folder is a separate copy, such as a test.
     if std::env::var_os("NAGI_DATA_DIR").is_none() {
@@ -536,6 +556,7 @@ pub fn run() {
             windowing::carry_picture,
             windowing::carry_move,
             windowing::carry_cancel,
+            windowing::carry_pointer,
             windowing::carry_drop,
             keys::keys_forward,
             // The right click.

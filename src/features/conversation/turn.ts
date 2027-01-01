@@ -1,5 +1,6 @@
 import type { AgentRun, ContextAttachment, NoteSource, ThreadDraft } from "../../lib/contracts";
 import { withoutCover } from "./cover-line";
+import { answersLookup } from "./lookup-words";
 
 /** Room for one message, in characters. Far below what the providers accept. */
 export const MAX_TURN_CHARS = 200_000;
@@ -237,6 +238,9 @@ export interface NextTurn {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+const isAnswered = (run: AgentRun, next: AgentRun | undefined) =>
+  next !== undefined && answersLookup(next, run);
+
 /** Works out what the next message sends. Reading stays out of a build unless chosen. */
 export function nextTurn(
   runs: AgentRun[],
@@ -252,7 +256,8 @@ export function nextTurn(
 ): NextTurn {
   const continues = more.continues ?? null;
   const left = new Set(draft.left);
-  const done = runs.filter((r) => !isActive(r.state));
+  // A question that was asked again with what was found for it is there once.
+  const done = runs.filter((r, i) => !isActive(r.state) && !isAnswered(r, runs[i + 1]));
   const withReading = draft.mode === "ask" || draft.withReading;
   const relevant = done.filter((r) => withReading || r.mode === "build");
 

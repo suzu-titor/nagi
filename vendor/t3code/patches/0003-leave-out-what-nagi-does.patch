@@ -1783,22 +1783,72 @@ index 0000000000000000000000000000000000000000..e546c053f10af625fafc063f09f4968b
 +}
 diff --git a/apps/web/src/nagi/NagiModes.tsx b/apps/web/src/nagi/NagiModes.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa5709eb48fcc
+index 0000000000000000000000000000000000000000..c531e3bcb72ba5262aff37c2763ae3de330f7c49
 --- /dev/null
 +++ b/apps/web/src/nagi/NagiModes.tsx
-@@ -0,0 +1,31 @@
-+import { useSyncExternalStore } from "react";
+@@ -0,0 +1,89 @@
++import { type PointerEvent as Press, useEffect, useRef, useState, useSyncExternalStore } from "react";
 +
-+import { nagiModes, toNagiMode } from "./nagi";
++import { liftNagiMode, type NagiMode, nagiModes, toNagiMode } from "./nagi";
 +
-+const NAMES = { browse: "Browse", research: "Research" } as const;
++type Name = NagiMode["name"] | "build";
++const NAMES = { browse: "Browse", research: "Research", build: "Build" } as const;
++/** As on Nagi's own switch: held this long, or pulled this far beside it, a mode comes off. */
++const HOLD = 320;
++const PULL = 16;
 +
 +/** Nagi's switch between its modes, in the corner where it is in all of them. */
 +export function NagiModes() {
 +  const modes = useSyncExternalStore(nagiModes.watch, nagiModes.read);
++  const root = useRef<HTMLDivElement>(null);
++  const [state, setState] = useState<{ name: Name; is: "held" | "lifted" } | null>(null);
++  /** The click that ends a hold chooses nothing. */
++  const used = useRef(false);
++  const stop = useRef(() => {});
++  useEffect(() => () => stop.current(), []);
 +  if (modes.length === 0) return null;
++
++  const press = (event: Press<HTMLButtonElement>, name: Name) => {
++    used.current = false;
++    stop.current();
++    const box = root.current?.getBoundingClientRect();
++    if (event.button !== 0 || !box) return;
++    const { currentTarget: button, pointerId } = event;
++    const lift = () => {
++      clearTimeout(timer);
++      if (used.current) return;
++      used.current = true;
++      button.setPointerCapture(pointerId);
++      setState({ name, is: "lifted" });
++      liftNagiMode(name);
++    };
++    const timer = setTimeout(lift, HOLD);
++    const move = ({ clientX: x, clientY: y }: PointerEvent) => {
++      const away = Math.max(box.left - x, x - box.right, box.top - y, y - box.bottom);
++      if (away > PULL) lift();
++    };
++    const end = () => {
++      clearTimeout(timer);
++      removeEventListener("pointermove", move);
++      removeEventListener("pointerup", end);
++      removeEventListener("pointercancel", end);
++      setState(null);
++      stop.current = () => {};
++    };
++    setState({ name, is: "held" });
++    stop.current = end;
++    addEventListener("pointermove", move);
++    addEventListener("pointerup", end);
++    addEventListener("pointercancel", end);
++  };
++  const choose = (name: NagiMode["name"]) => {
++    if (!used.current) toNagiMode(name);
++    used.current = false;
++  };
++  const stateOf = (name: Name) => (state?.name === name ? state.is : undefined);
++
 +  return (
-+    <div className="nagi-modes" role="radiogroup" aria-label="Layout">
++    <div ref={root} className="nagi-modes" role="radiogroup" aria-label="Layout">
 +      {modes.map(({ name, waits }) => (
 +        <button
 +          key={name}
@@ -1806,14 +1856,22 @@ index 0000000000000000000000000000000000000000..a2dbf2098e139e6d236fe195c24fa570
 +          role="radio"
 +          aria-checked={false}
 +          aria-label={waits ? `${NAMES[name]}, needs you` : NAMES[name]}
-+          onClick={() => toNagiMode(name)}
++          data-state={stateOf(name)}
++          onPointerDown={(event) => press(event, name)}
++          onClick={() => choose(name)}
 +        >
 +          {NAMES[name]}
 +          {waits ? <span aria-hidden="true" /> : null}
 +        </button>
 +      ))}
-+      <button type="button" role="radio" aria-checked={true}>
-+        Build
++      <button
++        type="button"
++        role="radio"
++        aria-checked={true}
++        data-state={stateOf("build")}
++        onPointerDown={(event) => press(event, "build")}
++      >
++        {NAMES.build}
 +      </button>
 +    </div>
 +  );

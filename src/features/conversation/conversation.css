@@ -80,6 +80,36 @@
 .cv-run + .cv-helpers {
   margin-top: 40px;
 }
+/* The answer to the question above, which was looked up first */
+.cv-run + .cv-run[data-again] {
+  margin-top: 12px;
+}
+.cv-mine[hidden] {
+  display: none;
+}
+.cv-looked summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-looked li {
+  align-items: baseline;
+}
+.cv-looked li > .cv-link {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-m);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-looked li > small {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
 .cv-mine {
   display: flex;
   flex-direction: column;

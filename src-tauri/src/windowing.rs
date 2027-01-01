@@ -1163,6 +1163,26 @@ pub fn carry_move(app: AppHandle, window: Window, x: f64, y: f64) -> Result<()> 
 }
 
 /// Puts it back where it was.
+#[derive(Serialize)]
+pub struct Held {
+    x: f64,
+    y: f64,
+    held: bool,
+    escape: bool,
+}
+
+/// The real pointer, for a mode that was lifted in Build's page: the interface hears nothing of
+/// what happens there. Nothing where that cannot be asked, and then nothing is carried.
+#[tauri::command(async)]
+pub fn carry_pointer(window: Window) -> Option<Held> {
+    let (x, y) = crate::frame::frame_pointer(window)?;
+    #[cfg(windows)]
+    let (held, escape) = crate::frame::native::holding();
+    #[cfg(not(windows))]
+    let (held, escape) = (false, false);
+    Some(Held { x, y, held, escape })
+}
+
 #[tauri::command(async)]
 pub fn carry_cancel(app: AppHandle) {
     put_down(&app, |_| true);

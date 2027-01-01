@@ -4,12 +4,11 @@
  * text. Nagi searches and reads, in views without any sign-in, and keeps each page as a source.
  */
 import { unwrap } from "solid-js/store";
-import { settings, workspace } from "../../lib/app-state";
+import { workspace } from "../../lib/app-state";
 import type { FoundPage, Handoff, NextBuild } from "../../lib/commands/handoffs";
 import type { NewSource, Research, ResearchSource } from "../../lib/commands/research";
 import type { AgentRun, ContextAttachment } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
-import { allEngines, SEARCH, searchWith } from "../../lib/prefs/search";
 import { askMain, isMain } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { noteToAttachment } from "../conversation/attachments";
@@ -25,7 +24,7 @@ import { pagesIn } from "../research/from-talk";
 import { bookOf, nameResearch } from "../research/naming";
 import { loadAll, loaded, loadSources } from "../research/state";
 import { titleFrom } from "../research/title";
-import { siteName } from "../shell/sites";
+import { each, engineUrl, LEAST_TEXT, searchFor } from "./engines";
 import {
   addressesIn,
   choosePages,
@@ -48,10 +47,6 @@ const ENOUGH = 8;
 const MOST_TRIED = 14;
 const READ_AT_ONCE = 3;
 const SEARCH_AT_ONCE = 2;
-/** Less than this is a notice about cookies or a page that did not load. */
-const LEAST_TEXT = 400;
-/** Asked in turn when the person's own engine gives nothing, as with a check for robots. */
-const OTHER_ENGINES = ["https://duckduckgo.com/?q=%s", "https://search.brave.com/search?q=%s"];
 
 class Stopped extends Error {}
 
@@ -399,29 +394,8 @@ async function plan(id: string): Promise<void> {
   });
 }
 
-/** Works through a list, a few at a time. */
-async function each<T>(list: T[], atOnce: number, work: (item: T, at: number) => Promise<void>) {
-  let next = 0;
-  const lane = async () => {
-    while (next < list.length) {
-      const at = next;
-      next += 1;
-      await work(list[at] as T, at);
-    }
-  };
-  await Promise.all(Array.from({ length: atOnce }, lane));
-}
-
-export const isLocal = (url: string) => /^https?:\/\/(?:localhost|127\.0\.0\.1)[:/]/i.test(url);
-const engineUrl = () => settings()?.searchUrl ?? "https://duckduckgo.com/?q=%s";
-const engineName = (url: string) =>
-  allEngines(settings()?.search ?? SEARCH).find((e) => e.url === url)?.name ??
-  siteName(url.replace("%s", ""));
-
 async function search(id: string): Promise<void> {
   const item = check(id);
-  const engine = engineUrl();
-  const engines = isLocal(engine) ? [engine] : [...new Set([engine, ...OTHER_ENGINES])];
   const results: { url: string; title: string }[][] = [];
   const used = new Set<string>();
   let unasked = 0;
@@ -429,20 +403,8 @@ async function search(id: string): Promise<void> {
     item.detail.searches.map((s) => s.words),
     SEARCH_AT_ONCE,
     async (words, at) => {
-      let found: { url: string; title: string }[] = [];
-      let answered = false;
-      for (const url of engines) {
-        check(id);
-        try {
-          found = await call("lookup_search", { address: searchWith(url, words) });
-          answered = true;
-        } catch (cause) {
-          console.error(cause);
-        }
-        if (!found.length) continue;
-        used.add(engineName(url));
-        break;
-      }
+      const { found, engine, answered } = await searchFor(words, () => check(id));
+      if (engine) used.add(engine);
       results[at] = found;
       if (!answered) unasked += 1;
       update(id, (detail) => {
