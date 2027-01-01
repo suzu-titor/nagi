@@ -21,14 +21,23 @@ def sample():
     with (OUT / ".ninja_log").open(encoding="utf-8") as log:
         for line in log:
             fields = line.split("\t")
-            if len(fields) >= 5 and fields[3].endswith(".obj"):
+            if len(fields) >= 5 and fields[3].endswith(".obj") and (OUT / fields[3]).exists():
                 names.append(fields[3])
     if not names:
         raise RuntimeError("No C++ objects compiled")
     return {name: (OUT / name).stat().st_mtime_ns for name in names[::max(1, len(names) // 12)][:12]}
 
 
-def check_resume(progress):
+def pending_edges():
+    result = subprocess.run([NINJA, "-n", *TARGETS], cwd=OUT,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, check=True)
+    if "ninja: no work to do." in result.stdout:
+        return 0
+    return sum(1 for line in result.stdout.splitlines() if line.startswith("["))
+
+
+def check_resume(progress, pending=None):
     for name, timestamp in progress["objects"].items():
         if (OUT / name).stat().st_mtime_ns != timestamp:
             raise RuntimeError(f"Timestamp changed for {name}")
@@ -39,6 +48,12 @@ def check_resume(progress):
     if "ninja: no work to do." not in result:
         raise RuntimeError(f"Restored objects need rebuilding: {result[:2000]}")
     print("Ninja reports no work for the restored objects:", *progress["objects"])
+    saved = progress.get("pending")
+    if saved is not None and pending is not None:
+        delta = pending - saved
+        print(f"Pending edges on resume: saved={saved}, restored={pending} (delta={delta:+d})")
+        if delta > 50:
+            raise RuntimeError(f"Too many edges invalidated on resume: +{delta}")
 
 
 def compile_for(seconds):
@@ -71,10 +86,12 @@ def stage(mode):
     record = json.loads((ROOT / "build.json").read_text())
     if record["version"] != VERSION or record["msvc"] != os.environ["MSVC_VERSION"]:
         raise RuntimeError("Source version or installed compiler changed. Start a fresh build.")
+    before = pending_edges()
+    print("Pending edges before Ninja:", before)
     previous = None
     if PROGRESS.exists():
         previous = json.loads(PROGRESS.read_text())
-        check_resume(previous)
+        check_resume(previous, pending=before)
     elif mode != "first":
         raise RuntimeError("Missing previous stage")
     print("Free GiB before Ninja:", shutil.disk_usage(ROOT).free >> 30)
@@ -92,7 +109,13 @@ def stage(mode):
                 raise RuntimeError(f"Ninja rebuilt {name}")
         if not done and (OUT / ".ninja_log").stat().st_mtime_ns <= previous["last_write"]:
             raise RuntimeError("No new Ninja work")
-    progress = {"objects": objects, "last_write": (OUT / ".ninja_log").stat().st_mtime_ns}
+    after = 0 if done else pending_edges()
+    print(f"Pending edges after Ninja: {after} (completed {before - after})")
+    progress = {
+        "objects": objects,
+        "last_write": (OUT / ".ninja_log").stat().st_mtime_ns,
+        "pending": after,
+    }
     for name in (".ninja_log", ".ninja_deps"):
         progress[name] = (OUT / name).stat().st_size
     print(progress)

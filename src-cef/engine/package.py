@@ -35,7 +35,8 @@ def package():
     result = ROOT / "result"
     result.mkdir()
     archive = result / (dist.name + ".tar.bz2")
-    run("tar", "-cjf", archive, dist.name)
+    # Pass a relative path so neither Windows bsdtar nor GNU tar mistakes D: for a host.
+    run("tar", "-cjf", archive.relative_to(ROOT).as_posix(), dist.name)
     record = json.loads((ROOT / "build.json").read_text())
     record.update(
         compile_commit=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"],

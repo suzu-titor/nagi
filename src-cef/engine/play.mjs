@@ -1,5 +1,5 @@
 // Run CEF's bootstrap + cefsimple.dll on the files that sdk.mjs just prepared.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -20,6 +20,7 @@ const types = {
 // Runs in the page. Require playback through the end and decoded frames or PCM.
 async function play(clips) {
   const context = new AudioContext();
+  await context.resume();
   for (const [name, url] of Object.entries(clips)) {
     const video = url.startsWith("data:video/");
     const element = document.createElement(video ? "video" : "audio");
@@ -43,8 +44,9 @@ async function play(clips) {
         element.play().catch(reject);
       });
       const decoded = video ? element.getVideoPlaybackQuality().totalVideoFrames : peak;
+      const time = Number(element.currentTime.toFixed(3));
       if (!(element.currentTime > 0.8 && decoded > 0)) throw new Error("No decoded output");
-      await fetch(location.href, { method: "POST", body: JSON.stringify({ name, decoded }) });
+      await fetch(location.href, { method: "POST", body: JSON.stringify({ name, time, decoded }) });
     } catch (error) {
       await fetch(location.href, {
         method: "POST",
@@ -103,6 +105,27 @@ browser.on("exit", (code) => result.reject(new Error(`Exited early (${code})`)))
 const timeout = setTimeout(() => result.reject(new Error(`Missing ${[...pending]}`)), 60000);
 try {
   await result.promise;
+  if (cef && browser.pid) {
+    const script = join(import.meta.dirname, "../../tests/desktop/processes.ps1");
+    const raw = execFileSync(
+      "powershell",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-ProcessId", String(browser.pid)],
+      { encoding: "utf8" },
+    );
+    const list = JSON.parse(raw);
+    const all = Array.isArray(list) ? list : [list];
+    const engines = all.filter((p) => p.type);
+    for (const p of engines) {
+      console.log(
+        `sandbox: ${p.type} part=${p.part} sandbox=${p.sandbox} level=${p.level} open=${p.open}`,
+      );
+    }
+    if (!engines.every((p) => !p.open)) throw new Error("A child process ran with --no-sandbox");
+    const renderers = engines.filter((p) => p.type === "renderer");
+    if (!renderers.length || !renderers.every((p) => p.level >= 0 && p.level <= 4096)) {
+      throw new Error(`Renderer sandbox check failed: ${JSON.stringify(renderers)}`);
+    }
+  }
   if (failures.length) throw new Error(`Playback failed for ${failures}`);
 } finally {
   clearTimeout(timeout);
