@@ -81,10 +81,11 @@ without Nagi. Here a fix reaches people only when
 4. a new Nagi Chromium is published and installed.
 
 Chromium publishes security fixes about every week, often for faults that are already being used
-against people. How long a fix takes today, seen on 29 December 2026: Chrome published 156.0.8078.149 on
-8 December and CEF had it on the 14th. Chrome's 156.0.8078.157 of 15 December and .159 of the 17th were
-not in any CEF two weeks later, so nobody could have shipped them without patching CEF's branch
-themselves. Then come our own build, a night on a strong computer, and the tests, a few hours.
+against people. How long a fix takes today, seen on 1 January 2027: this edition is on CEF 158.0.7,
+Chromium 158.0.8127.108. Chrome has already published 158.0.8127.109 and .110, and CEF
+has nothing newer on that branch yet, so nobody can ship those fixes without patching
+CEF's branch themselves. Then come our own build, a night on a strong computer, and the
+tests, a few hours. The 156 branch ends on 4 January.
 
 `node src-cef/behind.mjs` says where we stand. It asks Chrome's and CEF's public lists, ends with 1 when
 a fix is missing, and names the CEF to take. Whoever keeps this edition runs it daily, for example as a
@@ -146,7 +147,7 @@ What is legitimately possible, in this order:
 
 ## Manifest V2
 
-Chromium 156 refuses Manifest V2 extensions, and no switch or policy is left that turns them on:
+Chromium 158 refuses Manifest V2 extensions, and no switch or policy is left that turns them on:
 
 - Chrome disabled them everywhere in version 138 and removed the policy
   `ExtensionManifestV2Availability` with 139. See
@@ -174,7 +175,7 @@ for Chromium, and the window hangs.
 
 ## Building
 
-`src-cef/versions.mjs` names the versions that belong together: CEF 156.0.35, Chromium 156.0.8078.149.
+`src-cef/versions.mjs` names the versions that belong together: CEF 158.0.7, Chromium 158.0.8127.108.
 
 1. Get a CEF build of that version. Our own has the formats and the line above; one from
    `cef-builds.spotifycdn.com` works too, without them.
