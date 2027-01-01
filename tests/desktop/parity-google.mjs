@@ -9,7 +9,12 @@ part("parity google", async ({ run, ui, step }) => {
     await run.start({ agent: false, online: true });
     await run.app.openSample();
     await ui.page().locator("#nagi-address").waitFor();
-    const web = await ui.go("https://accounts.google.com/");
+    await ui.address().fill("https://accounts.google.com/");
+    await ui.address().press("Enter");
+    const web = await run.app.page(
+      (p) => p.url().includes("accounts.google.com"),
+      "Google's sign-in page",
+    );
     await web.waitForLoadState("domcontentloaded");
     const seen = await web.evaluate(async () => {
       const hints = navigator.userAgentData
