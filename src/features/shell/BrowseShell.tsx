@@ -231,6 +231,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     if (props.shown && !compact()) setPeek(null);
   });
 
+  /**
+   * Something was chosen in the sidebar that hides itself. Under the pointer it stays, for the
+   * next choice, and leaves with the pointer. Chosen with the keyboard, it makes way.
+   */
+  const picked = () => setPeek(body?.querySelector(".sh-edge:hover") ? "pointer" : null);
+
   const closeSplit = () => {
     setSession("splitTabId", null);
     saveSession();
@@ -551,15 +557,15 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               tabsAbove={tabsAbove()}
               actions={props.shell.actions}
               onSelectTab={(id) => {
-                setPeek(null);
+                picked();
                 props.shell.selectTab(id);
               }}
               onNewTab={() => {
-                setPeek(null);
+                picked();
                 void props.shell.newTab();
               }}
               onOpenSite={(site) => {
-                setPeek(null);
+                picked();
                 props.shell.openSite(site);
               }}
               onTrust={props.shell.askTrust}

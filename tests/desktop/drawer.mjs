@@ -150,9 +150,24 @@ part("drawer", async ({ run, ui, step }) => {
         // The menu's picture stays for a moment under the page that has come back.
         await gone(".browser-pane img");
         await alive(tab, "once both are away");
-        noProblems(run);
       },
     );
+
+    await step("it stays under the pointer after a new tab, and leaves with it", async () => {
+      const [width, height] = await view();
+      await page().mouse.move(width / 2, height / 2);
+      await page().mouse.move(width - 2, height * 0.6, { steps: 4 });
+      const rail = page().locator("#nagi-rail");
+      await rail.waitFor();
+      await sleep(500);
+      await rail.getByRole("button", { name: "New tab", exact: true }).first().click();
+      await sleep(900);
+      assert.ok(await rail.isVisible(), "it is still there for the next choice");
+      await run.shot("still out after a new tab");
+      await page().mouse.move(width / 2, height / 2, { steps: 4 });
+      await gone("#nagi-rail");
+      noProblems(run);
+    });
   } finally {
     web.close();
   }

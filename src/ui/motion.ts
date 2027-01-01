@@ -533,16 +533,33 @@ function fadeWhere(list: HTMLElement, row: HTMLElement, was: Place, across: bool
       { opacity: 1, ...cut("0px") },
       { opacity: 0, ...cut(across ? "0px 100% 0px 0px" : "0px 0px 100% 0px") },
     ],
-    "--t-tab",
-    { fill: "forwards" },
+    "--t-row",
+    { fill: "forwards", ease: "--ease-row" },
   );
   if (animation) after(animation, () => copy.remove());
   else copy.remove();
 }
 
+/** What stands below a list, up to the end of what it scrolls in, and how far below its top. */
+function below(list: HTMLElement): Map<HTMLElement, number> {
+  const found = new Map<HTMLElement, number>();
+  let at: HTMLElement | null = list;
+  for (let depth = 0; at && depth < 4; depth += 1) {
+    for (let next = at.nextElementSibling; next; next = next.nextElementSibling) {
+      if (!(next instanceof HTMLElement) || next.offsetParent !== list.offsetParent) continue;
+      if (next.offsetHeight) found.set(next, next.offsetTop - list.offsetTop);
+    }
+    at = at.parentElement;
+    if (!at || at === list.offsetParent || /auto|scroll/.test(getComputedStyle(at).overflowY))
+      break;
+  }
+  return found;
+}
+
 /**
  * Rows that join a list fade in, and the rows after them make room by sliding.
- * A row that leaves lets the rest close up, and with `leaving` it fades where it was. Only
+ * A row that leaves lets the rest close up, and with `leaving` it fades where it was, and what
+ * stands below the list closes up as well. Only
  * membership counts: dragging and reordering move rows their own way.
  */
 export function useListMotion(
@@ -568,13 +585,19 @@ export function useListMotion(
             ];
           }),
       );
+    const under = () =>
+      options.leaving && !options.across?.() ? below(el) : new Map<HTMLElement, number>();
     places = read();
+    let followers = under();
     const watcher = new MutationObserver(() => {
       const before = places;
       places = read();
+      const stood = followers;
+      followers = under();
       const survivors = [...places.keys()].filter((row) => before.has(row));
-      // A whole new list, such as another project's, simply appears.
-      if (!survivors.length) return;
+      // A whole new list, such as another project's, simply appears. The first row and the last
+      // one have nobody beside them, and still come and go.
+      if (!survivors.length && before.size + places.size !== 1) return;
       const changed = survivors.length !== before.size || survivors.length !== places.size;
       if (!changed) return;
       // As many as before: rows that were drawn anew, such as a download that got further.
@@ -588,6 +611,13 @@ export function useListMotion(
           fadeWhere(el, row as HTMLElement, was, across);
         }
       }
+      for (const [one, top] of followers) {
+        const by = (stood.get(one) ?? top) - top;
+        if (!by || holdsPage(one)) continue;
+        play(one, [{ translate: `0 ${by}px` }, { translate: "0 0" }], "--t-row", {
+          ease: "--ease-row",
+        });
+      }
       for (const [row, now] of places) {
         const old = before.get(row);
         if (old === undefined) {
@@ -597,7 +627,8 @@ export function useListMotion(
               { opacity: 0, translate: across ? "-8px 0" : "0 -8px" },
               { opacity: 1, translate: "0 0" },
             ],
-            "--t-tab",
+            "--t-row",
+            { ease: "--ease-row" },
           );
           continue;
         }
@@ -613,7 +644,8 @@ export function useListMotion(
             { translate: `${x}px ${y}px`, ...cut(more) },
             { translate: "0 0", ...cut(-6) },
           ],
-          "--t-tab",
+          "--t-row",
+          { ease: "--ease-row" },
         );
       }
     });
@@ -621,6 +653,7 @@ export function useListMotion(
     // Sizes change without rows changing, so the places are read again then.
     const sized = new ResizeObserver(() => {
       places = read();
+      followers = under();
     });
     sized.observe(el);
     onCleanup(() => {

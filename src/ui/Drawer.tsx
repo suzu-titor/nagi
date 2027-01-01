@@ -36,6 +36,9 @@ function cut(of: Of, hole: Parameters<typeof cutPages>[0]): Promise<void> {
   return next;
 }
 
+/** Nobody has a finger on it when it leaves, so it sets off gently and is seen going. */
+const leaves = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
+
 const frame = () =>
   new Promise<void>((done) => {
     // A hidden window draws no frames.
@@ -122,7 +125,7 @@ function Panel(props: Props & { there: boolean; onGone: () => void }) {
     const [from, start] = [part, performance.now()];
     while (!over()) {
       const t = ms ? Math.min(1, (performance.now() - start) / ms) : 1;
-      const now = from + (to - from) * (1 - (1 - t) ** 4);
+      const now = from + (to - from) * (to ? 1 - (1 - t) ** 4 : leaves(t));
       // The opening is never larger than what is there to be seen through it.
       if (to) {
         show(now);

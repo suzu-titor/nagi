@@ -180,6 +180,7 @@ export function AgentSettings() {
         <Who
           mode="ask"
           label="Questions go to"
+          note="Research uses this model. In Browse, Nagi takes a fast one of the same assistant and a smarter one when a chat gets harder, unless you choose one in the message box."
           provider={ai().askProvider}
           model={ai().askModel}
           set={(askProvider, askModel) => save({ askProvider, askModel })}

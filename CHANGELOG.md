@@ -10,6 +10,12 @@ sentence that stands for the rest.
 - **Chat history** opens right in the sidebar, from the clock or the name of the chat, sorted by day and with a search. It no longer sends you to Build. Chats from the other modes are one press away.
 - What a chat already had is one small **Context** sign instead of a pile of labels. Press it to see each thing, or to leave some or all of it out.
 - The message box has one tidy line again: the logo and name of the model, the microphone and a round send button. How hard the model thinks is chosen in the model's menu.
+- In Browse, Nagi now **picks the model itself**: the fastest one of your assistant, and a smarter one that is still quick when a chat gets harder. The name of the one that answers is always there, and you can pick one yourself. Research and Build stay as they were.
+
+### 🗂️ A calmer sidebar
+
+- A sidebar that hides itself **stays while the mouse is on it**, also after you open or choose a tab, and slides away gently once you leave.
+- Tabs that open and close are easier to see moving, the first and the last one too, and what stands below them glides along.
 
 ## 0.10.6, 1 January 2027
 

@@ -2,11 +2,11 @@
 import { AppError, call, on } from "../../lib/ipc";
 import { isMain } from "../../lib/windows";
 import {
-  chosenEffort,
-  chosenModel,
   chosenProvider,
   emptyDraft,
   loadProviders,
+  pickedEffort,
+  pickedModel,
   whyNot,
 } from "../conversation/state";
 import { aimOf } from "../research/aim";
@@ -22,7 +22,7 @@ async function begin(workspaceId: string, question: string): Promise<string> {
   const { startInquiry } = await import("./inquiry");
   return startInquiry({
     ...{ from: null, workspaceId, text: question, topic: aimOf(question), items: [] },
-    who: { provider: using.id, model: chosenModel(draft), effort: chosenEffort(draft) },
+    who: { provider: using.id, model: pickedModel(draft), effort: pickedEffort(draft) },
   });
 }
 
