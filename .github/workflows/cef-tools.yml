@@ -17,7 +17,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: python -u src-cef/engine/test_stage.py
+      - name: Test with Chromium's own Ninja instead of the Chocolatey launcher
+        run: |
+          $url = 'https://chrome-infra-packages.appspot.com/dl/infra/3pp/tools/ninja/windows-amd64/+/version:3@1.12.1.chromium.4'
+          Invoke-WebRequest $url -OutFile ninja.zip
+          if ((Get-FileHash ninja.zip).Hash -ne '0cf1cb1b9d2b8d2d14a9fd38b984f17dd853115db682880b21ceee45e91deb50') { throw "Unexpected Ninja build" }
+          7z x ninja.zip ninja.exe -oninja
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "$PWD\ninja;$env:PATH"
+          python -u src-cef/engine/test_stage.py
   media:
     runs-on: ubuntu-latest
     timeout-minutes: 10
