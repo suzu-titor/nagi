@@ -472,11 +472,7 @@ unsafe extern "system" fn frame_proc(
         }
         WM_SIZE => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-            let (width, height) = client_size(hwnd);
-            eprintln!(
-                "ui-size wm_size: client={width}x{height} wparam={}",
-                wparam.0
-            );
+            fit_interface(hwnd);
             place(hwnd);
             announce(hwnd, None);
             return result;
@@ -489,6 +485,7 @@ unsafe extern "system" fn frame_proc(
                 s.button = (scale(s.button.0), scale(s.button.1));
                 s.dpi = dpi;
             });
+            fit_interface(hwnd);
         }
         WM_ACTIVATE => announce(hwnd, Some(wparam.0 as u16 != 0)),
         WM_PARENTNOTIFY if u32::from(wparam.0 as u16) == WM_CREATE => {
@@ -607,4 +604,22 @@ pub fn install(hwnd: HWND) {
         );
     }
     place(hwnd);
+    fit_interface(hwnd);
+}
+
+/// The interface child does not follow the client by itself. Size it to the client now.
+fn fit_interface(hwnd: HWND) {
+    let Some(app) = super::APP.get() else {
+        return;
+    };
+    let Some(label) = super::KNOWN.with_borrow(|known| {
+        known
+            .get(&(hwnd.0 as isize))
+            .map(|known| known.window.clone())
+    }) else {
+        return;
+    };
+    if let Some(window) = app.get_window(&label) {
+        crate::engine::fit_interface(&window);
+    }
 }

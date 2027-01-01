@@ -48,13 +48,7 @@ mod chosen {
         window.add_child(builder, at, size)
     }
 
-    pub(crate) fn tell_size(
-        _when: &str,
-        _window: &Window,
-        _page: &Webview,
-        _asked: Option<tauri::Size>,
-    ) {
-    }
+    pub(crate) fn fit_interface(_window: &Window) {}
 
     /// Where a profile of the person's lives: that of the pages, or of the interface.
     pub(crate) fn profile(data: &Path, name: &str) -> PathBuf {
@@ -106,7 +100,7 @@ mod chosen {
 mod chosen {
     use crate::users::Users;
     use std::path::{Path, PathBuf};
-    use tauri::{AppHandle, Url, Webview, WebviewUrl, Window};
+    use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, Window};
     use tauri_runtime_cef::{
         cef::{ImplBrowser, ImplBrowserHost},
         WebviewCefExt,
@@ -114,8 +108,8 @@ mod chosen {
     use windows::Win32::{
         Foundation::{HWND, RECT},
         UI::WindowsAndMessaging::{
-            EnumChildWindows, GetClassNameW, GetClientRect, GetGUIThreadInfo, GetWindowRect,
-            GetWindowThreadProcessId, IsIconic, GUITHREADINFO,
+            GetClientRect, GetGUIThreadInfo, GetWindowThreadProcessId, IsIconic, SetWindowPos,
+            GUITHREADINFO, SWP_NOACTIVATE, SWP_NOZORDER,
         },
     };
 
@@ -154,54 +148,61 @@ mod chosen {
         let page = window.add_child(builder.position(position).size(size))?;
         // Chromium's runtime takes these for the pixels of an ordinary screen.
         page.set_bounds(tauri::Rect { position, size })?;
-        tell_size("after add_child", window, &page, Some(size));
         Ok(page)
     }
 
-    /// Temporary: which size the interface child was given, against the window client.
-    pub(crate) fn tell_size(
-        when: &str,
-        window: &Window,
-        page: &Webview,
-        asked: Option<tauri::Size>,
-    ) {
-        let inner = window.inner_size().ok();
+    /// Makes this window's interface as large as the client area.
+    ///
+    /// Chromium creates the child at another size, and a later resize of the window does not
+    /// move it. The client rectangle is the one Windows uses, including after the custom frame,
+    /// maximise, restore and a change of dpi.
+    pub(crate) fn fit_interface(window: &Window) {
+        let Some(ui) = window.webviews().into_iter().find(|view| {
+            let label = view.label();
+            label == crate::UI_WEBVIEW
+                || label
+                    .strip_prefix("ui-")
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }) else {
+            return;
+        };
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
         let mut client = RECT::default();
-        let mut child = RECT::default();
-        if let Ok(hwnd) = window.hwnd() {
-            let parent = HWND(hwnd.0);
-            let _ = unsafe { GetClientRect(parent, &mut client) };
+        if unsafe { GetClientRect(HWND(hwnd.0), &mut client) }.is_err() {
+            return;
+        }
+        let width = client.right.max(0);
+        let height = client.bottom.max(0);
+        if width == 0 || height == 0 {
+            return;
+        }
+        let _ = ui.set_bounds(tauri::Rect {
+            position: tauri::PhysicalPosition::new(0, 0).into(),
+            size: tauri::PhysicalSize::new(width as u32, height as u32).into(),
+        });
+        let _ = ui.with_cef_webview(move |view| {
+            let Some(host) = view.browser().host() else {
+                return;
+            };
+            let child = HWND(host.window_handle().0.cast());
+            if child.is_invalid() {
+                return;
+            }
             unsafe {
-                let _ = EnumChildWindows(
-                    Some(parent),
-                    Some(find_chromium),
-                    windows::Win32::Foundation::LPARAM((&mut child as *mut RECT) as isize),
+                let _ = SetWindowPos(
+                    child,
+                    None,
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
-        }
-        let _ = page;
-        eprintln!(
-            "ui-size {when}: asked={asked:?} inner={inner:?} client={}x{} child={}x{}",
-            client.right,
-            client.bottom,
-            child.right - child.left,
-            child.bottom - child.top
-        );
-    }
-
-    unsafe extern "system" fn find_chromium(
-        hwnd: HWND,
-        data: windows::Win32::Foundation::LPARAM,
-    ) -> windows::core::BOOL {
-        let mut name = [0u16; 32];
-        let len = unsafe { GetClassNameW(hwnd, &mut name) };
-        let class = String::from_utf16_lossy(&name[..len as usize]);
-        if class == "Chrome_WidgetWin_1" {
-            let rect = unsafe { &mut *(data.0 as *mut RECT) };
-            let _ = unsafe { GetWindowRect(hwnd, rect) };
-            return windows::core::BOOL(0);
-        }
-        windows::core::BOOL(1)
+            host.was_resized();
+        });
     }
 
     /// Chromium only takes a profile from inside the folder it was started with.
