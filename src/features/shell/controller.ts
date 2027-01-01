@@ -9,8 +9,13 @@ import {
   workspace,
 } from "../../lib/app-state";
 import type { Shortcut, Tab, Workspace } from "../../lib/contracts";
-import { movedOn } from "../../ui";
+import { call } from "../../lib/ipc";
+import { elsewhere, isAway } from "../../lib/windows";
+import { modalOpen, movedOn } from "../../ui";
+import { closePanel } from "../apps/state";
+import { covered } from "../browser/on-screen";
 import { focusComposer, newThread, takePrepared } from "../conversation";
+import { newBuild, newThread as newInBuild, toggleBuildSidebar } from "../t3";
 import {
   attempt,
   bookmarks,
@@ -21,26 +26,34 @@ import {
   saveSection,
 } from "./data";
 import { askProjectForBuild } from "./move";
-import { goToBuild } from "./navigate";
+import { goToBuild, goToLayout } from "./navigate";
 import { createPageActions } from "./page-actions";
 import type { PanelName } from "./panels";
 import { neighbour, sortTabs } from "./reorder";
 import { NEW_TAB, siteName, tileTabs } from "./sites";
+import type { Bar } from "./Toolbar";
 import { groupById, saveGroup, shownTabs } from "./tab-groups";
+import { linkTile, tileOf } from "./tile-tabs";
 import type { ShellActions } from "./types";
 import {
   arrangement,
+  closeBeside,
   focusedSide,
   focusedTabId,
   openTool,
+  pageBeside,
   peek,
   setFocusedSide,
   setNarrowPane,
   setPeek,
+  showBeside,
   showPanel,
   showTalk,
+  splitSeen,
+  studying,
   uncoverPage,
 } from "./view";
+import { frameState } from "./window-frame";
 import { isBrowsing } from "./workspaces";
 
 /** What both arrangements of the shell do with tabs, pages and projects. */
@@ -68,26 +81,46 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   const bookmarked = () => bookmarks().some((b) => b.url === url());
 
   /** At once, so no key typed after the shortcut is lost, and again once it has drawn. */
-  const focusAddress = () => {
+  const focusAddress = (select = false) => {
+    if (covered()) closePanel();
     const focus = () => document.getElementById("nagi-address")?.focus();
     focus();
+    // It may have had the keyboard already, or have sent it to the field of a new tab page.
+    const at = document.activeElement;
+    if (select && at instanceof HTMLInputElement) at.select();
     requestAnimationFrame(focus);
   };
 
-  /** Puts a page on screen: Build opens its Browser tool, the others clear the way. */
+  /** What the mode on screen puts in the bar. */
+  const [bar, setBar] = createSignal<Bar | null>(null);
+
+  /** Puts a page on screen: next to Build, or in Browse when there is no room for both. */
   const revealBrowser = () => {
-    if (building()) openTool("browser");
+    // An app that fills the window gives way to the page that was asked for.
+    if (covered()) closePanel();
+    if (building() && newBuild()) {
+      if (showBeside()) return;
+      goToLayout("browse");
+      setNarrowPane("document");
+    } else if (building()) openTool("browser");
     else {
       uncoverPage();
       setNarrowPane("document");
     }
   };
 
+  const toggleBeside = () => (pageBeside() ? closeBeside() : revealBrowser());
+
   const selectTab = (id: string) => {
     revealBrowser();
     if (id === session.activeTabId) setFocusedSide("main");
-    else if (!building() && id === session.splitTabId) setFocusedSide("side");
-    else if (!building() && session.splitTabId && focusedSide() === "side") {
+    else if (!building() && id === session.splitTabId && splitSeen()) setFocusedSide("side");
+    else if (
+      !building() &&
+      session.splitTabId &&
+      id !== session.splitTabId &&
+      focusedSide() === "side"
+    ) {
       setSession("splitTabId", id);
       saveSession();
     } else void attempt("Couldn't open that tab", () => props.actions.selectTab(id));
@@ -96,6 +129,9 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   const [coming, setComing] = createSignal<Promise<true | undefined> | null>(null);
   let sent = false;
   const newTab = async (to?: string) => {
+    // A window with only Build has no tabs of its own.
+    if (building() && newBuild() && elsewhere("browse", { kind: "page", url: to ?? NEW_TAB }))
+      return;
     revealBrowser();
     setFocusedSide("main");
     const opened = attempt("Couldn't open a new tab", async () => {
@@ -112,11 +148,33 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     // Not after Enter, when the keyboard belongs to the page.
     if (!sent) focusAddress();
   };
+  // A new tab page takes what is typed however it came on screen, unless the keyboard is in use.
+  const blank = () => {
+    if (studying() || (building() && !pageBeside())) return null;
+    // With the last tab closed the page is there for none.
+    if (!session.activeTabId && tabs.length === 0) return "none";
+    return tab() && url() === NEW_TAB ? focusedTabId() : null;
+  };
+  createEffect(
+    on(blank, (id) => {
+      if (!id || coming()) return;
+      requestAnimationFrame(() => {
+        if (blank() !== id || coming() || covered() || modalOpen()) return;
+        const at = document.activeElement;
+        const pressed =
+          at?.closest("[data-tab], .sh-toolbar button") && !at.matches(":focus-visible");
+        if (at && at !== document.body && !pressed) return;
+        if (!document.hasFocus() && frameState().focused && !building())
+          void call("browser_focus_ui").catch(() => {});
+        focusAddress();
+      });
+    }),
+  );
   const openSite = (site: Shortcut) => {
     const all = sortTabs(tabs);
     const name = siteName(site.url);
     const tabUrl = (t: Tab) => runtime[t.id]?.url ?? t.url;
-    const owned = tileTabs(all, settings()?.pinnedSites ?? [], tabUrl).get(site.id);
+    const owned = tileTabs(all, settings()?.pinnedSites ?? [], tabUrl, tileOf).get(site.id);
     const pinned =
       (owned ? all.find((t) => t.id === owned) : undefined) ??
       all.find((t) => t.pinned && siteName(tabUrl(t)) === name);
@@ -124,6 +182,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     const open = all.find((t) => siteName(tabUrl(t)) === name);
     if (open) {
       selectTab(open.id);
+      linkTile(open.id, site.id);
       void attempt("Couldn't change that tab", () => props.actions.setTabPinned(open.id, true));
       return;
     }
@@ -133,11 +192,14 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
       const before = new Set(tabs.map((t) => t.id));
       const made = (await props.actions.newTab(site.url)) as Tab | undefined;
       const id = made?.id ?? tabs.find((t) => !before.has(t.id))?.id;
-      if (id) await props.actions.setTabPinned(id, true);
+      if (!id) return;
+      linkTile(id, site.id);
+      await props.actions.setTabPinned(id, true);
     });
   };
   const navigate = async (text: string, id?: string | null, aside = false) => {
-    revealBrowser();
+    // With Browse in a window of its own the address goes there, and brings it forward.
+    if (!building() || !isAway("browse")) revealBrowser();
     if (aside) {
       setFocusedSide("main");
       return void attempt("Couldn't open that address", () =>
@@ -151,16 +213,19 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
       props.actions.navigateInput(text, id ?? focusedTabId()),
     );
   };
-  const onTab = (what: "back" | "forward" | "reload" | "stop") => {
-    const id = focusedTabId();
-    if (id && url() !== NEW_TAB)
+  const onTab = (what: "back" | "forward" | "reload" | "stop", id = focusedTabId()) => {
+    if (id && (runtime[id]?.url ?? tabs.find((t) => t.id === id)?.url) !== NEW_TAB)
       void attempt("The page didn't respond", () => props.actions[what](id));
   };
   const closeTab = (id = focusedTabId()) => {
     if (id) void attempt("Couldn't close that tab", () => props.actions.closeTab(id));
   };
   const reopenTab = () =>
-    void attempt("Couldn't reopen the last closed tab", () => props.actions.reopenTab());
+    void attempt("Couldn't reopen the last closed tab", async () => {
+      const before = session.activeTabId;
+      await props.actions.reopenTab();
+      if (building() && newBuild() && session.activeTabId !== before) revealBrowser();
+    });
   const toggleBookmark = async () => {
     const id = focusedTabId();
     if (!id) return;
@@ -192,7 +257,8 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
   };
   const toggleRail = () => {
     // A compact sidebar is only ever brought out for a moment.
-    if (arrangement().compact) setPeek((was) => (was ? null : "keys"));
+    if (building() && newBuild()) toggleBuildSidebar();
+    else if (arrangement().compact) setPeek((was) => (was ? null : "keys"));
     else if (building()) patchPanels({ railOpen: !panels().railOpen });
     else rail.toggle();
   };
@@ -202,6 +268,7 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (settings() && !settings()?.general.askHintSeen) {
       void saveSection("general", { askHintSeen: true });
     }
+    if (building() && newBuild()) return void call("t3_focus").catch(() => {});
     if (building()) showTalk();
     else showPanel("agent");
     focusComposer();
@@ -217,7 +284,12 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     if (building()) showTalk();
     else showPanel("agent");
   };
-  const newTalk = () => askAfter(() => attempt("Couldn't start a conversation", newThread));
+  const newTalk = async () => {
+    const here = workspace();
+    if (!building() || !newBuild() || !here)
+      return askAfter(() => attempt("Couldn't start a conversation", newThread));
+    await attempt("Couldn't start a conversation", () => newInBuild(here.id));
+  };
 
   const openFolder = async () => {
     const picked = await pickFolder();
@@ -255,6 +327,9 @@ export function createShell(props: { actions: ShellActions; onSettings: () => vo
     project: () => workspace(),
     focusAddress,
     revealBrowser,
+    bar,
+    setBar,
+    toggleBeside,
     selectTab,
     newTab,
     /** True until a new tab that was asked for is here. */

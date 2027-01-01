@@ -5,7 +5,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { workspaces } from "../../lib/app-state";
 import type { OpenQuestion, ThreadSummary } from "../../lib/contracts";
-import { Button, Icon, IconButton, Popover } from "../../ui";
+import { Button, Icon, IconButton, Popover, rowsMove } from "../../ui";
 import { RequestCard, useAnswers } from "../conversation/RequestCard";
 import { saying } from "../handoff/words";
 import { SpaceMark, spaceHere, spaceOf } from "../spaces";
@@ -13,6 +13,8 @@ import {
   atWork,
   type Background,
   background,
+  canDismiss,
+  dismiss,
   goTo,
   inShort,
   mostPressing,
@@ -116,8 +118,17 @@ export function BackgroundButton(props: { actions: ShellActions }) {
     return n === 1 ? "A build needs you" : `${n} requests need you`;
   };
 
+  /** What has ended or only asks, and may be put away unread. */
+  const ended = () => PARTS.flatMap(({ key }) => rowsOf(key)).filter(canDismiss);
+  /** With nothing more pressing, one press beside the words puts all of it away. */
+  const puttable = () =>
+    ended().length > 0 &&
+    most() !== "running" &&
+    requests().length === 0 &&
+    all().needs.every(canDismiss);
+
   const Row = (p: { thread: ThreadSummary }) => (
-    <li>
+    <li class="aw-item">
       <button type="button" class="aw-row" onClick={() => go(p.thread)}>
         <StateGlyph state={workState(p.thread)} unread={p.thread.unread} />
         <span class="aw-name" dir="auto">
@@ -140,6 +151,15 @@ export function BackgroundButton(props: { actions: ShellActions }) {
           </Show>
         </span>
       </button>
+      <Show when={canDismiss(p.thread)}>
+        <IconButton
+          icon="close"
+          size={13}
+          label="Dismiss"
+          aria-description={p.thread.title}
+          onClick={() => dismiss([p.thread])}
+        />
+      </Show>
     </li>
   );
 
@@ -181,6 +201,18 @@ export function BackgroundButton(props: { actions: ShellActions }) {
             </Show>
             {inShort(all())}
           </button>
+          <Show when={puttable()}>
+            <IconButton
+              class="aw-dismiss"
+              icon="close"
+              size={12}
+              label="Dismiss"
+              onClick={() => {
+                setOpen(false);
+                dismiss(ended());
+              }}
+            />
+          </Show>
         </Show>
         <Show when={came()}>
           <Popover quiet size="narrow" anchor={anchor} label={waiting()} onClose={putOff}>
@@ -195,7 +227,14 @@ export function BackgroundButton(props: { actions: ShellActions }) {
         </Show>
         <Show when={open()}>
           <Popover anchor={anchor} label="In the background" onClose={() => setOpen(false)}>
-            <h2>In the background</h2>
+            <header class="aw-head">
+              <h2>In the background</h2>
+              <Show when={ended().length > 1}>
+                <Button kind="quiet" data-size="small" onClick={() => dismiss(ended())}>
+                  Dismiss all
+                </Button>
+              </Show>
+            </header>
             <div class="aw-list">
               <For each={PARTS.filter(({ key }) => some(key))}>
                 {({ key, title }) => (
@@ -204,7 +243,7 @@ export function BackgroundButton(props: { actions: ShellActions }) {
                     <Show when={key === "needs"}>
                       <Requests all={requests()} onGo={go} />
                     </Show>
-                    <ul>
+                    <ul ref={rowsMove}>
                       <For each={rowsOf(key)}>{(t) => <Row thread={t} />}</For>
                     </ul>
                   </section>

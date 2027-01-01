@@ -6,6 +6,8 @@ import { ProvidersList } from "../providers";
 import { calledIn, defaultOf } from "../providers/names";
 import { Choice, Group, Toggle } from "../settings/parts";
 import { saveSection } from "../shell/data";
+import { newBuild } from "../t3";
+import { BuildSettingsRow } from "../t3/SettingsRow";
 import { PLACES, placeWords } from "./place";
 import { effortsOf, fullName, loadProviders, providers, whyNot } from "./state";
 import { EFFORT } from "./words";
@@ -67,6 +69,91 @@ function Who(props: {
   );
 }
 
+/** What only Nagi's earlier Build goes by, in copies made without the new one. */
+function EarlierBuild(props: { ai: Ai; save: (patch: Partial<Ai>) => void }) {
+  return (
+    <>
+      <Choice
+        label="Work in"
+        note={`${placeWords(props.ai.place)?.says} You can choose for each new conversation. What comes from Browse or Research starts in Nagi's copy.`}
+        also="place folder worktree copy checkout branch"
+        value={props.ai.place}
+        options={PLACES.map(({ value, label }) => ({ value, label }))}
+        set={(place) => props.save({ place })}
+      />
+      <Choice
+        label="Messages while a build works"
+        note={`${props.ai.sendWith === "ctrl" ? "Ctrl+Shift+Enter" : "Ctrl+Enter"} does the other one.`}
+        also="queue steer follow up wait"
+        value={props.ai.followUp}
+        options={[
+          { value: "queue", label: "Wait until it is done" },
+          { value: "steer", label: "Reach it at once" },
+        ]}
+        set={(followUp) => props.save({ followUp })}
+      />
+      <Choice
+        label="Send in Build with"
+        note={
+          props.ai.sendWith === "ctrl"
+            ? "Enter starts a new line."
+            : "Shift+Enter starts a new line."
+        }
+        also="key keyboard enter return new line"
+        value={props.ai.sendWith}
+        options={[
+          { value: "enter", label: "Enter" },
+          { value: "ctrl", label: "Ctrl+Enter" },
+        ]}
+        set={(sendWith) => props.save({ sendWith })}
+      />
+      <Choice
+        label="Steps shown during a build"
+        note="Hide routine tool calls or keep only the final reply."
+        also="activity log verbosity zen tool calls steps"
+        value={props.ai.activityLog}
+        options={[
+          { value: "all", label: "All steps" },
+          { value: "errors", label: "Hide successful steps" },
+          { value: "none", label: "Hide all steps" },
+        ]}
+        set={(activityLog) => props.save({ activityLog })}
+      />
+      <Choice
+        label="Builds at once"
+        note="More wait for a free place."
+        also="parallel limit"
+        value={props.ai.builds}
+        options={upTo(MOST_BUILDS)}
+        set={(builds) => props.save({ builds })}
+      />
+      <Toggle
+        label="Let builds hand work to helpers"
+        note="You can change this for each message."
+        also="delegation agents subagents"
+        on={props.ai.helpers}
+        set={(helpers) => props.save({ helpers })}
+      />
+      <Show when={props.ai.helpers}>
+        <Choice
+          label="Helpers at once"
+          note="More helpers use up your plan faster."
+          also="parallel limit delegation"
+          value={props.ai.helpersAtOnce}
+          options={[
+            { value: 0, label: "No limit" },
+            ...[...new Set([...HELPER_LIMITS, props.ai.helpersAtOnce])]
+              .filter(Boolean)
+              .sort((a, b) => a - b)
+              .map((value) => ({ value, label: String(value) })),
+          ]}
+          set={(helpersAtOnce) => props.save({ helpersAtOnce })}
+        />
+      </Show>
+    </>
+  );
+}
+
 /** Who answers and builds, how much may happen at once, and what waits for the person. */
 export function AgentSettings() {
   const ai = (): Ai => settings()?.ai ?? AI;
@@ -93,6 +180,7 @@ export function AgentSettings() {
         <Who
           mode="ask"
           label="Questions go to"
+          note="Research uses this model. In Browse, Nagi takes a fast one of the same assistant and a smarter one when a chat gets harder, unless you choose one in the message box."
           provider={ai().askProvider}
           model={ai().askModel}
           set={(askProvider, askModel) => save({ askProvider, askModel })}
@@ -106,7 +194,11 @@ export function AgentSettings() {
         />
         <Choice
           label="Effort"
-          note="How long it thinks before it answers. Used where the chosen model knows the level."
+          note={
+            newBuild()
+              ? "How long it thinks before it answers a question. Build has its own in each conversation."
+              : "How long it thinks before it answers. Used where the chosen model knows the level."
+          }
           also="thinking reasoning"
           value={ai().effort ?? ""}
           options={[
@@ -121,7 +213,7 @@ export function AgentSettings() {
           label="Wait for you before"
           note={
             ai().approvals === "auto"
-              ? "Commands of every new build run with your own rights, without asking."
+              ? "Commands of every new build run with your own rights, without asking. A build started from Browse or Research still asks before commands."
               : "Each conversation can have its own choice."
           }
           also="approval permission ask allow autopilot access"
@@ -133,79 +225,18 @@ export function AgentSettings() {
           ]}
           set={(approvals) => save({ approvals })}
         />
-        <Choice
-          label="Work in"
-          note={`${placeWords(ai().place)?.says} You can choose for each new conversation. What comes from Browse or Research starts in Nagi's copy.`}
-          also="place folder worktree copy checkout branch"
-          value={ai().place}
-          options={PLACES.map(({ value, label }) => ({ value, label }))}
-          set={(place) => save({ place })}
-        />
-        <Choice
-          label="Messages while a build works"
-          note={`${ai().sendWith === "ctrl" ? "Ctrl+Shift+Enter" : "Ctrl+Enter"} does the other one.`}
-          also="queue steer follow up wait"
-          value={ai().followUp}
-          options={[
-            { value: "queue", label: "Wait until it is done" },
-            { value: "steer", label: "Reach it at once" },
-          ]}
-          set={(followUp) => save({ followUp })}
-        />
-        <Choice
-          label="Send in Build with"
-          note={
-            ai().sendWith === "ctrl" ? "Enter starts a new line." : "Shift+Enter starts a new line."
-          }
-          also="key keyboard enter return new line"
-          value={ai().sendWith}
-          options={[
-            { value: "enter", label: "Enter" },
-            { value: "ctrl", label: "Ctrl+Enter" },
-          ]}
-          set={(sendWith) => save({ sendWith })}
-        />
-        <Choice
-          label="Steps shown during a build"
-          note="Hide routine tool calls or keep only the final reply."
-          also="activity log verbosity zen tool calls steps"
-          value={ai().activityLog}
-          options={[
-            { value: "all", label: "All steps" },
-            { value: "errors", label: "Hide successful steps" },
-            { value: "none", label: "Hide all steps" },
-          ]}
-          set={(activityLog) => save({ activityLog })}
-        />
-        <Choice
-          label="Builds at once"
-          note="More wait for a free place."
-          also="parallel limit"
-          value={ai().builds}
-          options={upTo(MOST_BUILDS)}
-          set={(builds) => save({ builds })}
-        />
-        <Toggle
-          label="Let builds hand work to helpers"
-          note="You can change this for each message."
-          also="delegation agents subagents"
-          on={ai().helpers}
-          set={(helpers) => save({ helpers })}
-        />
-        <Show when={ai().helpers}>
-          <Choice
-            label="Helpers at once"
-            note="More helpers use up your plan faster."
-            also="parallel limit delegation"
-            value={ai().helpersAtOnce}
-            options={[
-              { value: 0, label: "No limit" },
-              ...[...new Set([...HELPER_LIMITS, ai().helpersAtOnce])]
-                .filter(Boolean)
-                .sort((a, b) => a - b)
-                .map((value) => ({ value, label: String(value) })),
-            ]}
-            set={(helpersAtOnce) => save({ helpersAtOnce })}
+        <Show when={newBuild()} fallback={<EarlierBuild ai={ai()} save={save} />}>
+          <BuildSettingsRow
+            label="Everything else about building"
+            note="Where builds work, how messages are sent and what is shown is set in Build itself."
+            also="work in place folder worktree copy queue steer follow up send enter steps activity helpers subagents model"
+            page="general"
+          />
+          <BuildSettingsRow
+            label="Other computers"
+            note="Build on another computer of yours that runs T3 Code. It is paired once, with a link from there, and its projects then stand in your list."
+            also="remote connect machine server environment pair tailscale ssh laptop t3"
+            page="connections"
           />
         </Show>
       </Group>
@@ -232,7 +263,9 @@ export function AgentSettings() {
         />
         <Choice
           label="Settle quiet conversations"
-          note="Never those that are pinned, unread or waiting for you. A new message brings one back."
+          note={`Never those that are pinned, unread or waiting for you. A new message brings one back.${
+            newBuild() ? " Build has its own choice for its conversations." : ""
+          }`}
           also="archive old clean up"
           value={ai().settleAfterDays}
           options={[

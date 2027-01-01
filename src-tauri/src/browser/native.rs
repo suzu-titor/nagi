@@ -399,7 +399,7 @@ pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
         .map(|p| p.get())
         .unwrap_or_default();
     let smart_screen = smart_screen_active(app);
-    let app = app.clone();
+    let (app, label) = (app.clone(), w.label().to_owned());
     dispatch(w, move |_, core| unsafe {
         scheme(&core, dark)?;
         core.Settings()?.SetIsWebMessageEnabled(false)?;
@@ -409,7 +409,7 @@ pub(super) fn install_profile_host(w: &Webview, app: &AppHandle) -> Result<()> {
             crate::site::apply_tracking_on_core(&core, prefs.privacy.tracking);
             crate::passwords::apply(&core, &app);
         }
-        let _ = crate::downloads::attach_download_handler(&core, app);
+        let _ = crate::downloads::attach_download_handler(&core, app, &label);
         Ok(())
     })
 }
@@ -468,17 +468,9 @@ pub(super) fn tool(w: &Webview, tool: trail::Tool) -> Result<()> {
         }
     })
 }
+/// What a page looks like now. Something waits for it each time, and a PNG of a large page takes
+/// ten times as long as this.
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
-    picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, "png")
-}
-pub(crate) fn keepsake(w: &Webview) -> Result<Option<String>> {
-    picture(w, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, "jpeg")
-}
-fn picture(
-    w: &Webview,
-    format: COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT,
-    kind: &str,
-) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     dispatch(w, move |_, core| unsafe {
         let Some(stream) = SHCreateMemStream(None) else {
@@ -486,7 +478,7 @@ fn picture(
         };
         let output = stream.clone();
         core.CapturePreview(
-            format,
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
             &stream,
             &CapturePreviewCompletedHandler::create(Box::new(move |status| {
                 status?;
@@ -510,7 +502,7 @@ fn picture(
     Ok(rx
         .recv_timeout(Duration::from_millis(650))
         .ok()
-        .map(|bytes| format!("data:image/{kind};base64,{}", STANDARD.encode(bytes))))
+        .map(|bytes| format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes))))
 }
 pub(crate) unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
     let _ = stream.Seek(0, STREAM_SEEK_SET, None);
@@ -536,6 +528,12 @@ pub(crate) unsafe fn read_stream_capped(stream: &IStream, max_bytes: usize) -> O
         }
     }
     Some(out)
+}
+/// Without touching the volume that is kept for the tab.
+pub(super) fn mute(w: &Webview, on: bool) -> Result<()> {
+    dispatch(w, move |_, core| unsafe {
+        core.cast::<ICoreWebView2_8>()?.SetIsMuted(on)
+    })
 }
 pub(super) fn suspend(
     w: &Webview,
@@ -955,7 +953,7 @@ fn install(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()>
         core.Settings()?.SetIsWebMessageEnabled(false)?;
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         apply_reputation_check(&core, smart_screen);
-        crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::downloads::attach_download_handler(&core, app.clone(), &format!("tab-{id}"))?;
         #[cfg(windows)]
         crate::shield::webview::attach(&core, app.clone(), id.clone())?;
 
@@ -1081,8 +1079,7 @@ fn install(w: &Webview, app: AppHandle, id: String, instance: u64) -> Result<()>
                     COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
                         | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
                 ) {
-                    let mut key = 0;
-                    a.VirtualKey(&mut key)?;
+                    let key = crate::keys::key_of(&a)?;
                     if key_taken(&handle, &tab, key) {
                         a.SetHandled(true)?;
                     }

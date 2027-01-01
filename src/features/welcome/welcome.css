@@ -500,7 +500,7 @@
   .wl-sheet {
     align-self: start;
     max-width: 560px;
-    max-height: calc(100vh - 280px);
+    max-height: max(200px, calc(100vh - 350px));
     margin-top: 16px;
   }
   .wl-buttons {

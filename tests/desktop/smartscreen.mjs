@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { powershell, sleep, until } from "./app.mjs";
+import { CHROMIUM } from "./engine.mjs";
 import { part } from "./part.mjs";
 
 /** Main browser processes of this run's WebView2 environments, told apart by data folder. */
@@ -63,6 +64,31 @@ part("smartscreen", async ({ run, docs, ui, step }) => {
       .click();
     return sheet;
   };
+  // Chromium has no SmartScreen. Its privacy switch controls third-party cookies in
+  // the profile shared by pages and apps. Read back the engine's own setting.
+  const cookies = async (blocked) => {
+    const level = blocked ? "strict" : "off";
+    await until(async () => (await run.app.invoke("privacy_tracking_get")) === level, level);
+    assert.equal((await startup()).smartScreenActive, false);
+    assert.deepEqual(await browserLines(run.data), [], "no WebView2 process for this profile");
+  };
+  const changeCookies = async (blocked) => {
+    const sheet = await openPrivacy();
+    const toggle = sheet.getByRole("switch", { name: "Block cookies from other sites" });
+    await toggle.waitFor();
+    assert.equal(
+      await sheet.getByRole("switch", { name: /Warn about dangerous sites/ }).count(),
+      0,
+    );
+    assert.equal(await toggle.getAttribute("aria-checked"), String(!blocked));
+    await toggle.click();
+    await until(
+      async () => (await load()).privacy.tracking === (blocked ? "strict" : "balanced"),
+      "cookie preference saved",
+    );
+    await cookies(blocked);
+    await ui.closeSettings();
+  };
   let project;
 
   try {
@@ -72,6 +98,7 @@ part("smartscreen", async ({ run, docs, ui, step }) => {
       project = await ui.openSample();
       await ui.go(docs.guide);
 
+      if (CHROMIUM) return cookies(false);
       const lines = await browserLines(run.data);
       const uiLine = byFolder(lines, "ui");
       const pagesLine = byFolder(lines, "pages");
@@ -82,25 +109,30 @@ part("smartscreen", async ({ run, docs, ui, step }) => {
     });
 
     await step(
-      "turning dangerous site warnings on asks for a restart and enables SmartScreen for pages and apps",
+      CHROMIUM
+        ? "blocking third-party cookies applies to pages and apps after restart"
+        : "turning dangerous site warnings on asks for a restart and enables SmartScreen for pages and apps",
       async () => {
-        const sheet = await openPrivacy();
-        const toggle = sheet.getByRole("switch", {
-          name: "Warn about dangerous sites and downloads",
-        });
-        await toggle.waitFor();
-        assert.equal(await toggle.getAttribute("aria-checked"), "false");
-        assert.equal(await sheet.getByRole("button", { name: "Restart now" }).count(), 0);
+        if (CHROMIUM) await changeCookies(true);
+        else {
+          const sheet = await openPrivacy();
+          const toggle = sheet.getByRole("switch", {
+            name: "Warn about dangerous sites and downloads",
+          });
+          await toggle.waitFor();
+          assert.equal(await toggle.getAttribute("aria-checked"), "false");
+          assert.equal(await sheet.getByRole("button", { name: "Restart now" }).count(), 0);
 
-        await toggle.click();
-        assert.equal(await toggle.getAttribute("aria-checked"), "true");
-        await sheet.getByRole("button", { name: "Restart now" }).waitFor();
-        await until(async () => (await load()).privacy?.smartScreen === true, "setting saved on");
-        await run.shot("privacy-on-restart");
+          await toggle.click();
+          assert.equal(await toggle.getAttribute("aria-checked"), "true");
+          await sheet.getByRole("button", { name: "Restart now" }).waitFor();
+          await until(async () => (await load()).privacy?.smartScreen === true, "setting saved on");
+          await run.shot("privacy-on-restart");
+        }
 
         await run.close();
         await run.start({ agent: false });
-        assert.equal((await startup()).smartScreenActive, true);
+        assert.equal((await startup()).smartScreenActive, !CHROMIUM);
         if (
           await page()
             .locator(".gr")
@@ -117,6 +149,7 @@ part("smartscreen", async ({ run, docs, ui, step }) => {
         await page().getByRole("textbox", { name: "Web address" }).press("Enter");
         await run.app.page((p) => p.url() === docs.ferry, "the side-rail app page");
 
+        if (CHROMIUM) return cookies(true);
         const lines = await browserLines(run.data);
         const uiLine = byFolder(lines, "ui");
         const pagesLine = byFolder(lines, "pages");
@@ -191,20 +224,27 @@ part("smartscreen", async ({ run, docs, ui, step }) => {
     );
 
     await step(
-      "turning dangerous site warnings back off disables SmartScreen again after restart",
+      CHROMIUM
+        ? "allowing third-party cookies again lasts through a restart"
+        : "turning dangerous site warnings back off disables SmartScreen again after restart",
       async () => {
-        const sheet = await openPrivacy();
-        const toggle = sheet.getByRole("switch", {
-          name: "Warn about dangerous sites and downloads",
-        });
-        await toggle.waitFor();
-        assert.equal(await toggle.getAttribute("aria-checked"), "true");
+        if (CHROMIUM) await changeCookies(false);
+        else {
+          const sheet = await openPrivacy();
+          const toggle = sheet.getByRole("switch", {
+            name: "Warn about dangerous sites and downloads",
+          });
+          await toggle.waitFor();
+          assert.equal(await toggle.getAttribute("aria-checked"), "true");
 
-        await toggle.click();
-        assert.equal(await toggle.getAttribute("aria-checked"), "false");
-        await sheet.getByRole("button", { name: "Restart now" }).waitFor();
-        await until(async () => (await load()).privacy?.smartScreen === false, "setting saved off");
-
+          await toggle.click();
+          assert.equal(await toggle.getAttribute("aria-checked"), "false");
+          await sheet.getByRole("button", { name: "Restart now" }).waitFor();
+          await until(
+            async () => (await load()).privacy?.smartScreen === false,
+            "setting saved off",
+          );
+        }
         await run.close();
         await run.start({ agent: false });
         assert.equal((await startup()).smartScreenActive, false);
@@ -218,6 +258,7 @@ part("smartscreen", async ({ run, docs, ui, step }) => {
         }
         await ui.go(docs.guide);
 
+        if (CHROMIUM) return cookies(false);
         const lines = await browserLines(run.data);
         const pagesLine = byFolder(lines, "pages");
         assert.ok(pagesLine, "found the pages WebView2 process after second restart");

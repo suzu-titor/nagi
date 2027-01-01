@@ -2,7 +2,7 @@
 # See docs/CEF.md. Its dependencies follow src-tauri/Cargo.toml.
 [package]
 name = "nagi-cef"
-version = "0.10.0"
+version = "0.10.7"
 description = "Nagi with its own Chromium"
 license = "MIT"
 edition = "2021"
@@ -29,6 +29,7 @@ side-by-side = []
 tauri-build = { version = "=3.0.0-alpha.5", features = [] }
 
 [dependencies]
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
 tauri = { version = "=3.0.0-alpha.7", features = [] }
 tauri-runtime-cef = { version = "=3.0.0-alpha.8", features = ["unstable", "devtools"] }
 tauri-plugin-dialog = "=3.0.0-alpha.4"

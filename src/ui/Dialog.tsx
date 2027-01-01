@@ -1,6 +1,6 @@
 import { createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { IconButton } from "./Button";
-import { leave } from "./motion";
+import { comesBack, leave } from "./motion";
 import { holdOverlay } from "./overlay";
 
 interface DialogProps {
@@ -18,6 +18,7 @@ function Surface(props: DialogProps) {
   const back = document.activeElement as HTMLElement | null;
   let root!: HTMLDialogElement;
   onMount(() => {
+    comesBack(root);
     root.showModal();
     root.querySelector<HTMLElement>("[autofocus]")?.focus();
   });

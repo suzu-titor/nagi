@@ -98,6 +98,27 @@ describe("what will be sent", () => {
     expect(document.body.textContent).not.toContain("[S1.p1] The sill dries.");
   });
 
+  it("keeps what was sent before as one small sign, which opens", async () => {
+    const read = run("r1", { text: "What is a sill?", context: [page("S1", ["The sill dries."])] });
+    await open({
+      draft: draft({ mode: "ask", text: "How deep?", attachments: [page("S2", ["Deep."])] }),
+      runs: [read],
+    });
+    show();
+    const goes = screen.getByRole("list", { name: "Goes with this message" });
+    expect(goes.textContent).toContain("1 message, 1 source");
+    // What was just added has its name right away.
+    expect(screen.getByRole("button", { name: "Leave out Page S2" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Leave out Page S1" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Context/ }));
+    expect(screen.getByRole("button", { name: "Leave out Page S1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Leave out 1 earlier message" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Leave all out" }));
+    expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
+    expect(state.turn().prompt).not.toContain("The sill dries.");
+    expect(state.turn().prompt).toContain("Deep.");
+  });
+
   it("does not ask Codex for Nagi's own instructions", async () => {
     await open({ draft: draft({ text: "Why?", provider: "codex" }) });
     show();

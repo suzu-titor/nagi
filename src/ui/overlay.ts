@@ -1,6 +1,6 @@
 import { createSignal, onCleanup } from "solid-js";
 import { setOverlays } from "../lib/app-state";
-import type { Hole } from "../lib/commands/system";
+import type { Hole, HoleFor } from "../lib/commands/system";
 import { call } from "../lib/ipc";
 
 const [modals, setModals] = createSignal(0);
@@ -41,9 +41,9 @@ export function stepAside(): () => void {
 
 /**
  * Cuts an opening out of every native page, so that something small can lie over them while
- * they go on. Null closes it again. The sticky note has an opening of its own beside this one.
+ * they go on. Null closes it again. The sticky note and the drawers have openings of their own.
  */
-export async function cutPages(hole: Hole | null, of?: "note"): Promise<void> {
+export async function cutPages(hole: Hole | null, of?: HoleFor): Promise<void> {
   await call("frame_hole", of ? { hole, of } : { hole }).catch(() => {});
 }
 

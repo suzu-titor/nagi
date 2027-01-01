@@ -24,17 +24,18 @@ use crate::{
     MAIN_WINDOW,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+pub(crate) use cdp::painted;
 pub use lookup::*;
 pub use media::*;
 #[cfg(feature = "cef")]
 pub(crate) use native::settle_profile;
+/// What the application rail and other `pages` webviews share with tabs.
+pub(crate) use native::snapshot;
 #[cfg(not(feature = "cef"))]
 pub(crate) use native::{
     apply_reputation_check, disable_ui_reputation_check, read_stream_capped, scheme,
     set_memory_low, Course, Outcome,
 };
-/// What the application rail and other `pages` webviews share with tabs.
-pub(crate) use native::{keepsake, snapshot};
 pub use read::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -359,6 +360,9 @@ pub struct Runtime {
     returning: Option<Instant>,
     #[serde(skip)]
     last_history_url: Option<String>,
+    /// Its tab is closed, and it only stays until its downloads are done.
+    #[serde(skip)]
+    left: bool,
     /// Most recent history visit recorded on this tab, so a post-commit SmartScreen
     /// interstitial can roll back a premature entry.
     #[serde(skip)]
@@ -395,6 +399,7 @@ impl Runtime {
             restore: t.scroll_y,
             returning: None,
             last_history_url: None,
+            left: false,
             recent_history: None,
         }
     }
@@ -873,8 +878,60 @@ fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         w.close()?;
+        crate::downloads::lost(app, w.label());
     }
     Ok(())
+}
+/// Ends the page of a tab that is closed. One that still downloads something stays until that is
+/// done, out of sight, silent and asleep, since the download would end with it. The caller holds
+/// the gate.
+fn close_page(app: &AppHandle, id: &str) -> Result<()> {
+    let w = match view(app, id) {
+        Ok(w) if crate::downloads::holds(w.label()) => w,
+        _ => return destroy(app, id),
+    };
+    crate::site::cancel_prompts_for_tab(app, id);
+    let _ = hide(app, id);
+    // Its own window may go with it.
+    let moved = match app.get_window(MAIN_WINDOW) {
+        Some(main) if w.window().label() != main.label() => crate::apps::move_to(app, &w, &main),
+        _ => Ok(()),
+    };
+    if moved.is_err() {
+        return destroy(app, id);
+    }
+    let _ = native::mute(&w, true);
+    let b = app.state::<Browser>();
+    let asleep = b.pages().get_mut(id).and_then(|p| {
+        p.left = true;
+        p.audible = false;
+        p.begin_suspend(p.hidden, false).map(|g| (p.instance, g))
+    });
+    if let Some((instance, generation)) = asleep {
+        let _ = native::suspend(&w, app.clone(), id.to_owned(), instance, generation, true);
+    }
+    // It may have ended just now, before the page was marked as one that waits for it.
+    if !crate::downloads::holds(w.label()) {
+        return destroy(app, id);
+    }
+    Ok(())
+}
+/// The last download of a page is over. If its tab was closed meanwhile, the page goes too.
+#[cfg(windows)]
+pub(crate) fn downloads_over(app: &AppHandle, label: String) {
+    let Some(id) = label.strip_prefix("tab-").map(str::to_owned) else {
+        return;
+    };
+    let app = app.clone();
+    // Told on the thread of the pages, which must not wait for the gate.
+    std::thread::spawn(move || {
+        let b = app.state::<Browser>();
+        let _gate = b.gate();
+        let left = b.pages().get(&id).is_some_and(|p| p.left);
+        if left && !crate::downloads::holds(&label) {
+            let _ = destroy(&app, &id);
+        }
+    });
 }
 pub(crate) fn script_with_limit(
     w: &Webview,
@@ -1134,7 +1191,7 @@ pub(crate) fn forget(app: &AppHandle, workspace: &str) -> Result<()> {
         .map(|p| p.id.clone())
         .collect();
     for id in ids {
-        destroy(app, &id)?
+        close_page(app, &id)?
     }
     Ok(())
 }
@@ -1327,7 +1384,8 @@ const PAGE_INIT: &str = r#"(() => {
   } catch {}
 })()"#;
 
-fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
+/// A page that begins at once, with the size it is going to have: its scripts ask for that early.
+fn create(app: &AppHandle, t: &Tab, place: Option<Rect>) -> Result<Webview> {
     #[cfg(feature = "cef")]
     crate::cef::migrate::apply_if_pending(app);
     let moved = crate::preview::again(app, &t.url);
@@ -1382,8 +1440,8 @@ fn create(app: &AppHandle, t: &Tab) -> Result<Webview> {
     let w = engine::add_child(
         &home,
         native::prepare(builder, app, t, instance),
-        LogicalPosition::new(-100., -100.),
-        LogicalSize::new(1., 1.),
+        place.map_or_else(|| LogicalPosition::new(-100., -100.).into(), |r| r.position),
+        place.map_or_else(|| LogicalSize::new(1., 1.).into(), |r| r.size),
     )
     .inspect_err(|_| {
         app.state::<Browser>().pages().remove(&t.id);
@@ -1440,7 +1498,7 @@ pub fn browser_show(
                 let _ = stale.close();
             }
             b.pages().remove(&id);
-            (create(&app, &t)?, true)
+            (create(&app, &t, Some(rect))?, true)
         }
     };
     if b.is_closing(&id) {
@@ -1449,6 +1507,7 @@ pub fn browser_show(
     }
     // Mark shown before resuming/showing so an in-flight TrySuspend that
     // completes now or afterwards immediately calls Resume().
+    let back;
     let prev_hidden = {
         let mut pages = b.pages();
         let Some(page) = pages.get_mut(&id) else {
@@ -1458,13 +1517,18 @@ pub fn browser_show(
         };
         let prev = page.hidden;
         page.wake(true);
+        back = std::mem::take(&mut page.left);
         prev
     };
+    // Its tab was closed while it still downloaded something, and has been opened again.
+    if back {
+        let _ = native::mute(&w, t.muted || t.volume == 0);
+    }
     let shown = native::action(&w, native::Action::Resume)
         .and_then(|()| Ok(w.set_bounds(rect)?))
         .and_then(|()| {
             if under {
-                crate::frame::frame_under(app.clone(), id.clone(), true);
+                crate::frame::slide_under(app.clone(), id.clone(), true);
             } else {
                 // Before the page, which would otherwise be square for a moment.
                 crate::frame::fit_corners(&app, &id);
@@ -1514,10 +1578,8 @@ pub fn browser_prepare(app: AppHandle, window: Window, id: String, beside: Strin
     if gate.of(window.label()) != Some(&t.workspace_id) {
         return Err(missing());
     }
-    let w = create(&app, &t)?;
-    if let Ok(place) = view(&app, &beside).and_then(|page| Ok(page.bounds()?)) {
-        let _ = w.set_bounds(place);
-    }
+    let place = view(&app, &beside).and_then(|page| Ok(page.bounds()?));
+    create(&app, &t, place.ok())?;
     tools::fit_zoom(&app, &id);
     Ok(())
 }
@@ -1600,7 +1662,7 @@ pub fn browser_snapshot(app: AppHandle, id: String) -> Result<Option<String>> {
 /// A smaller picture, to stand in for a page that is not there yet when its tab is chosen.
 #[tauri::command(async)]
 pub fn browser_keepsake(app: AppHandle, id: String) -> Result<Option<String>> {
-    native::keepsake(&view(&app, &id)?)
+    native::snapshot(&view(&app, &id)?)
 }
 /// As much as a page of a notebook quotes.
 const MAX_PASSAGE_CHARS: usize = 20_000;
@@ -1711,6 +1773,8 @@ pub fn start(app: AppHandle) {
                             );
                         }
                     }
+                    // Asleep it still downloads, and without its page it would not.
+                    IdleAction::Discard if crate::downloads::holds(&format!("tab-{id}")) => {}
                     IdleAction::Discard => {
                         let _gate = b.gate();
                         let snapshot = b

@@ -80,6 +80,36 @@
 .cv-run + .cv-helpers {
   margin-top: 40px;
 }
+/* The answer to the question above, which was looked up first */
+.cv-run + .cv-run[data-again] {
+  margin-top: 12px;
+}
+.cv-mine[hidden] {
+  display: none;
+}
+.cv-looked summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-looked li {
+  align-items: baseline;
+}
+.cv-looked li > .cv-link {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-m);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-looked li > small {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-s);
+}
 .cv-mine {
   display: flex;
   flex-direction: column;
@@ -680,23 +710,22 @@
 .cv[data-compact] .cv-box > textarea {
   min-height: 32px;
 }
-/* What does not fit takes a second line. Nothing is cut short to make room. */
+/* Always one line. Only a very long name of a model is cut short, and its title has it whole. */
 .cv-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 6px 0 0 -5px;
+  margin: 6px 0 0 -4px;
 }
-/* The microphone and Send stay together, also when they need a line of their own. */
 .cv-end {
+  flex: none;
   display: flex;
   align-items: center;
   gap: inherit;
   margin-left: auto;
 }
 /* A command chosen with the mouse puts the keyboard on Send. Nothing asks for a ring there, but Enter sends. */
-.cv-end > .ui-button:focus:not(:focus-visible):enabled {
+.cv-end > :is(.ui-button, .bc-round):focus:not(:focus-visible):enabled {
   box-shadow: var(--halo);
 }
 .cv-add,
@@ -765,8 +794,18 @@
   margin-top: 8px;
   color: var(--ink-3);
 }
-.cv-effort {
+.cv-who > .cv-mark {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.cv-who > .ui-icon {
+  flex: none;
   color: var(--ink-3);
+}
+.cv-who > small {
+  color: var(--ink-3);
+  font-size: inherit;
 }
 .cv-provider:disabled {
   color: var(--ink-3);
@@ -784,16 +823,11 @@
   .cv-wide {
     display: none;
   }
-  /* Where a message goes is never cut off: a long name takes a line of its own. */
   .cv-bar {
     gap: 4px;
   }
   .cv-bar > :is(.cv-add, .cv-provider) {
     padding: 0 5px;
-  }
-  .cv-provider span {
-    white-space: normal;
-    text-align: left;
   }
   /* Neither the task nor how it went is cut off: they take a line each, as in the rail. */
   .cv-helper > button {
@@ -1004,6 +1038,25 @@ button.cv-page-name:hover {
   height: 22px;
   margin-right: 2px;
   border-radius: 6px;
+}
+/* What the conversation already had, as one sign that opens */
+.cv-context > button:first-child {
+  padding-right: 7px;
+}
+.cv-context .ui-icon {
+  flex: none;
+  color: var(--ink-3);
+  transition: rotate var(--t-hover) var(--ease);
+}
+.cv-context[data-open] .ui-icon {
+  rotate: 180deg;
+}
+.cv-none {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 6px;
+  font-size: var(--text-s);
 }
 .cv-detail {
   margin: 0 0 8px;

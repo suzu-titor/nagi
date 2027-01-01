@@ -81,6 +81,7 @@
   min-width: 0;
   height: 18px;
   margin: 0;
+  padding: 0;
   border-radius: 9px;
   background: none;
   appearance: none;
@@ -156,7 +157,7 @@
 
 /* Beside the space switch when the sidebar is away: one calm pill on the desk, covering no page. */
 .sh-foot .mp {
-  flex: 0 1 460px;
+  flex: 0 1 560px;
   flex-direction: row;
   align-items: center;
   gap: 8px;
@@ -181,9 +182,9 @@
 }
 .sh-foot .mp-line {
   order: 2;
-  flex: 1 1 90px;
+  flex: 3 1 170px;
   min-width: 80px;
-  max-width: 160px;
+  max-width: 260px;
   padding-right: 0;
 }
 .sh-foot .mp-keys {
@@ -191,7 +192,34 @@
   flex: none;
   gap: 0;
 }
+/* Its buttons stand close together here, so the volume gets room of its own beside them. */
+.sh-foot .mp-sound {
+  transition: padding-left var(--t-tab) var(--ease);
+}
+.sh-foot .mp-sound:is(:hover, :focus-within) {
+  padding-left: 64px;
+}
+.sh-foot .mp-keys:has(.mp-sound:is(:hover, :focus-within)) > .mp-play + .ui-icon-button {
+  opacity: 1;
+}
 .sh-foot .mp-head > .ui-icon-button {
   order: 4;
   margin-top: 0;
+}
+
+/* Over Build it hangs from its button in the bar, as the same card. */
+.mp-button {
+  display: inline-flex;
+}
+.ui-pop:has(> .mp) {
+  width: 272px;
+  padding: 0;
+  border-radius: 16px;
+  background: none;
+  box-shadow: none;
+}
+.ui-pop > .mp {
+  margin: 0;
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
 }

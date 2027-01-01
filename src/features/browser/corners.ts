@@ -53,6 +53,9 @@ const told = new Map<string, string>();
 /** What it is to be told, of pages that are being told something. One at a time and in order. */
 const next = new Map<string, Sheet | null>();
 
+/** The core forgets the corners of a page that is closed by itself. */
+export const forgetCorners = (id: string) => void told.delete(id);
+
 /** Tells the core how a page's sheet is rounded, when that has changed. */
 export async function roundPage(id: string, sheet: Sheet | null): Promise<void> {
   const busy = next.has(id);

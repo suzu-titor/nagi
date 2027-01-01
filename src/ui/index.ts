@@ -2,6 +2,7 @@ export { movedOn } from "./acts";
 export { Button, IconButton } from "./Button";
 export { type Command, CommandPalette } from "./CommandPalette";
 export { Dialog } from "./Dialog";
+export { Drawer } from "./Drawer";
 export { Icon, type IconName } from "./Icon";
 export { closeMenu, MenuHost, type MenuItem, openMenu } from "./Menu";
 export type { GlideStart } from "./motion";
@@ -14,6 +15,7 @@ export {
   panelMotion,
   play,
   reducedMotion,
+  rowsMove,
   settling,
   slideIn,
   stand,

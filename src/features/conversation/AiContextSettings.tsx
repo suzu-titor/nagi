@@ -47,6 +47,13 @@ export function AiContextSettings() {
           on={ai().useSelection}
           set={(useSelection) => void saveAi({ useSelection })}
         />
+        <Toggle
+          label="Look things up on the web"
+          also="search internet online browse google sources"
+          note="When a question needs it, Nagi searches with your search engine and reads a few pages without your sign-ins. The conversation shows what it searched for."
+          on={ai().lookUp}
+          set={(lookUp) => void saveAi({ lookUp })}
+        />
       </Group>
       <Group
         title="Sites with a choice of their own"

@@ -100,7 +100,7 @@ export function Sidebar(props: {
       style={props.width === null ? undefined : { width: `${props.width}px` }}
     >
       <ModeStrip actions={props.actions} />
-      <Show when={props.research && !isInternet(workspace())}>
+      <Show when={props.research && !props.tabsAbove && !isInternet(workspace())}>
         <ProjectHead actions={props.actions} onTrust={props.onTrust} />
       </Show>
 

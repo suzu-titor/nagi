@@ -16,6 +16,8 @@ export interface Ai {
   sites: Record<string, SiteAccess>;
   /** Text selected on the page goes along with a question about it. */
   useSelection: boolean;
+  /** A question may have Nagi search the web before it is answered. */
+  lookUp: boolean;
   /** Questions and builds start with these. Null is the first one that is ready. */
   askProvider: string | null;
   askModel: string | null;
@@ -53,6 +55,7 @@ export const AI: Ai = {
   pages: "ask",
   sites: {},
   useSelection: true,
+  lookUp: true,
   askProvider: null,
   askModel: null,
   buildProvider: null,

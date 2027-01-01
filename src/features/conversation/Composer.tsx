@@ -11,7 +11,7 @@ import {
 import { session, workspace } from "../../lib/app-state";
 import type { ContextAttachment } from "../../lib/contracts";
 import { call } from "../../lib/ipc";
-import { Button, type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
+import { type Command, CommandPalette, Icon, movedOn, openMenu, Segmented } from "../../ui";
 import { Microphone } from "../dictation/Microphone";
 import { stop as stopDictation } from "../dictation/session";
 import {
@@ -51,6 +51,7 @@ import {
   threadId,
   turn,
 } from "./state";
+import { stopRun } from "./stop";
 
 const MODES = [
   { value: "ask", label: "Ask" },
@@ -330,23 +331,31 @@ function PlainComposer(props: ComposerProps) {
             <Show
               when={activeRun()}
               fallback={
-                <Button
+                <button
                   ref={sendButton}
-                  kind="primary"
+                  type="button"
+                  class="bc-round"
+                  aria-label="Send"
+                  title="Send"
                   disabled={!ready()}
                   onClick={() => void submit()}
                 >
-                  Send
-                </Button>
+                  <Icon name="send" />
+                </button>
               }
             >
               {(run) => (
-                <Button
+                <button
+                  type="button"
+                  class="bc-round"
+                  data-stop=""
+                  aria-label="Stop"
+                  title="Stop"
                   disabled={!canStop()}
-                  onClick={() => void call("agent_cancel", { runId: run().id }).catch(() => {})}
+                  onClick={() => stopRun(run().id)}
                 >
-                  Stop
-                </Button>
+                  <Icon name="stop" size={14} />
+                </button>
               )}
             </Show>
           </div>

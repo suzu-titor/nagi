@@ -153,24 +153,7 @@
   width: 100%;
   height: 100%;
 }
-.ap-out {
-  position: absolute;
-  z-index: 30;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  background: var(--chrome);
-  box-shadow: var(--float-shadow);
-  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
-  corner-shape: var(--curve);
-}
-.ap-edge[data-side="right"] .ap-out {
-  right: 0;
-  left: auto;
-  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
-}
-.ap-out > .ap-rail {
+.ap-out .ap-rail {
   margin: 6px 0;
   background: none;
 }
@@ -341,9 +324,14 @@
 }
 
 /* Beside a rail on the left, the bar's buttons stand on the lines of what is below them. */
-.sh-frame:has(> .ap-rail[data-side="left"]) .sh-tools:first-child > [aria-controls="nagi-rail"] {
+.sh:has(> .sh-frame > .ap-rail[data-side="left"]) .sh-tools:first-child > [data-rail-toggle] {
   /* Back stands on the line of the sidebar's words. */
   margin-right: 16px;
+}
+.sh[data-sidebar="right"]:has(> .sh-frame > .ap-rail[data-side="right"])
+  .sh-tools[data-end]
+  > [data-rail-toggle] {
+  margin-left: 16px;
 }
 /* A sidebar beside the rail keeps clear of it, in every workspace. */
 .sh[data-sidebar="left"]
@@ -390,8 +378,12 @@
 }
 
 /* A small window holds the panel or the layout, not both. */
-.sh-frame:has(> .ap-panel[data-alone]) > .sh-layout {
+.sh:has(> .sh-frame > .ap-panel[data-alone]) > .sh-toolbar,
+.sh-frame:has(> .ap-panel[data-alone]) > :is(.sh-layout, .sh-strip) {
   display: none;
+}
+.sh-frame.sh-frame:has(> .ap-panel[data-alone]) {
+  --bar: var(--toolbar);
 }
 .ap-panel[data-alone] {
   flex: 1;
@@ -420,7 +412,7 @@
     background: CanvasText;
     forced-color-adjust: none;
   }
-  .ap-out {
+  .ap-out > .ui-drawer-panel {
     border: 1px solid;
   }
 }

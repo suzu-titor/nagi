@@ -6,11 +6,10 @@ use crate::{
     error::Result,
     menu::{Clicked, Place, RightClick},
     site::{PermissionKind, Rule},
-    UI_WEBVIEW,
 };
 use serde_json::json;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, Webview};
+use tauri::{AppHandle, Manager, Webview};
 use tauri_runtime_cef::{
     cef::{Browser, ContextMenuHandler, DownloadHandler, PermissionHandler},
     ChromeCommandGroup, PageClient, PagePopup, RuntimeStyle, WebviewBuilderCefExt,
@@ -25,6 +24,7 @@ impl PageClient for Build {
     }
     fn closed(&self, browser: &Browser) {
         frames::forget(browser);
+        crate::downloads::lost(&self.0, VIEW);
         crate::site::left(browser);
     }
     fn before_page(&self, browser: &Browser, _: &str) {
@@ -37,13 +37,14 @@ impl PageClient for Build {
         // The handler of `on_new_window` decides, and it never gives a window.
         false
     }
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, scan: u32) -> bool {
+        let key = crate::keys::by_place(key, scan);
         let keys = self.0.state::<crate::keys::Forwarded>();
         let combo = crate::keys::pressed(key).filter(|c| keys.has(c) && !is_theirs(c));
         let taken = combo.is_some();
         if let Some(combo) = combo {
             let shortcut = json!({ "combo": combo });
-            let _ = self.0.emit_to(UI_WEBVIEW, "t3:shortcut", shortcut);
+            super::view::tell_host(&self.0, "t3:shortcut", shortcut);
         }
         taken
     }
@@ -56,7 +57,7 @@ impl PageClient for Build {
         Some(RightClick::new(Arc::new(Self(self.0.clone()))))
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.0))
+        Some(crate::downloads::handler(&self.0, VIEW))
     }
     fn permission_handler(&self) -> Option<PermissionHandler> {
         // Pasting is all it needs. Notices are Nagi's own, and it neither listens nor looks.

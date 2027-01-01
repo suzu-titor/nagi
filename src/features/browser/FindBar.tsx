@@ -1,11 +1,8 @@
-import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
-import { runtime } from "../../lib/app-state";
+import { createEffect, on, onCleanup, Show } from "solid-js";
 import { IconButton } from "../../ui";
 import { keysOf } from "../shell/shortcuts";
-import { closeFind, type Finding, finding, findStep, lookFor, pageLoaded } from "./find";
+import { closeFind, type Finding, finding, findStep, lookFor } from "./find";
 import { comesOnScreen } from "./on-screen";
-
-const withoutPlace = (url: string | undefined) => url?.split("#")[0];
 
 /** How far the search has come, in words. */
 function progress(find: Finding): string {
@@ -101,19 +98,6 @@ function Instrument(props: { tabId: string; find: Finding }) {
  */
 export function FindBar(props: { tabId: string }) {
   createEffect(() => onCleanup(comesOnScreen(props.tabId)));
-  onMount(() => {
-    let at = { id: props.tabId, url: withoutPlace(runtime[props.tabId]?.url) };
-    createEffect(
-      on(
-        () => [props.tabId, runtime[props.tabId]?.loading] as const,
-        ([id, loading], before) => {
-          const url = withoutPlace(runtime[id]?.url);
-          if (id === at.id && before?.[1] && !loading) pageLoaded(id, url === at.url);
-          if (!loading || id !== at.id) at = { id, url };
-        },
-      ),
-    );
-  });
   return (
     <Show when={finding(props.tabId)}>
       {(find) => <Instrument tabId={props.tabId} find={find()} />}

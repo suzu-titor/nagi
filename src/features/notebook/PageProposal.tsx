@@ -221,7 +221,7 @@ export function PageProposal(props: {
             <Button onClick={() => props.onBuild(brief())}>Build from this</Button>
           </Show>
         </Show>
-        <Show when={ask()?.error}>
+        <Show when={ask()?.error || (problem() && !writing() && !usable())}>
           <Button kind="primary" onClick={() => askAgain(props.id)}>
             Try again
           </Button>

@@ -9,6 +9,7 @@ import { SiteDialog, type SiteEdit, SiteMark } from "./SiteDialog";
 import { keysOf } from "./shortcuts";
 import { iconOf, keepIcon } from "./site-icons";
 import { siteName, tileTabs } from "./sites";
+import { linkTile, tileOf } from "./tile-tabs";
 import type { ShellActions } from "./types";
 import { focusedTabId } from "./view";
 
@@ -17,7 +18,7 @@ const pinOf = (url: string) => pinned().find((s) => siteName(s.url) === siteName
 const tabUrl = (tab: Tab) => runtime[tab.id]?.url ?? tab.url;
 
 /** Tile id -> tab id for the open project's pinned tabs that stand behind a tile now. */
-export const tiledNow = () => tileTabs(sortTabs(tabs), pinned(), tabUrl);
+export const tiledNow = () => tileTabs(sortTabs(tabs), pinned(), tabUrl, tileOf);
 export const hiddenByTiles = (): ReadonlySet<string> => new Set(tiledNow().values());
 
 function pinTab(
@@ -36,6 +37,7 @@ function pinTab(
   };
   void attempt("Couldn't change that tab", async () => {
     const saved = putSite("pinnedSites", site);
+    linkTile(tab.id, site.id);
     keepIcon(url, icon);
     try {
       await setTabPinned(tab.id, true);
@@ -53,18 +55,24 @@ function unpinTabs(
   setTabPinned: ShellActions["setTabPinned"],
 ): void {
   const toUnpin = [...new Set(tabIds)].filter((id) => tabs.some((t) => t.id === id && t.pinned));
+  const linked = new Map(toUnpin.map((id) => [id, tileOf(id)]));
   const restore = toUnpin.length
     ? () =>
         void attempt("Couldn't change that tab", async () => {
           for (const id of toUnpin) {
-            if (tabs.some((t) => t.id === id)) await setTabPinned(id, true);
+            if (!tabs.some((t) => t.id === id)) continue;
+            linkTile(id, linked.get(id) ?? null);
+            await setTabPinned(id, true);
           }
         })
     : undefined;
   if (!site) {
     if (toUnpin.length) {
       void attempt("Couldn't change that tab", async () => {
-        for (const id of toUnpin) await setTabPinned(id, false);
+        for (const id of toUnpin) {
+          linkTile(id, null);
+          await setTabPinned(id, false);
+        }
       });
     }
     return;
@@ -74,7 +82,10 @@ function unpinTabs(
     return;
   }
   void attempt("Couldn't change that tab", async () => {
-    for (const id of toUnpin) await setTabPinned(id, false);
+    for (const id of toUnpin) {
+      linkTile(id, null);
+      await setTabPinned(id, false);
+    }
     removeSite("pinnedSites", site, { message: `Unpinned ${site.title}`, onUndo: restore });
   });
 }
@@ -88,7 +99,9 @@ export function pinTabItem(
 ): MenuItem[] {
   if (tabsOnly() || !setTabPinned) return [];
   const web = /^https?:/.test(url);
-  const tile = web ? pinOf(url) : undefined;
+  // The site it was pinned as, wherever it has gone since.
+  const own = pinned().find((s) => s.id === tileOf(tab.id));
+  const tile = own ?? (web ? pinOf(url) : undefined);
   if (tab.pinned || tile) {
     const ids = [tab.pinned ? tab.id : null, tile ? (tiledNow().get(tile.id) ?? null) : null];
     return [

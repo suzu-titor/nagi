@@ -4,11 +4,10 @@ use crate::{
     browser,
     engine::WebviewBuilder,
     error::{AppError, Result},
-    UI_WEBVIEW,
 };
 use serde_json::json;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, Webview};
+use tauri::{AppHandle, Manager, Webview};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_core::Interface;
@@ -52,7 +51,7 @@ pub(super) fn install(w: &Webview, app: &AppHandle) -> Result<()> {
         settings.SetIsStatusBarEnabled(false)?;
         settings.SetIsZoomControlEnabled(true)?;
         crate::frame::watch_page(&core, app.clone(), VIEW.into())?;
-        crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::downloads::attach_download_handler(&core, app.clone(), VIEW)?;
         core.cast::<ICoreWebView2_18>()?
             .add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
@@ -126,8 +125,7 @@ pub(super) fn install(w: &Webview, app: &AppHandle) -> Result<()> {
                 ) {
                     return Ok(());
                 }
-                let mut key = 0;
-                args.VirtualKey(&mut key)?;
+                let key = crate::keys::key_of(&args)?;
                 let down = |k: VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
                 // Ctrl with the right Alt is AltGr, which types characters.
                 let altgr = down(VK_CONTROL) && down(VK_RMENU);
@@ -139,7 +137,7 @@ pub(super) fn install(w: &Webview, app: &AppHandle) -> Result<()> {
                 let keys = a.state::<crate::keys::Forwarded>();
                 if let Some(combo) = combo.filter(|c| keys.has(c) && !is_theirs(c)) {
                     args.SetHandled(true)?;
-                    let _ = a.emit_to(UI_WEBVIEW, "t3:shortcut", json!({ "combo": combo }));
+                    super::view::tell_host(&a, "t3:shortcut", json!({ "combo": combo }));
                 }
                 Ok(())
             })),

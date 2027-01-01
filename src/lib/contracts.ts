@@ -894,6 +894,8 @@ export interface Commands
   /** Closes Nagi. Call only after everything is saved. */
   app_quit: [undefined, null];
   /** Something needs an answer before Nagi can close. Ends the four seconds. */
+  /** Said at once when closing begins, so that Nagi is not ended while it saves. */
+  app_saving: [undefined, null];
   app_stay: [undefined, null];
   /** Answers a right click: the row of WebView2's list that was chosen, or none. */
   menu_done: [{ token: number; command: number | null }, null];

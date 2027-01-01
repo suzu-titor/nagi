@@ -28,13 +28,20 @@
 }
 .bc-start {
   margin: 0;
-  font: 400 30px / 36px var(--font-ui);
+  font: 500 var(--serif-xl) / 1.15 var(--font-serif);
   letter-spacing: -0.02em;
   text-align: center;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.bc-start > button {
+.bc-start-in {
+  margin: 0;
+  color: var(--ink-3);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.bc-start > button,
+.bc-start-in > button {
   border-radius: var(--radius-s);
   font: inherit;
   font-weight: 600;
@@ -43,7 +50,8 @@
   text-underline-offset: 6px;
   transition: text-decoration-color var(--t-hover);
 }
-.bc-start > button:is(:hover, [aria-expanded="true"]) {
+.bc-start > button:is(:hover, [aria-expanded="true"]),
+.bc-start-in > button:is(:hover, [aria-expanded="true"]) {
   text-decoration-color: var(--control-line);
 }
 

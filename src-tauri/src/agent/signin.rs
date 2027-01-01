@@ -189,6 +189,9 @@ pub(super) fn over(waits: &Waits, ok: bool, code: Option<u32>, said: &str) {
         "sessionId": waits.id, "code": code, "ok": ok, "closed": closed, "said": words(said),
     });
     tell(&waits.app, "provider-setup:exit", news);
+    if ok {
+        crate::t3::assistants_changed(&waits.app);
+    }
 }
 
 /// The last lines, without the links, which are of no use any more.

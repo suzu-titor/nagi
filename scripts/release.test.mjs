@@ -114,3 +114,11 @@ test("the side-by-side Chromium edition has files and an update list of its own"
   assert.ok(platforms["windows-x86_64"].url.endsWith(`/v1.2.3/${name}`));
   assert.throws(() => read("latest.json", "release-files-chromium"), /ENOENT/);
 });
+
+test("a long list of news goes into the updater as its short sentences", async () => {
+  const { newIn } = await import("./changelog.mjs");
+  const line = `- It is short. ${"And this explains it. ".repeat(20)}`.trim();
+  const long = `# News\n\n## 1.2.3, today\n\n### Part\n\n${`${line}\n`.repeat(12)}\n## 1.2.2, before\n\n- Old.\n`;
+  assert.equal(newIn("1.2.3", long), `Part\n${Array(12).fill("- It is short.").join("\n")}`);
+  assert.equal(newIn("1.2.2", long), "- Old.");
+});

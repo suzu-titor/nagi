@@ -79,6 +79,7 @@ const HOOKS = [
   "data-region",
   "data-page",
   "data-tab",
+  "data-line",
   "data-thread",
   "data-book",
   "data-value",
@@ -209,12 +210,19 @@ export function leave(
   }
   if (veil) play(veil, [{ opacity: 1 }, { opacity: 0 }], time, { fill: "forwards" });
   if (options.overlay) setOverlays((n) => n + 1);
-  after(animation, () => {
+  const key = el.classList[0] ?? "";
+  const done = after(animation, () => {
     copy.remove();
     veil?.remove();
+    if (copies.get(key) === done) copies.delete(key);
     if (options.overlay) setOverlays((n) => Math.max(0, n - 1));
   });
+  copies.set(key, done);
 }
+/** What is on its way out, by the first class of what it is a copy of. */
+const copies = new Map<string, () => void>();
+/** It is back before its copy has gone, which would lie over it. */
+export const comesBack = (el: HTMLElement): void => copies.get(el.classList[0] ?? "")?.();
 
 /**
  * A copy of an element, standing where the element is now, for a movement between two
@@ -290,7 +298,13 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
   });
   const inner = ghostOf(el);
   inner.hidden = false;
-  place(inner, { width: "100%", height: "100%", margin: "0" });
+  // What had the desk behind it takes that along, or its words would lie over what is there now.
+  const paper = getComputedStyle(el).backgroundColor;
+  const bare = paper === "transparent" || /,\s*0\)$/.test(paper);
+  place(inner, {
+    ...{ width: "100%", height: "100%", margin: "0" },
+    ...(bare ? { background: "var(--chrome)" } : {}),
+  });
   clip.append(inner);
   (el.closest(".sh") ?? document.body).append(clip);
   keepScroll(el, inner);
@@ -300,7 +314,7 @@ function slideAway(el: HTMLElement, edge: "left" | "right") {
     inner,
     [
       { translate: "0 0", opacity: 1 },
-      { translate: away, opacity: 0 },
+      { translate: away, opacity: 1 },
     ],
     "--t-side-out",
     { fill: "forwards" },
@@ -328,14 +342,30 @@ export function slideIn(el: HTMLElement, edge: "left" | "right") {
   }
   if (reducedMotion()) return;
   const interrupted = panels.get(keyOf(el, edge));
-  const from = interrupted
-    ? {
-        translate: getComputedStyle(interrupted.inner).translate,
-        opacity: getComputedStyle(interrupted.inner).opacity,
-      }
-    : { translate: `${edge === "left" ? "-" : ""}100% 0`, opacity: 0.4 };
+  const box = el.getBoundingClientRect();
+  const far = beyond(el, box, edge);
+  const out = edge === "left" ? -1 : 1;
+  const copy = interrupted && getComputedStyle(interrupted.inner);
+  const start = copy
+    ? { shift: Number.parseFloat(copy.translate) || 0, opacity: copy.opacity }
+    : { shift: out * (box.width + far), opacity: 0.4 };
+  /** Cut where the rail at its side begins, which it comes out from under and not over. */
+  const at = (shift: number) => {
+    const cut = `${out * shift - far}px`;
+    return {
+      translate: `${shift}px 0`,
+      clipPath: `inset(-24px ${edge === "right" ? cut : "-24px"} -24px ${edge === "left" ? cut : "-24px"})`,
+    };
+  };
   interrupted?.done();
-  play(el, [from, { translate: "0 0", opacity: 1 }], "--t-side");
+  play(
+    el,
+    [
+      { ...at(start.shift), opacity: start.opacity },
+      { ...at(0), opacity: 1 },
+    ],
+    "--t-side",
+  );
 }
 
 /**
@@ -373,6 +403,8 @@ export function panelMotion(panel: {
   });
 }
 
+const MANY = 80;
+
 /** Where the selected look was, and its colour, when the old choice has changed since. */
 export interface GlideStart {
   box: DOMRect;
@@ -385,29 +417,44 @@ export interface GlideStart {
  */
 export function glide(from: HTMLElement, to: HTMLElement, at?: GlideStart): void {
   const parent = to.parentElement;
-  if (!parent || typeof to.animate !== "function" || reducedMotion()) return;
+  if (!parent || typeof to.animate !== "function" || reducedMotion() || crossing) return;
+  // Every row is styled anew for it, which costs more than it gives once there are this many.
+  if (parent.childElementCount > MANY) return;
+  /*
+   * Everything is read here, together, and only then is anything changed. With many tabs each
+   * turn from one to the other has the whole window's style worked out anew.
+   */
+  parent.setAttribute("data-glide", "");
   // A glide cut short carries on from where it had got to.
   const running = parent.querySelector<HTMLElement>(":scope > * > .ui-glide");
   const start = at?.box ?? (running ?? from).getBoundingClientRect();
+  const look = getComputedStyle(to);
+  // The new choice gives its own colour away to the copy.
+  const background = look.backgroundColor;
+  const [shadow, radius] = [look.boxShadow, look.borderRadius];
+  const shape = look.getPropertyValue("corner-shape");
+  const around = to.getBoundingClientRect();
+  // The copy lies within the border.
+  const end = {
+    left: around.left + to.clientLeft,
+    top: around.top + to.clientTop,
+    width: around.width - (to.offsetWidth - to.clientWidth),
+    height: around.height - (to.offsetHeight - to.clientHeight),
+  };
   running?.parentElement?.removeAttribute("data-glide-to");
   running?.remove();
 
-  parent.setAttribute("data-glide", "");
-  const look = getComputedStyle(to);
-  // Read now: the new choice gives its own colour away to the copy.
-  const background = look.backgroundColor;
   const pill = document.createElement("span");
   pill.className = "ui-glide";
   pill.setAttribute("aria-hidden", "true");
   place(pill, {
     background,
-    "box-shadow": look.boxShadow,
-    "border-radius": look.borderRadius,
-    "corner-shape": look.getPropertyValue("corner-shape"),
+    "box-shadow": shadow,
+    "border-radius": radius,
+    "corner-shape": shape,
   });
   to.setAttribute("data-glide-to", "");
   to.append(pill);
-  const end = pill.getBoundingClientRect();
   const animation = end.width
     ? play(
         pill,
@@ -453,49 +500,160 @@ export function useGlide(
   );
 }
 
+interface Place {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+/** More than this go at once when a whole group is folded away, and then they are just gone. */
+const AT_ONCE = 6;
+
+/** A row that has gone from its list fades where it stood, and nothing waits for it. */
+function fadeWhere(list: HTMLElement, row: HTMLElement, was: Place, across: boolean): void {
+  if (!was.width || !was.height) return;
+  const copy = ghostOf(row);
+  for (const el of [copy, ...copy.querySelectorAll("*")]) el.removeAttribute("aria-current");
+  place(copy, {
+    position: "absolute",
+    left: `${was.left}px`,
+    top: `${was.top}px`,
+    width: `${was.width}px`,
+    height: `${was.height}px`,
+    "min-width": "0",
+    margin: "0",
+    "pointer-events": "none",
+  });
+  list.append(copy);
+  // Cut away as the rows after it come over where it was, so that no words lie on others.
+  const cut = (by: string) => (reducedMotion() ? {} : { clipPath: `inset(${by})` });
+  const animation = play(
+    copy,
+    [
+      { opacity: 1, ...cut("0px") },
+      { opacity: 0, ...cut(across ? "0px 100% 0px 0px" : "0px 0px 100% 0px") },
+    ],
+    "--t-row",
+    { fill: "forwards", ease: "--ease-row" },
+  );
+  if (animation) after(animation, () => copy.remove());
+  else copy.remove();
+}
+
+/** What stands below a list, up to the end of what it scrolls in, and how far below its top. */
+function below(list: HTMLElement): Map<HTMLElement, number> {
+  const found = new Map<HTMLElement, number>();
+  let at: HTMLElement | null = list;
+  for (let depth = 0; at && depth < 4; depth += 1) {
+    for (let next = at.nextElementSibling; next; next = next.nextElementSibling) {
+      if (!(next instanceof HTMLElement) || next.offsetParent !== list.offsetParent) continue;
+      if (next.offsetHeight) found.set(next, next.offsetTop - list.offsetTop);
+    }
+    at = at.parentElement;
+    if (!at || at === list.offsetParent || /auto|scroll/.test(getComputedStyle(at).overflowY))
+      break;
+  }
+  return found;
+}
+
 /**
  * Rows that join a list fade in, and the rows after them make room by sliding.
- * A row that leaves lets the rest close up. Only membership counts: dragging and
- * reordering move rows their own way.
+ * A row that leaves lets the rest close up, and with `leaving` it fades where it was, and what
+ * stands below the list closes up as well. Only
+ * membership counts: dragging and reordering move rows their own way.
  */
-export function useListMotion(list: () => HTMLElement): void {
+export function useListMotion(
+  list: () => HTMLElement,
+  options: { across?: () => boolean; leaving?: boolean } = {},
+): void {
   onMount(() => {
     const el = list();
     if (typeof MutationObserver !== "function" || typeof el.animate !== "function") return;
-    let places = new Map<Element, number>();
-    const read = () => {
-      const top = el.offsetTop;
-      return new Map([...el.children].map((row) => [row, (row as HTMLElement).offsetTop - top]));
-    };
+    // What fades out is placed by its list.
+    if (options.leaving && getComputedStyle(el).position === "static")
+      el.style.position = "relative";
+    let places = new Map<Element, Place>();
+    const read = () =>
+      new Map(
+        [...el.children]
+          .filter((row) => !row.hasAttribute("data-leaving"))
+          .map((row) => {
+            const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = row as HTMLElement;
+            return [
+              row,
+              { left: offsetLeft, top: offsetTop, width: offsetWidth, height: offsetHeight },
+            ];
+          }),
+      );
+    const under = () =>
+      options.leaving && !options.across?.() ? below(el) : new Map<HTMLElement, number>();
     places = read();
+    let followers = under();
     const watcher = new MutationObserver(() => {
       const before = places;
       places = read();
+      const stood = followers;
+      followers = under();
       const survivors = [...places.keys()].filter((row) => before.has(row));
-      // A whole new list, such as another project's, simply appears.
-      if (!survivors.length) return;
+      // A whole new list, such as another project's, simply appears. The first row and the last
+      // one have nobody beside them, and still come and go.
+      if (!survivors.length && before.size + places.size !== 1) return;
       const changed = survivors.length !== before.size || survivors.length !== places.size;
       if (!changed) return;
-      for (const [row, top] of places) {
+      // As many as before: rows that were drawn anew, such as a download that got further.
+      if (options.leaving && before.size === places.size) return;
+      const across = options.across?.() ?? false;
+      const gone = [...before].filter(([row]) => !places.has(row) && !row.isConnected);
+      if (options.leaving && gone.length <= AT_ONCE) {
+        for (const [row, was] of gone) {
+          // One that was dragged away has gone with the pointer.
+          if (row.matches("[data-carried], [data-lifted]")) continue;
+          fadeWhere(el, row as HTMLElement, was, across);
+        }
+      }
+      for (const [one, top] of followers) {
+        const by = (stood.get(one) ?? top) - top;
+        if (!by || holdsPage(one)) continue;
+        play(one, [{ translate: `0 ${by}px` }, { translate: "0 0" }], "--t-row", {
+          ease: "--ease-row",
+        });
+      }
+      for (const [row, now] of places) {
         const old = before.get(row);
         if (old === undefined) {
           play(
             row,
             [
-              { opacity: 0, translate: "0 -8px" },
+              { opacity: 0, translate: across ? "-8px 0" : "0 -8px" },
               { opacity: 1, translate: "0 0" },
             ],
-            "--t-tab",
+            "--t-row",
+            { ease: "--ease-row" },
           );
-        } else if (old !== top) {
-          play(row, [{ translate: `0 ${old - top}px` }, { translate: "0 0" }], "--t-tab");
+          continue;
         }
+        const [x, y] = across ? [old.left - now.left, 0] : [0, old.top - now.top];
+        // Along the top they share the room, so one that gets more of it is seen to grow.
+        const more = across && !reducedMotion() ? Math.max(0, now.width - old.width) : 0;
+        if (!x && !y && !more) continue;
+        const cut = (by: number) =>
+          more ? { clipPath: `inset(-6px ${by}px -6px -6px round 8px)` } : {};
+        play(
+          row,
+          [
+            { translate: `${x}px ${y}px`, ...cut(more) },
+            { translate: "0 0", ...cut(-6) },
+          ],
+          "--t-row",
+          { ease: "--ease-row" },
+        );
       }
     });
     watcher.observe(el, { childList: true });
     // Sizes change without rows changing, so the places are read again then.
     const sized = new ResizeObserver(() => {
       places = read();
+      followers = under();
     });
     sized.observe(el);
     onCleanup(() => {
@@ -504,6 +662,9 @@ export function useListMotion(list: () => HTMLElement): void {
     });
   });
 }
+
+/** The same for any list whose rows come and go by themselves, given as its `ref`. */
+export const rowsMove = (el: HTMLElement): void => useListMotion(() => el, { leaving: true });
 
 /** Plays when `key` changes after the first time, for content swapped in place. */
 export function useSwapIn(
@@ -544,8 +705,23 @@ export function crossfade(update: () => void): void {
     update();
     return;
   }
-  const transition = document.startViewTransition(update);
+  const root = document.documentElement;
+  const transition = document.startViewTransition(() => {
+    crossing = true;
+    // What fades by itself would still be in its old colours in the picture of the new ones.
+    root.setAttribute("data-crossing", "");
+    try {
+      update();
+      void getComputedStyle(root).color;
+    } finally {
+      crossing = false;
+    }
+  });
+  const over = () => root.removeAttribute("data-crossing");
   // Skipped or interrupted, the change has still been made.
-  transition.ready.catch(() => {});
+  transition.ready.then(over, over);
   transition.finished.catch(() => {});
 }
+let crossing = false;
+/** Whether a crossfade is making its change right now, which needs no movement of its own. */
+export const isCrossing = () => crossing;

@@ -11,11 +11,13 @@ export function newIn(version, text = readFileSync("CHANGELOG.md", "utf8")) {
     .split(/^## /m)
     .find((p) => p.startsWith(`${version},`));
   if (!part) throw new Error(`CHANGELOG.md says nothing about ${version}.`);
-  const notes = part
+  const all = part
     .slice(part.indexOf("\n"))
     .replace(/^### /gm, "")
     .replace(/\n{2,}(?=- )/g, "\n")
     .trim();
+  // Each line begins with a sentence that stands for the rest, and the rest is shown after the update.
+  const notes = all.length > MAX ? all.replace(/^(- .*?[.!?])\s.*$/gm, "$1") : all;
   if (!notes || notes.length > MAX)
     throw new Error(`The notes of ${version} have ${notes.length} characters, not 1 to ${MAX}.`);
   return notes;

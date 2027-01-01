@@ -57,6 +57,9 @@ const [asks, setAsks] = createStore<PageAsk[]>([]);
 /** Freshly started asks whose proposal should be scrolled into view when it appears. */
 const fresh = new Set<string>();
 
+/** Replies without words that were asked for again, so they are nobody's any more. */
+const tried = new Set<string>();
+
 export { asks };
 
 export function takeFresh(id: string): boolean {
@@ -79,7 +82,7 @@ export function adoptRuns(noteId: string): void {
   for (const run of [...runs(), ...conversation.aside]) {
     const target = run.target;
     if (target?.noteId !== noteId || target.outcome !== "open") continue;
-    if (asks.some((a) => a.runId === run.id)) continue;
+    if (tried.has(run.id) || asks.some((a) => a.runId === run.id)) continue;
     const sent = asks.find(
       (a) =>
         a.runId === null &&
@@ -162,8 +165,26 @@ export const startSummary = (
 
 export const askAgain = (id: string) => {
   const ask = asks.find((a) => a.id === id);
-  if (ask) void send(ask);
+  if (!ask) return;
+  const run = ask.runId ? runById(ask.runId) : undefined;
+  // After a restart the question is only in the reply that did not come.
+  const request = ask.request ?? questionOf(run);
+  if (!request) return;
+  if (run) {
+    tried.add(run.id);
+    void setOutcome(run.id, "dismissed").catch(() => {});
+  }
+  patch(id, { runId: null, request });
+  void send({ ...ask, request });
 };
+const questionOf = (run: AgentRun | undefined): PageAsk["request"] =>
+  run?.target
+    ? {
+        text: run.text,
+        attachments: unwrap(run.context),
+        target: { ...run.target, outcome: "open" },
+      }
+    : null;
 
 export async function settle(id: string, outcome: "replaced" | "inserted" | "dismissed") {
   const ask = asks.find((a) => a.id === id);
@@ -200,5 +221,6 @@ export function replyForPage(
 /** For tests. */
 export const resetAsks = () => {
   fresh.clear();
+  tried.clear();
   setAsks(produce((all) => void all.splice(0)));
 };

@@ -1,5 +1,6 @@
 /** What a person can do with themes. Every change is saved and can be seen at once. */
 import { settings } from "../../lib/app-state";
+import type { Settings } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
 import {
   MAX_NAME,
@@ -11,6 +12,7 @@ import {
   writeTheme,
 } from "../../lib/theme";
 import { showToast } from "../../ui";
+import { crossfade } from "../../ui/motion";
 import { saveSection, saveSettings } from "../shell/data";
 import { mode } from "./appearance";
 import { allThemes, BUILT_IN } from "./presets";
@@ -19,13 +21,17 @@ export const customThemes = (): Theme[] => settings()?.customThemes ?? [];
 
 const slot = (base: Theme["base"]) => (base === "dark" ? "darkTheme" : "lightTheme");
 
+/** Changes the settings and the window in one step, so that nothing in it is ahead of the rest. */
+export const cross = (patch: Partial<Settings>): Promise<unknown> =>
+  new Promise((saved) => crossfade(() => saved(saveSettings(patch))));
+
 /** Wears a theme. With Light or Dark fixed, choosing the other kind switches over. */
 export function chooseTheme(theme: Theme): Promise<unknown> {
   const now = settings();
   if (!now) return Promise.resolve();
   const look = { ...now.look, [slot(theme.base)]: theme.id };
   const fixed = now.theme !== "system" && now.theme !== theme.base;
-  return saveSettings({ look, ...(fixed ? { theme: theme.base } : {}) });
+  return cross({ look, ...(fixed ? { theme: theme.base } : {}) });
 }
 
 /** A name nothing else has yet, such as "Sakura copy 2". */

@@ -13,7 +13,9 @@ export {
   attachT3,
   ensureRunning,
   getReady,
+  isNewTo,
   isWaiting,
+  knownThreads,
   listThreads,
   newBuild,
   newThread,
@@ -26,5 +28,6 @@ export {
   status,
   stopThread,
   threadsOf,
+  toggleBuildSidebar,
   viewReady,
 } from "./state";

@@ -1,31 +1,17 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { settings } from "../../lib/app-state";
-import { call } from "../../lib/ipc";
-import { appear, holdOverlay, Icon, IconButton, modalOpen } from "../../ui";
+import { appear, holdOverlay, Icon, IconButton } from "../../ui";
+import { giveBack } from "../shell/give-back";
 import { look, shownTheme } from "../themes/appearance";
 import { WindowPreview } from "../themes/WindowPreview";
 import { CATEGORIES, VIEWS } from "./categories";
-import { markMatches } from "./search";
+import { bestOf, markMatches } from "./search";
 import { type CategoryId, closeSettings, openSettings, type Place, settingsPlace } from "./state";
 import "./settings.css";
 
 /** How long the row a search led to stays marked. */
 const FOUND = 1600;
-
-/**
- * Gives a page the keyboard after Settings covered it. The page comes back a moment
- * later and can't take the keyboard before that, so this asks until it has, or until
- * the person has gone somewhere else.
- */
-async function giveBack(id: string): Promise<void> {
-  const at = document.activeElement;
-  for (const wait of [60, 120, 240, 480]) {
-    await new Promise((done) => setTimeout(done, wait));
-    if (modalOpen() || document.activeElement !== at || !document.hasFocus()) return;
-    await call("browser_focus", { id }).catch(() => {});
-  }
-}
 
 function Surface(props: { place: Place; openUrl: (url: string) => void }) {
   holdOverlay({ modal: true });
@@ -53,13 +39,18 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     on(query, () => {
       setAt(0);
       // After the categories a search asks for have been made.
-      queueMicrotask(match);
+      queueMicrotask(() => {
+        match();
+        setAt(bestOf(hits(), query()));
+      });
     }),
   );
-  createEffect(() => {
+  createEffect((before?: HTMLElement) => {
     const current = hits()[at()];
-    for (const row of hits()) row.toggleAttribute("data-active", row === current);
+    if (before !== current) before?.removeAttribute("data-active");
+    current?.setAttribute("data-active", "");
     current?.scrollIntoView?.({ block: "nearest" });
+    return current;
   });
 
   /** Leaves the search and shows a row where it lives. */
@@ -84,9 +75,31 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     setQuery("");
     setNavOpen(false);
     openSettings(category);
-    column.parentElement?.scrollTo?.({ top: 0 });
   };
 
+  // A button in a row that was found leads somewhere else, and the search would hide that place.
+  createEffect(
+    on(
+      () => props.place,
+      () => {
+        setQuery("");
+        column.parentElement?.scrollTo?.({ top: 0 });
+      },
+      { defer: true },
+    ),
+  );
+
+  /** The view it was opened at, from which Escape leads back to the window and not to its category. */
+  let cameTo = untrack(() => props.place.view);
+  createEffect(
+    on(
+      () => props.place.view,
+      () => {
+        cameTo = undefined;
+      },
+      { defer: true },
+    ),
+  );
   const onEscape = () => {
     if (navOpen()) {
       setNavOpen(false);
@@ -94,7 +107,7 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     } else if (searching()) {
       setQuery("");
       field.focus();
-    } else if (props.place.view) openSettings(props.place.category);
+    } else if (props.place.view && props.place.view !== cameTo) openSettings(props.place.category);
     else closeSettings();
   };
 
@@ -135,7 +148,22 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
 
     // Its desk and its sheet lie where the window's own do, so only the words come in.
     appear(root.querySelectorAll(".se-lead h1, .se-search, .se-nav, .se-sheet > *"));
-    field.focus();
+    // Opened for its history, say, the words typed now are looked for there.
+    const own = () => column.querySelector<HTMLElement>('input[type="search"]');
+    if (!cameTo) field.focus();
+    else if (own()) own()?.focus();
+    else {
+      column.tabIndex = -1;
+      column.focus({ preventScroll: true });
+      const arrives = new MutationObserver(() => {
+        if (document.activeElement !== column) return arrives.disconnect();
+        if (!own()) return;
+        arrives.disconnect();
+        own()?.focus();
+      });
+      arrives.observe(column, { subtree: true, childList: true });
+      onCleanup(() => arrives.disconnect());
+    }
 
     onCleanup(() => {
       removeEventListener("keydown", key);

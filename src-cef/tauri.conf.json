@@ -1,7 +1,7 @@
 {
   "productName": "nagi",
   "mainBinaryName": "nagi",
-  "version": "0.10.0",
+  "version": "0.10.7",
   "identifier": "app.nagi.desktop",
   "build": {
     "frontendDist": "../dist"

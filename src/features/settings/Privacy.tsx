@@ -1,10 +1,10 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { settings } from "../../lib/app-state";
 import type { ShieldStatus, TrackingLevel } from "../../lib/commands/system";
 import { ownChromium } from "../../lib/edition";
-import { call } from "../../lib/ipc";
+import { call, on } from "../../lib/ipc";
 import { PRIVACY } from "../../lib/prefs/use";
-import { Button } from "../../ui";
+import { Button, rowsMove } from "../../ui";
 import { saveSection } from "../shell/data";
 import { ClearData } from "./ClearData";
 import { DangerousSitesSettings } from "./DangerousSites";
@@ -53,6 +53,9 @@ export function PrivacySettings() {
         setProblem("");
       })
       .catch(() => setProblem("Couldn't read what Mist is set to."));
+  // Mist can be turned off from the address field of another window.
+  const hears = on("shield:changed", setShield);
+  onCleanup(() => void hears.then((stop) => stop()));
   const keep = (work: Promise<ShieldStatus>) =>
     void work
       .then((status) => {
@@ -113,7 +116,13 @@ export function PrivacySettings() {
           note="Pages still load; ads and known trackers do not. The shield in the address field shows what was stopped."
           also="adblocker ad blocker block shield privacy report"
           on={shield()?.on ?? true}
-          set={(on) => keep(call("shield_set_on", { on }))}
+          set={(on) => {
+            const before = shield();
+            if (before) setShield({ ...before, on });
+            const work = call("shield_set_on", { on });
+            work.catch(() => setShield(before));
+            keep(work);
+          }}
         />
         <Row
           label="Sites where it is off"
@@ -125,7 +134,7 @@ export function PrivacySettings() {
           </Show>
         </Row>
         <Show when={(shield()?.sitesOff.length ?? 0) > 0}>
-          <ul class="se-sites">
+          <ul ref={rowsMove} class="se-sites">
             <For each={shield()?.sitesOff}>
               {(origin) => (
                 <li>
@@ -150,7 +159,7 @@ export function PrivacySettings() {
             Update now
           </Button>
         </Row>
-        <ul class="se-sites">
+        <ul ref={rowsMove} class="se-sites">
           <For each={shield()?.lists ?? []}>
             {(list) => (
               <li>
@@ -165,6 +174,7 @@ export function PrivacySettings() {
         <Row label="Own rules" note="One filter per line, in the same form as the lists." wide>
           <textarea
             class="st-rules"
+            aria-label="Own rules"
             rows={5}
             value={rules()}
             onInput={(e) => setRules(e.currentTarget.value)}

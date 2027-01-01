@@ -136,7 +136,7 @@ pub(crate) use native::ask;
 #[cfg(all(windows, not(feature = "cef")))]
 mod native {
     use super::*;
-    use crate::windowing::{ui_of, window_of};
+    use crate::windowing::ui_of;
     use base64::{engine::general_purpose::STANDARD, Engine};
     use std::cell::RefCell;
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -452,7 +452,7 @@ mod native {
         let token = asked.token;
         let page = asked.page.as_deref().unwrap_or_default();
         let ui = asked.ui.clone();
-        let ui = ui.unwrap_or_else(|| ui_of(&window_of(app, page)));
+        let ui = ui.unwrap_or_else(|| ui_of(&crate::frame::host_of(app, page)));
         if app.emit_to(ui.as_str(), "menu:open", asked).is_err() {
             finish(Some(token), None);
         }

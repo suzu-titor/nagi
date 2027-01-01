@@ -16,6 +16,10 @@ pub struct Pair {
     /// Build has been told that nothing may run in it.
     #[serde(default)]
     pub resting: bool,
+    /// Taken off Nagi's list. Its conversations stay in Build, out of sight, for when the folder
+    /// is opened again.
+    #[serde(default)]
+    pub gone: bool,
 }
 
 /// A project of Nagi that has a folder.
@@ -45,8 +49,8 @@ pub enum Step {
     NameThere(Pair),
     /// Give it Build's name in Nagi.
     NameHere(Pair),
-    /// Nagi has removed it.
-    RemoveThere(String),
+    /// It is off Nagi's list: it keeps its conversations, out of sight, and nothing runs in it.
+    Leave(Pair),
     /// Not trusted any more: it stays with its conversations, and nothing runs in it.
     Rest(Pair),
     /// Build has a folder that Nagi does not know, or did not trust before.
@@ -73,7 +77,11 @@ pub fn steps(agreed: &[Pair], here: &[Here], there: &[There]) -> Vec<Step> {
         let theirs = there.iter().find(|one| one.id == pair.project);
         match (ours, theirs) {
             (None, None) => {}
-            (None, Some(theirs)) => steps.push(Step::RemoveThere(theirs.id.clone())),
+            (None, Some(_)) => steps.push(Step::Leave(Pair {
+                gone: true,
+                resting: true,
+                ..pair.clone()
+            })),
             // Remembered, so that it does not come back by itself.
             (Some(_), None) => steps.push(Step::Pair(Pair {
                 away: true,
@@ -84,6 +92,7 @@ pub fn steps(agreed: &[Pair], here: &[Here], there: &[There]) -> Vec<Step> {
                     path: ours.path.clone(),
                     away: false,
                     resting: !ours.trusted,
+                    gone: false,
                     ..pair.clone()
                 };
                 let named = |name: &str| Pair {
@@ -106,10 +115,17 @@ pub fn steps(agreed: &[Pair], here: &[Here], there: &[There]) -> Vec<Step> {
         }
     }
     let new_there = |one: &&There| !agreed.iter().any(|pair| pair.project == one.id);
+    // One that was taken off the list is there for its folder, should that be opened again.
+    let left = |one: &There| {
+        let mut pairs = agreed.iter();
+        pairs.any(|pair| {
+            pair.project == one.id && !here.iter().any(|ours| ours.id == pair.workspace)
+        })
+    };
     for ours in here.iter().filter(|one| one.trusted && !known(one)) {
         let theirs = there
             .iter()
-            .filter(new_there)
+            .filter(|one| new_there(one) || left(one))
             .find(|one| same_folder(&one.path, &ours.path));
         steps.push(match theirs {
             Some(theirs) => Step::NameThere(Pair {
@@ -119,6 +135,7 @@ pub fn steps(agreed: &[Pair], here: &[Here], there: &[There]) -> Vec<Step> {
                 path: ours.path.clone(),
                 away: false,
                 resting: false,
+                gone: false,
             }),
             None => Step::Add(ours.clone()),
         });
@@ -161,6 +178,7 @@ mod tests {
             path: format!(r"C:\work\{id}"),
             away: false,
             resting: false,
+            gone: false,
         }
     }
 
@@ -195,9 +213,38 @@ mod tests {
     #[test]
     fn removed_in_nagi_goes_there_too_but_never_the_other_way() {
         let agreed = [pair("a", "Harbour")];
+        let left = Pair {
+            gone: true,
+            resting: true,
+            ..pair("a", "Harbour")
+        };
         assert_eq!(
             steps(&agreed, &[], &[there("a", "Harbour")]),
-            [Step::RemoveThere("a".into())]
+            [Step::Leave(left.clone())]
+        );
+        assert_eq!(
+            steps(std::slice::from_ref(&left), &[], &[there("a", "Harbour")]),
+            [Step::Leave(left.clone())],
+            "said again, and not taken for a new one"
+        );
+        // Opened again, the folder has its conversations again.
+        let again = Here {
+            path: r"C:\work\a".into(),
+            ..here("b", "Harbour", true)
+        };
+        assert_eq!(
+            steps(
+                std::slice::from_ref(&left),
+                &[again],
+                &[there("a", "Harbour")]
+            ),
+            [
+                Step::Leave(left),
+                Step::NameThere(Pair {
+                    workspace: "b".into(),
+                    ..pair("a", "Harbour")
+                })
+            ]
         );
         let away = Pair {
             away: true,

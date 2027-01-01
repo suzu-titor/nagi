@@ -16,16 +16,21 @@
   --t-pop-out: 120ms;
   --t-pop: 200ms;
   --t-tab: 200ms;
-  --t-side-out: 200ms;
+  --t-row: 260ms;
+  --t-side-out: 260ms;
   --t-side: 280ms;
   --t-space: 280ms;
   --t-book: 280ms;
+  /* The time moving on, which nobody asked for and nobody waits for. */
+  --t-clock: 600ms;
   /* The welcome, the one place with time to spare. */
   --t-dawn: 720ms;
   /* What is left of any of them when movement is turned off. */
   --t-fade: 100ms;
   /* And one curve for all of them: off at once, then a long, soft landing. */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Except for rows that close up or make room, which are to be seen on their way. */
+  --ease-row: cubic-bezier(0.4, 0, 0.2, 1);
   --rise: 6px;
   --grow-from: 0.96;
   --press-scale: 0.97;
@@ -39,10 +44,12 @@
     --t-pop: 100ms;
     --t-pop-out: 80ms;
     --t-tab: 0ms;
+    --t-row: 0ms;
     --t-side: 0ms;
     --t-side-out: 0ms;
     --t-space: 0ms;
     --t-book: 0ms;
+    --t-clock: 0ms;
     --rise: 0px;
     --grow-from: 1;
     --press-scale: 1;
@@ -60,8 +67,15 @@
 :root[data-motion="less"] .pr-wait,
 :root[data-motion="less"] .cv-glyph[data-shape="turning"],
 :root[data-motion="less"] .wk-task-dot[data-state="doing"],
-:root[data-motion="less"] .cv-state[data-turning]::before {
+:root[data-motion="less"] .cv-state[data-turning]::before,
+:root[data-motion="less"] .dl-meter[data-unknown]::after,
+:root[data-motion="less"] .dl-sign,
+:root[data-motion="less"] .dl-sign *,
+:root[data-motion="less"] .dl-sign::before {
   animation: none;
+}
+:root[data-motion="less"] .dl-sign::before {
+  display: none;
 }
 :root[data-motion="less"] [data-glint] {
   animation: none;
@@ -143,6 +157,11 @@
 }
 .ui-pop {
   transform-origin: top right;
+  animation: ui-pop-in var(--t-pop) var(--ease);
+}
+/* A button that joins the bar because something began. */
+.aw-button,
+.dl-button {
   animation: ui-pop-in var(--t-pop) var(--ease);
 }
 /* The mark on the setting a search led to fades away. */
@@ -348,4 +367,42 @@
  */
 .sh {
   overflow: clip;
+}
+
+/* What each part leaves out for reduced motion, for those who chose it here. */
+:root[data-motion="less"] .bf-tab,
+:root[data-motion="less"] .bf-tab-x,
+:root[data-motion="less"] .bf-surface-row {
+  transition: none;
+}
+:root[data-motion="less"] .dictation[data-phase="listening"]::after {
+  transform: none;
+  opacity: calc(0.25 + 0.75 * var(--level));
+}
+:root[data-motion="less"] .ho-pages li {
+  animation: none;
+}
+:root[data-motion="less"] .bag-art,
+:root[data-motion="less"] .bag-book:hover .bag-art,
+:root[data-motion="less"] .bag-book:focus-visible .bag-art,
+:root[data-motion="less"] .bag-book:hover .out-page {
+  transition: none;
+  transform: none;
+}
+:root[data-motion="less"] .rl-hover-actions,
+:root[data-motion="less"] .rl-icon-btn,
+:root[data-motion="less"] .rl-row,
+:root[data-motion="less"] .rl-shelf-head {
+  transition: none;
+}
+:root[data-motion="less"] .wn-switch .ui-segmented [data-state="held"] {
+  scale: none;
+}
+
+/* A change of theme fades as one picture. Nothing in it fades by itself meanwhile. */
+:root[data-crossing],
+:root[data-crossing] *,
+:root[data-crossing] *::before,
+:root[data-crossing] *::after {
+  transition: none !important;
 }

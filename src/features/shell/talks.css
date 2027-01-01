@@ -53,7 +53,7 @@
   min-height: 0;
 }
 .tk-list .tk-recent {
-  max-height: min(440px, 60vh);
+  max-height: min(560px, 70vh);
 }
 .tk-list .bw-find {
   margin: 0 0 6px;

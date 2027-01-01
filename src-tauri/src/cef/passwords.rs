@@ -107,7 +107,7 @@ impl PageClient for Popup {
         // The view's own handler makes it a tab.
         false
     }
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, _: u32) -> bool {
         let escape = key == u32::from(VK_ESCAPE.0);
         if escape {
             self.sheet.escape();

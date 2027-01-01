@@ -277,3 +277,12 @@
   --float-blur: none;
   --page-field: light-dark(#ffffff, #636278);
 }
+
+/* Until the settings have said which theme it is, a window goes by what Windows says. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --ground: #212120;
+    --chrome: #212120;
+  }
+}

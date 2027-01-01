@@ -4,6 +4,7 @@
  * or snooze the conversation until reset. Never bypasses provider limits.
  */
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { unwrap } from "solid-js/store";
 import type { AgentRun } from "../../lib/contracts";
 import { Button, Icon, showToast } from "../../ui";
 import { openSummary } from "../shell/rail";
@@ -33,7 +34,7 @@ export function LimitBanner(props: { run: AgentRun; onRetry: () => void }) {
     if (activeRun()) return;
     patchDraft({
       text: props.run.text,
-      attachments: structuredClone(props.run.context),
+      attachments: structuredClone(unwrap(props.run.context)),
     });
     focusComposer();
     await send();

@@ -151,7 +151,7 @@ fn add_to(
     changed
 }
 
-/// While no service runs, which writes the same file. Settings that can't be read stay as they are.
+/// The service reads the file again when it changes. Settings that can't be read stay as they are.
 pub fn add(home: &Path, known: &mut BTreeSet<String>) {
     let found: Vec<_> = ADDED
         .into_iter()

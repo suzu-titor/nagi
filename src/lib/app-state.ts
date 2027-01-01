@@ -1,4 +1,4 @@
-import { batch, createSignal } from "solid-js";
+import { batch, createSignal, untrack } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
 import type {
   Layout,
@@ -79,11 +79,10 @@ function change(work: () => Promise<void>): Promise<void> {
 /** A saved session as this window can show it: only its own modes, and only tabs that it has. */
 function suited(state: SessionState, own: readonly Tab[]): SessionState {
   if (isAway(state.layout)) state.layout = modesHere()[0] ?? "browse";
-  if (ownWindow() || isAway("browse")) {
-    const has = (id: string | null) => own.some((t) => t.id === id);
-    if (!has(state.splitTabId)) state.splitTabId = null;
-    if (!has(state.activeTabId)) state.activeTabId = latestOf(own);
-  }
+  // One of them can have been closed or moved away from another project's place in the sidebar.
+  const has = (id: string | null) => own.some((t) => t.id === id);
+  if (!has(state.splitTabId)) state.splitTabId = null;
+  if (!has(state.activeTabId)) state.activeTabId = latestOf(own);
   return state;
 }
 const latestOf = (all: readonly Tab[]) =>
@@ -101,6 +100,9 @@ const load = (workspaceId: string) =>
     call("tab_list", { workspaceId }),
     call("tab_group_list", { workspaceId }),
   ]);
+
+/** Counts how often the core has put the pages of every tab out of sight. */
+export const [putAway, setPutAway] = createSignal(0);
 
 /**
  * Opens a project. `follows` is for a window that goes along with another one, and `state` is
@@ -121,6 +123,7 @@ export function openWorkspace(
       id: target.id,
       ...(follows ? { follows } : {}),
     });
+    setPutAway((n) => n + 1);
     const [saved, savedTabs, savedGroups] = await (early ?? load(target.id));
     const next = normalizeSession(state ?? saved);
     if (at?.layout) next.layout = at.layout;
@@ -140,16 +143,46 @@ export function openWorkspace(
   });
 }
 
+/** Tabs that are closed here already, and that the core still knows for a moment. */
+export const closingTabs = new Set<string>();
+let syncing: Promise<void> | null = null;
+let stale = false;
 /** Has exactly the tabs that are in this window, after some have come or gone. */
-export async function syncTabs(): Promise<void> {
-  const here = workspace();
-  if (!here) return;
-  const [mine, groups, pages] = await Promise.all([
-    call("tab_list", { workspaceId: here.id }),
-    call("tab_group_list", { workspaceId: here.id }),
-    call("window_pages"),
-  ]);
-  if (workspace()?.id !== here.id) return;
+export function syncTabs(): Promise<void> {
+  // One reading at a time, and once more for whatever was asked while it went on.
+  stale = true;
+  syncing ??= readTabs().finally(() => {
+    syncing = null;
+  });
+  return syncing;
+}
+/** What is being read now may still have a tab that is closed, so it is read once more. */
+export const tabClosed = () => {
+  if (syncing) stale = true;
+};
+async function readTabs(): Promise<void> {
+  while (stale) {
+    stale = false;
+    const here = workspace();
+    if (!here) return;
+    const known = untrack(() => tabs.map((t) => t.id).join(" "));
+    const [all, groups, pages] = await Promise.all([
+      call("tab_list", { workspaceId: here.id }),
+      call("tab_group_list", { workspaceId: here.id }),
+      call("window_pages"),
+    ]);
+    if (workspace()?.id !== here.id) return;
+    // A tab that was opened or closed here meanwhile is not in what was read.
+    if (untrack(() => tabs.map((t) => t.id).join(" ")) !== known) stale = true;
+    if (!stale)
+      takeTabs(
+        all.filter((t) => !closingTabs.has(t.id)),
+        groups,
+        pages,
+      );
+  }
+}
+function takeTabs(mine: Tab[], groups: TabGroup[], pages: TabRuntime[]): void {
   batch(() => {
     const before = tabs.map((t) => t.id);
     setTabGroups(reconcile(groups ?? []));

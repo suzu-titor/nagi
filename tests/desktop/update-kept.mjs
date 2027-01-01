@@ -9,7 +9,7 @@ export async function kept(app) {
     const threads = [];
     for (const thread of await app.invoke("thread_list", { workspaceId })) {
       const { runs } = await app.invoke("thread_open", { workspaceId, threadId: thread.id });
-      const said = runs.map((run) => pick(run, "id", "mode", "status"));
+      const said = runs.map((run) => pick(run, "id", "mode", "state", "text"));
       threads.push({ ...pick(thread, "id", "title"), runs: said });
     }
     const notes = await app.invoke("note_list", { workspaceId, notebookId: null });
@@ -17,7 +17,7 @@ export async function kept(app) {
     const tabs = await app.invoke("tab_list", { workspaceId });
     projects.push({
       ...{ id, name, path, threads },
-      books: books.map((book) => pick(book, "id", "name")),
+      books: books.map((book) => pick(book, "id", "title")),
       notes: notes.map((note) => ({
         ...pick(note, "id", "notebookId", "title", "body"),
         sources: note.sources.map((source) => source.url),

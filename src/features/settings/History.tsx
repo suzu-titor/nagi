@@ -1,8 +1,8 @@
 /** The pages visited, newest first, with search and removal. */
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { HistoryEntry } from "../../lib/commands/system";
 import { call } from "../../lib/ipc";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, rowsMove } from "../../ui";
 import { attempt } from "../shell/data";
 import { siteName } from "../shell/sites";
 import { ClearData } from "./ClearData";
@@ -54,23 +54,21 @@ export function History(props: { openUrl: (url: string) => void }) {
     asked += 1;
   });
 
+  let list!: HTMLDivElement;
   const remove = (entry: HistoryEntry) =>
     void attempt("Couldn't remove that page", async () => {
       await call("history_delete", { id: entry.id });
+      const at = entries().findIndex((e) => e.id === entry.id);
+      const held = list.contains(document.activeElement);
       setEntries((old) => old.filter((e) => e.id !== entry.id));
+      // The keyboard goes on to the page that took its place.
+      if (!held) return;
+      const next = list.querySelectorAll<HTMLElement>("li > .ui-icon-button");
+      next[Math.min(at, next.length - 1)]?.focus();
     });
 
-  /** Entries under the day they belong to, in order. */
-  const days = () => {
-    const groups: { name: string; entries: HistoryEntry[] }[] = [];
-    for (const entry of entries()) {
-      const name = day(entry.visitedAt);
-      const last = groups.at(-1);
-      if (last?.name === name) last.entries.push(entry);
-      else groups.push({ name, entries: [entry] });
-    }
-    return groups;
-  };
+  /** The days there are, in order. By name, so that a row stays when another goes. */
+  const days = createMemo(() => [...new Set(entries().map((e) => day(e.visitedAt)))]);
 
   return (
     <>
@@ -92,37 +90,39 @@ export function History(props: { openUrl: (url: string) => void }) {
             : "No history yet. Pages you visit in tabs are listed here."}
         </p>
       </Show>
-      <For each={days()}>
-        {(group) => (
-          <section class="st-group se-day">
-            <h3>{group.name}</h3>
-            <ul>
-              <For each={group.entries}>
-                {(entry) => (
-                  <li>
-                    <time>{clock(entry.visitedAt)}</time>
-                    <button
-                      type="button"
-                      class="se-entry"
-                      title={entry.url}
-                      onClick={() => props.openUrl(entry.url)}
-                    >
-                      <span dir="auto">{entry.title || siteName(entry.url)}</span>
-                      <small>{siteName(entry.url)}</small>
-                    </button>
-                    <IconButton
-                      icon="close"
-                      size={14}
-                      label={`Remove ${entry.title || entry.url} from history`}
-                      onClick={() => remove(entry)}
-                    />
-                  </li>
-                )}
-              </For>
-            </ul>
-          </section>
-        )}
-      </For>
+      <div ref={list}>
+        <For each={days()}>
+          {(name) => (
+            <section class="st-group se-day">
+              <h3>{name}</h3>
+              <ul ref={rowsMove}>
+                <For each={entries().filter((e) => day(e.visitedAt) === name)}>
+                  {(entry) => (
+                    <li>
+                      <time>{clock(entry.visitedAt)}</time>
+                      <button
+                        type="button"
+                        class="se-entry"
+                        title={entry.url}
+                        onClick={() => props.openUrl(entry.url)}
+                      >
+                        <span dir="auto">{entry.title || siteName(entry.url)}</span>
+                        <small>{siteName(entry.url)}</small>
+                      </button>
+                      <IconButton
+                        icon="close"
+                        size={14}
+                        label={`Remove ${entry.title || entry.url} from history`}
+                        onClick={() => remove(entry)}
+                      />
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
+          )}
+        </For>
+      </div>
       <Show when={more()}>
         <div class="se-actions">
           <Button onClick={() => load(entries().length)}>Show older</Button>
