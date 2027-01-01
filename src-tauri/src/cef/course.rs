@@ -54,8 +54,9 @@ impl Course {
     /// Whether the page is now at the address that failed.
     pub fn fails(&self, code: i32) -> bool {
         // -3 is a load that something else replaced or stopped, and -338 is the empty page
-        // behind a server's password prompt.
-        let failed = !matches!(code, -3 | -338);
+        // behind a server's password prompt. -379 is a server that answered with an error
+        // and no body: Chromium calls that a failure, and the page is still that answer.
+        let failed = !matches!(code, -3 | -338 | -379);
         if failed {
             self.state().failed = Some(code);
         }
@@ -124,6 +125,13 @@ mod tests {
         course.begins();
         course.fails(-3);
         assert_eq!(course.ends(), Some(End::Stayed), "stopped");
+        course.begins();
+        course.fails(-379);
+        assert_eq!(
+            course.ends(),
+            Some(End::Stayed),
+            "an empty error answer is the page"
+        );
         course.begins();
         course.arrives();
         assert_eq!(course.ends(), Some(End::Loaded));
