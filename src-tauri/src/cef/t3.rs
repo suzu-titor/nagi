@@ -88,7 +88,7 @@ pub(super) fn prepare(builder: WebviewBuilder, app: &AppHandle) -> WebviewBuilde
     builder
         .browser_runtime_style(RuntimeStyle::Chrome)
         .allow_chrome_commands([ChromeCommandGroup::Document])
-        .devtools(cfg!(debug_assertions))
+        .devtools(true)
         .page_client(Arc::new(Build(app.clone())))
 }
 

@@ -691,7 +691,7 @@ pub(super) fn prepare(
     builder
         .browser_runtime_style(RuntimeStyle::Chrome)
         .allow_chrome_commands([ChromeCommandGroup::Document])
-        .devtools(cfg!(debug_assertions))
+        .devtools(true)
         .page_client(Arc::new(Page {
             app: app.clone(),
             id: t.id.clone(),

@@ -11,6 +11,7 @@ use crate::{
     site::{PermissionKind, Rule},
 };
 use std::sync::Arc;
+use tauri::Manager;
 use tauri_runtime_cef::{
     cef::{self, *},
     ChromeCommandGroup, PageAnswer, PageClient, PagePopup, PageRequest, RuntimeStyle,
@@ -61,11 +62,74 @@ pub(super) fn suspend(w: &Webview, app: &AppHandle, id: &str, instance: u64, wok
     });
 }
 
-/// Chromium shows an app's notifications itself and hears of the click itself.
-pub(super) fn clicked(_: &AppHandle, _: &str) -> Result<()> {
+/// Tells the page that the person chose its notice, so the site hears the click.
+pub(super) fn clicked(app: &AppHandle, id: &str) -> Result<()> {
+    let Some(page) = app.get_webview(&label(id)) else {
+        return Ok(());
+    };
+    view::run(&page, |browser| {
+        view::script(
+            browser,
+            "window.__nagiNoticeClick && window.__nagiNoticeClick()",
+        );
+    })?;
     Ok(())
 }
 pub(super) fn forget(_: &AppHandle, _: &str) {}
+
+/// The page's own Notification is replaced so Nagi can show it and hear the click.
+/// A request to this host never leaves the computer: `request` answers it.
+const NOTICE: &str = r#"(() => {
+  if (window.__nagiNotice) return;
+  window.__nagiNotice = true;
+  const Orig = window.Notification;
+  if (!Orig) return;
+  let last = null;
+  function Notice(title, options) {
+    const body = (options && options.body) || "";
+    last = this;
+    this.title = title;
+    this.close = () => {};
+    this.addEventListener = () => {};
+    const ask = "https://nagi-notice.invalid/show?title=" + encodeURIComponent(String(title))
+      + "&body=" + encodeURIComponent(String(body));
+    fetch(ask).catch(() => {});
+  }
+  Notice.permission = Orig.permission;
+  Notice.requestPermission = Orig.requestPermission.bind(Orig);
+  Notice.maxActions = Orig.maxActions;
+  window.Notification = Notice;
+  window.__nagiNoticeClick = () => {
+    if (last && typeof last.onclick === "function") last.onclick();
+  };
+})()"#;
+
+fn heard_notice(app: &AppHandle, id: &str, url: &str) {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return;
+    };
+    let mut title = String::new();
+    let mut text = String::new();
+    for (key, value) in parsed.query_pairs() {
+        if key == "title" {
+            title = value.chars().take(120).collect();
+        }
+        if key == "body" {
+            text = value.chars().take(200).collect();
+        }
+    }
+    let allowed = lock(&app.state::<SideApps>().entries)
+        .get(id)
+        .is_some_and(|e| e.notify);
+    if !allowed {
+        return;
+    }
+    let _ = app.emit_to(
+        UI_WEBVIEW,
+        "apps:notification",
+        json!({ "id": id, "title": title, "body": text }),
+    );
+}
 
 struct Side {
     app: AppHandle,
@@ -117,6 +181,19 @@ impl PageClient for Side {
             update(&app, &id, instance, |p| p.sounds(audible));
         });
         view::mute(browser, self.muted);
+        view::script(browser, NOTICE);
+    }
+    fn arrived(&self, browser: &cef::Browser, url: &str) {
+        if web_url(url).is_err() {
+            return;
+        }
+        view::whiten(browser);
+        self.course.arrives();
+        sound::arrived(browser);
+        view::script(browser, NOTICE);
+        if self.course.is_first() {
+            view::tell(browser, "", "Page.resetNavigationHistory", json!({}));
+        }
     }
     fn closed(&self, browser: &cef::Browser) {
         frames::forget(browser);
@@ -142,17 +219,6 @@ impl PageClient for Side {
     }
     fn before_frame(&self, browser: &cef::Browser, url: &str) {
         mist::before_frame(&self.app, &self.id, browser, url);
-    }
-    fn arrived(&self, browser: &cef::Browser, url: &str) {
-        if web_url(url).is_err() {
-            return;
-        }
-        view::whiten(browser);
-        self.course.arrives();
-        sound::arrived(browser);
-        if self.course.is_first() {
-            view::tell(browser, "", "Page.resetNavigationHistory", json!({}));
-        }
     }
     fn load_failed(&self, code: i32, _url: &str) {
         self.course.fails(code);
@@ -241,6 +307,10 @@ impl PageClient for Side {
         });
     }
     fn request(&self, asked: &PageRequest) -> PageAnswer {
+        if asked.url.starts_with("https://nagi-notice.invalid/") {
+            heard_notice(&self.app, &self.id, &asked.url);
+            return PageAnswer::Refuse;
+        }
         mist::request(&self.app, &self.id, asked)
     }
     fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
@@ -303,7 +373,8 @@ pub(super) fn prepare(
     builder
         .browser_runtime_style(RuntimeStyle::Chrome)
         .allow_chrome_commands([ChromeCommandGroup::Document])
-        .devtools(cfg!(debug_assertions))
+        .devtools(true)
+        .initialization_script(NOTICE)
         .page_client(Arc::new(Side {
             app: app.clone(),
             id: id.to_owned(),
