@@ -1,6 +1,7 @@
 // The tree a screen reader reads, IME composition, and picture-in-picture.
 import assert from "node:assert/strict";
 import { until } from "./app.mjs";
+import { CHROMIUM } from "./engine.mjs";
 import { paritySite } from "./parity-site.mjs";
 import { part } from "./part.mjs";
 
@@ -78,6 +79,8 @@ part("parity input", async ({ run, ui, step }) => {
       await ui.go(site.at("/tree"));
       await ui.page().getByRole("button", { name: "More", exact: true }).click();
       await ui.page().getByRole("menuitem", { name: "Developer tools" }).click();
+      // WebView2 opens its tools in a window of their own, which this driver does not list.
+      if (!CHROMIUM) return;
       await until(async () => {
         const pages = await run.app.pagesNow();
         return pages.some((p) => /devtools/i.test(p.url()));
