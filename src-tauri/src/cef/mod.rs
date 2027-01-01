@@ -73,9 +73,9 @@ static OPENED: Mutex<Option<(Users, PathBuf)>> = Mutex::new(None);
 fn windows_motion() -> Option<&'static str> {
     #[cfg(windows)]
     {
-        use windows::Win32::{
-            Foundation::BOOL,
-            UI::WindowsAndMessaging::{
+        use windows::{
+            core::BOOL,
+            Win32::UI::WindowsAndMessaging::{
                 SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
                 SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
             },
