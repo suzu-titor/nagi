@@ -229,6 +229,25 @@ describe("opening and moving around", () => {
     expect(screen.getByRole("checkbox", { name: "Keep running" })).toBeTruthy();
   });
 
+  it("follows a button in a row that was found to where it leads", async () => {
+    start();
+    openSettings("general");
+    for (const [words, button, page] of [
+      ["downloads", "Show downloads", "Downloads"],
+      ["bookmarks", "Show bookmarks", "Bookmarks"],
+      ["history", "Show history", "History"],
+    ] as const) {
+      fireEvent.input(searchField(), { target: { value: words } });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: button }).closest("[data-hit]")).toBeTruthy(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      expect(screen.getByRole("heading", { name: page, level: 2 })).toBeTruthy();
+      expect((searchField() as HTMLInputElement).value).toBe("");
+      expect(screen.queryByRole("button", { name: button })).toBeNull();
+    }
+  });
+
   it("says when nothing matches, and Escape clears the search before closing", () => {
     start();
     openSettings("general");

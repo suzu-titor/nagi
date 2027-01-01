@@ -75,8 +75,19 @@ function Surface(props: { place: Place; openUrl: (url: string) => void }) {
     setQuery("");
     setNavOpen(false);
     openSettings(category);
-    column.parentElement?.scrollTo?.({ top: 0 });
   };
+
+  // A button in a row that was found leads somewhere else, and the search would hide that place.
+  createEffect(
+    on(
+      () => props.place,
+      () => {
+        setQuery("");
+        column.parentElement?.scrollTo?.({ top: 0 });
+      },
+      { defer: true },
+    ),
+  );
 
   /** The view it was opened at, from which Escape leads back to the window and not to its category. */
   let cameTo = untrack(() => props.place.view);
