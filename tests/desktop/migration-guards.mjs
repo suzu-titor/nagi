@@ -52,6 +52,7 @@ async function runGuardCase(t, name, seed, expectedStatus) {
     assert.equal(report.status, expectedStatus);
     assert.equal(report.cookiesWritten, 0);
     assert.deepEqual(report.localStorageProfiles, []);
+    assert.equal(report.noticeShown, true, "user was told in plain words");
   } finally {
     await app.close();
   }

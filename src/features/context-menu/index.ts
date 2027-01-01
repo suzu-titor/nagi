@@ -85,7 +85,12 @@ async function onPage(
             addPassage(words, id);
           }
         : undefined,
-    incognito: link ? () => newIncognito(link) : undefined,
+    incognito: link
+      ? () => {
+          away = true;
+          newIncognito(link);
+        }
+      : undefined,
   });
   if (!pane || rows.length === 0) return answer();
   if (asked.still) setPageStill({ id, src: asked.still });
