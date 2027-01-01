@@ -211,7 +211,7 @@ jobs:
         run: |
           # The runner's own console would lie over Nagi, and be given what is dropped there.
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
+          $settings = node -e "import('./tests/desktop/engine.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
           New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
@@ -261,7 +261,7 @@ jobs:
         run: |
           # The runner's own console would lie over Nagi, and be given what is dropped there.
           (New-Object -ComObject Shell.Application).MinimizeAll()
-          $settings = node -e "import('./tests/desktop/app.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
+          $settings = node -e "import('./tests/desktop/engine.mjs').then((m) => console.log(m.BROWSER_ARGUMENTS))"
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
           New-ItemProperty $policy -Name nagi.exe -Value $settings -Force | Out-Null
