@@ -326,8 +326,7 @@ fn decrypt_aes_gcm(key: &[u8], blob: &[u8]) -> Option<Vec<u8>> {
             .copied()
             .chain(std::iter::once(0))
             .collect();
-        let mode_bytes =
-            std::slice::from_raw_parts(mode.as_ptr().cast::<u8>(), mode.len() * 2);
+        let mode_bytes = std::slice::from_raw_parts(mode.as_ptr().cast::<u8>(), mode.len() * 2);
         let prop_ok =
             BCryptSetProperty(BCRYPT_HANDLE(alg.0), BCRYPT_CHAINING_MODE, mode_bytes, 0).is_ok();
         if !prop_ok {
@@ -631,10 +630,9 @@ pub(crate) fn before_cef(data: &Path) {
     if marker.exists() {
         // If a previous first launch closed before staged cookies/permissions were written,
         // retry only that phase from the untouched WebView2 copy.
-        if let Ok(existing) = fs::read(&marker)
+        if let Some(existing) = fs::read(&marker)
             .ok()
             .and_then(|b| serde_json::from_slice::<Report>(&b).ok())
-            .ok_or(())
         {
             if !existing.cookies_applied
                 && matches!(existing.status.as_str(), "migrated" | "partial")
@@ -873,7 +871,10 @@ fn cdp_cookie_param(c: &PendingCookie) -> Value {
         } else {
             String::new()
         };
-        obj.insert("url".into(), json!(format!("{scheme}://{}{port}/", c.host_key)));
+        obj.insert(
+            "url".into(),
+            json!(format!("{scheme}://{}{port}/", c.host_key)),
+        );
     }
     if let Some(expires) = c.expires_sec {
         obj.insert("expires".into(), json!(expires));
@@ -897,7 +898,11 @@ pub(crate) fn apply_if_pending(app: &AppHandle) {
     if !HAS_PENDING.load(Ordering::Acquire) {
         return;
     }
-    let Some(mut pending) = PENDING.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+    let Some(mut pending) = PENDING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    else {
         HAS_PENDING.store(false, Ordering::Release);
         return;
     };
@@ -1028,12 +1033,16 @@ mod tests {
 
         before_cef(dir.path());
 
-        let report: Report = serde_json::from_slice(
-            &fs::read(dir.path().join("chromium").join(MARKER)).unwrap(),
-        )
-        .unwrap();
+        let report: Report =
+            serde_json::from_slice(&fs::read(dir.path().join("chromium").join(MARKER)).unwrap())
+                .unwrap();
         assert_eq!(report.status, "skipped_newer");
-        assert!(!dir.path().join("chromium").join("pages").join("Local Storage").exists());
+        assert!(!dir
+            .path()
+            .join("chromium")
+            .join("pages")
+            .join("Local Storage")
+            .exists());
         assert_eq!(fs::read(ls.join("MANIFEST-000001")).unwrap(), b"newer-data");
     }
 
@@ -1047,10 +1056,9 @@ mod tests {
 
         before_cef(dir.path());
 
-        let report: Report = serde_json::from_slice(
-            &fs::read(dir.path().join("chromium").join(MARKER)).unwrap(),
-        )
-        .unwrap();
+        let report: Report =
+            serde_json::from_slice(&fs::read(dir.path().join("chromium").join(MARKER)).unwrap())
+                .unwrap();
         assert_eq!(report.status, "skipped_damaged");
         assert_eq!(
             fs::read(eb.join("Default").join("Preferences")).unwrap(),
