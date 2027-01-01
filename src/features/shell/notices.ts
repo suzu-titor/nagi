@@ -9,6 +9,7 @@ import { call, on } from "../../lib/ipc";
 import { elsewhere } from "../../lib/windows";
 import { dismissKey, showToast } from "../../ui";
 import { conversationInSight, focusComposer, openThread } from "../conversation";
+import { isLookingUp } from "../conversation/lookup";
 import { shell } from "../conversation/page";
 import { handoffs } from "../handoff/state";
 import { closeSettings, settingsOpen } from "../settings/state";
@@ -175,6 +176,8 @@ export function useNotices(actions: Pick<ShellActions, "openWorkspace">): void {
   };
 
   const look = async () => {
+    // It is about to be asked again with what Nagi finds, and that is its end.
+    for (const id of ended) if (isLookingUp(id)) ended.delete(id);
     const news = newsOf(await everyThread(), ended, asking);
     if (!settings()?.ai.notices) return;
     const away = !nagiInFront();

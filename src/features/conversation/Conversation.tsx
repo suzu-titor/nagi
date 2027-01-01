@@ -98,10 +98,10 @@ export function Conversation(props: ConversationProps) {
   const [finding, setFinding] = createSignal(false);
   const [currentIndex, setCurrentIndex] = createSignal(0);
 
-  // Sliding window for long Build conversations (300+ turns / 5,000+ steps).
+  // Only a part of a long conversation is drawn, and it moves along with the reading.
   const heights = new Map<string, number>();
   const [windowStart, setWindowStart] = createSignal(0);
-  const windowed = () => inBuild && runs().length > WINDOW_THRESHOLD;
+  const windowed = () => runs().length > WINDOW_THRESHOLD;
   const startIdx = () =>
     windowed() ? Math.max(0, Math.min(windowStart(), runs().length - WINDOW_SIZE)) : 0;
   const endIdx = () =>
@@ -125,7 +125,7 @@ export function Conversation(props: ConversationProps) {
     if (!scroller) return;
     for (const el of scroller.querySelectorAll<HTMLElement>(".cv-run[data-run-id]")) {
       const id = el.dataset.runId;
-      if (id && el.offsetHeight > 0) heights.set(id, el.offsetHeight + 32);
+      if (id && el.offsetHeight > 0) heights.set(id, el.offsetHeight + (inBuild ? 32 : 40));
     }
   };
 
@@ -134,7 +134,7 @@ export function Conversation(props: ConversationProps) {
     on(
       () => [threadId(), runs().length] as const,
       ([, len]) => {
-        if (len > WINDOW_THRESHOLD && inBuild) {
+        if (len > WINDOW_THRESHOLD) {
           if (following || startIdx() + WINDOW_SIZE > len) {
             setWindowStart(Math.max(0, len - WINDOW_SIZE));
           }
@@ -392,7 +392,7 @@ export function Conversation(props: ConversationProps) {
           const left = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
           following = Math.abs(scroller.scrollTop - placed) < 2 || (!answer() && left < NEAR_END);
           if (following || left < NEAR_END) setBehind(false);
-          if (inBuild) syncWindowOnScroll();
+          if (inBuild || windowed()) syncWindowOnScroll();
         }}
       >
         <div class="cv-column" ref={(el) => watcher.observe(el)}>
@@ -439,6 +439,8 @@ export function Conversation(props: ConversationProps) {
                     nameOf={nameOf}
                     surface={props}
                     last={runs().at(-1)?.id === run.id}
+                    before={runs()[at() - 1]}
+                    next={runs()[at() + 1]}
                     build={inBuild}
                     onOpenFile={inBuild ? openBuildFile : undefined}
                     onOpenDiff={inBuild ? openBuildDiff : undefined}

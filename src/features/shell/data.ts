@@ -110,12 +110,16 @@ export function removeSite(
   options?: { message?: string; onUndo?: () => void },
 ): void {
   const before = settings()?.[list] ?? [];
+  const at = before.findIndex((s) => s.id === site.id);
   void saveSettings({ [list]: before.filter((s) => s.id !== site.id) });
   showToast(options?.message ?? `Removed ${site.title}`, {
     action: {
       label: "Undo",
       run: () => {
-        void saveSettings({ [list]: before });
+        // Only this one goes back. Others may have been added since.
+        const now = settings()?.[list] ?? [];
+        if (at >= 0 && !now.some((s) => s.id === site.id))
+          void saveSettings({ [list]: [...now.slice(0, at), site, ...now.slice(at)] });
         options?.onUndo?.();
       },
     },

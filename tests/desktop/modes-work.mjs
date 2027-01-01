@@ -96,7 +96,7 @@ part("modes-work", async ({ run, docs, ui, step }) => {
     await mark("Internet").click();
     await open("Internet").waitFor();
     await theme("dark");
-    await run.close();
+    await run.close({ anyway: true });
     await run.start();
     await page()
       .getByRole("list", { name: "Modes" })

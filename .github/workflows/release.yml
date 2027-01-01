@@ -73,6 +73,36 @@ jobs:
           name: nagi-${{ inputs.version }}-${{ inputs.trial && 'trial' || 'release' }}
           path: release-files/
           if-no-files-found: error
+      # To try beside an installed Nagi: nothing to install, and with data of its own.
+      - if: inputs.trial
+        name: Put a copy together that runs from its folder
+        run: |
+          $folder = "try/Nagi $env:VERSION trial"
+          New-Item -ItemType Directory $folder | Out-Null
+          Copy-Item src-tauri/target/release/nagi.exe $folder
+          Copy-Item -Recurse src-tauri/t3code "$folder/t3code"
+          $start = '@echo off', 'set "NAGI_DATA_DIR=%~dp0data"', 'start "" "%~dp0nagi.exe"'
+          Set-Content "$folder/Start Nagi trial.cmd" $start -Encoding ascii
+          & "$folder/Start Nagi trial.cmd"
+          $until = (Get-Date).AddSeconds(60)
+          while (-not (Test-Path "$folder/data/nagi.db")) {
+            if ((Get-Date) -gt $until) { throw 'The copy did not start with data of its own.' }
+            Start-Sleep 1
+          }
+          Start-Sleep 5
+          Stop-Process -Name nagi -Force
+          $until = (Get-Date).AddSeconds(60)
+          while (Test-Path "$folder/data") {
+            if ((Get-Date) -gt $until) { throw 'Its data could not be taken away again.' }
+            Remove-Item -Recurse -Force "$folder/data" -ErrorAction Ignore
+            Start-Sleep 1
+          }
+      - if: inputs.trial
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nagi-${{ inputs.version }}-to-try
+          path: try/
+          if-no-files-found: error
 
   provenance:
     needs: build

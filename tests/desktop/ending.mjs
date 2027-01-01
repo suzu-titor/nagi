@@ -1,8 +1,9 @@
 // Nothing that Nagi started outlives it: not its web views, not an assistant in the middle of an
 // answer, whether Nagi is closed, its interface has crashed or it is killed. SIMULATED assistant.
 import assert from "node:assert/strict";
+import { basename } from "node:path";
 import { powershell, until } from "./app.mjs";
-import { CHROMIUM } from "./engine.mjs";
+import { CHROMIUM, exe } from "./engine.mjs";
 import { part } from "./part.mjs";
 import { alive } from "./suite.mjs";
 
@@ -47,7 +48,7 @@ part("ending", async ({ run, docs, ui, step }) => {
     assert.ok(alive(pid));
     const all = await below(run.app.pid);
     assert.ok(all.some(({ id }) => id === pid));
-    assert.ok(all.some(({ name }) => name === (CHROMIUM ? "nagi.exe" : "msedgewebview2.exe")));
+    assert.ok(all.some(({ name }) => name === (CHROMIUM ? basename(exe) : "msedgewebview2.exe")));
     return all;
   };
   const gone = async (all) => {
@@ -66,7 +67,7 @@ part("ending", async ({ run, docs, ui, step }) => {
   await step("nothing goes on after closing in the middle of an answer", async () => {
     await begin(true);
     const all = await busy();
-    assert.equal(await run.close(), 0);
+    assert.equal(await run.close({ anyway: true }), 0);
     await gone(all);
   });
 
@@ -76,8 +77,13 @@ part("ending", async ({ run, docs, ui, step }) => {
     const agents = run.agent("run").length;
     await run.app.crashInterface();
     assert.equal(run.agent("run").length, agents);
-    const after = await below(run.app.pid);
-    assert.ok(after.length <= all.length + 2, `${all.length} processes, then ${after.length}`);
+    // Those of the interface that crashed can still be leaving. What was started twice would stay.
+    let after;
+    await until(async () => {
+      after = await below(run.app.pid);
+      if (after.length > all.length + 2) throw new Error(`${all.length}, then ${after.length}`);
+      return true;
+    }, "no more processes than before");
     await run.kill();
     await gone([...all, ...after]);
   });

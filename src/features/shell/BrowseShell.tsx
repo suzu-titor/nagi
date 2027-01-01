@@ -1,4 +1,14 @@
-import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
+import {
+  createComputed,
+  createEffect,
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  Show,
+} from "solid-js";
 import { runtime, saveSession, session, setSession, settings, tabs } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { type Side, sidebarSide } from "../../lib/prefs/frame";
@@ -20,24 +30,23 @@ import {
   useAppear,
 } from "../../ui";
 import { apps, panel, setShown } from "../apps";
-import { openFind } from "../browser/find";
 import { isUp } from "../browser/places";
-import { paperItems } from "../browser/trail";
-import { zoomed, zoomOf, zoomPage } from "../browser/zoom";
 import { threadId } from "../conversation";
 import { incognitoItem } from "../incognito/open";
-import { NewTab } from "../newtab";
 import { managerName, openManager } from "../passwords/manager";
 import { Player } from "../player/Player";
 import { openSettings } from "../settings/state";
 import { userMenu } from "../users/state";
 import { ModeSwitch, modeItems } from "../windows/ModeSwitch";
+import { BrowserView } from "./BrowserView";
 import type { ShellController } from "./controller";
 import { attempt, patchPanels, saveSection } from "./data";
 import { EdgeRail } from "./EdgeRail";
+import { giveBack } from "./give-back";
 import { LAYOUTS } from "./layouts";
 import { noteItem } from "./NoteButton";
 import { goToLayout, previewProposal, showPage } from "./navigate";
+import { pageTools } from "./page-tools";
 import {
   canSplit,
   clampSize,
@@ -54,9 +63,8 @@ import { Keep, useSize } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { keysOf } from "./shortcuts";
 import { NEW_TAB } from "./sites";
-import { TabStrip } from "./TabStrip";
 import { TalkHead } from "./TalkHead";
-import { Toolbar } from "./Toolbar";
+import type { Bar } from "./Toolbar";
 import { tabTitle } from "./tab-title";
 import type { ShellPanes } from "./types";
 import {
@@ -73,6 +81,7 @@ import {
   setNarrowPane,
   setPanelOpen,
   setPeek,
+  setSplitSeen,
   showNotebook,
   studying,
   uncoverPage,
@@ -212,9 +221,21 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       saveSession();
     }
   });
-  createEffect(() => {
+  createComputed(() => {
+    setSplitSeen(showSplit());
     if (props.shown && !showSplit()) setFocusedSide("main");
   });
+
+  // One that was out in Build stays out here, if this window has it at all.
+  createEffect(() => {
+    if (props.shown && !compact()) setPeek(null);
+  });
+
+  /**
+   * Something was chosen in the sidebar that hides itself. Under the pointer it stays, for the
+   * next choice, and leaves with the pointer. Chosen with the keyboard, it makes way.
+   */
+  const picked = () => setPeek(body?.querySelector(".sh-edge:hover") ? "pointer" : null);
 
   const closeSplit = () => {
     setSession("splitTabId", null);
@@ -274,8 +295,12 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
   const focusPage = () => {
     const id = pageId();
     const region = () => body.querySelector<HTMLElement>('[data-region="document"]');
-    if (id) void call("browser_focus", { id }).catch(() => region()?.focus());
-    else requestAnimationFrame(() => region()?.focus());
+    if (id && isUp(id)) void call("browser_focus", { id }).catch(() => region()?.focus());
+    else if (id) {
+      // The palette or a menu has only just gone, and the page is not back yet.
+      region()?.focus();
+      void giveBack(id);
+    } else requestAnimationFrame(() => region()?.focus());
   };
   const onPanelKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
@@ -283,31 +308,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     e.preventDefault();
     closePanel("agent");
     focusPage();
-  };
-
-  /** What can be done with the page on screen, if there is one. */
-  const pageTools = (): MenuItem[] => {
-    const id = pageId();
-    if (!id) return [];
-    return [
-      "separator",
-      {
-        label: "Find in page",
-        icon: "search",
-        hint: keysOf("find"),
-        onSelect: () => openFind(id),
-      },
-      ...paperItems(id),
-      { heading: `Zoom, ${zoomOf(id)}` },
-      { label: "Zoom in", hint: keysOf("zoomIn"), onSelect: () => zoomPage("in", id) },
-      { label: "Zoom out", hint: keysOf("zoomOut"), onSelect: () => zoomPage("out", id) },
-      {
-        label: "Reset zoom",
-        hint: keysOf("zoomReset"),
-        disabled: !zoomed(id),
-        onSelect: () => zoomPage("reset", id),
-      },
-    ];
   };
 
   /** Browse, Research and Build, and what the one on screen can do about its window. */
@@ -338,7 +338,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       noteItem(),
       incognitoItem(),
       { label: "Reopen closed tab", hint: keysOf("reopenTab"), onSelect: props.shell.reopenTab },
-      ...pageTools(),
+      ...pageTools(pageId()),
       "separator",
       {
         label: "Bookmarks",
@@ -361,7 +361,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
             {
               label: apps().shown ? "Hide app rail" : "Show app rail",
               icon: "rail" as const,
-              hint: "Ctrl+Alt+0",
+              hint: keysOf("appRail"),
               onSelect: () => setShown(!apps().shown),
             },
             ...userMenu(),
@@ -370,29 +370,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
       { label: "Settings", icon: "settings", onSelect: props.shell.openSettings },
     ];
     openMenu(e.currentTarget, "More", items, "end");
-  };
-
-  const BrowserView = (p: { id: string | null }) => {
-    const web = () => {
-      const url = p.id && (runtime[p.id]?.url ?? tabs.find((t) => t.id === p.id)?.url);
-      return !!url && url !== NEW_TAB;
-    };
-    /** A new tab page stays until the page that was opened from it can be seen. */
-    const view = createMemo<{ id: string | null; web: boolean; stays: boolean }>((was) => {
-      const [id, on] = [p.id, web()];
-      const from = was?.id === id && (!was.web || was.stays);
-      return { id, web: on, stays: on && !!id && from && !isUp(id) && !runtime[id]?.error };
-    });
-    return (
-      <>
-        <Show when={!view().web || view().stays}>
-          <NewTab shell={props.shell} tabId={p.id} />
-        </Show>
-        <Show when={view().web}>
-          <props.panes.browser tabId={p.id as string} />
-        </Show>
-      </>
-    );
   };
 
   const Half = (p: { side: "main" | "side" }) => {
@@ -436,7 +413,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               title="Use the toolbar with this page"
               onClick={() => setFocusedSide(p.side)}
             >
-              <Show when={shownTab()}>{(t) => tabTitle(t())}</Show>
+              <Show when={shownTab()}>{(t) => <>{tabTitle(t())}</>}</Show>
             </button>
             <Show when={p.side === "side"}>
               <IconButton
@@ -465,7 +442,7 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
         <div class="sh-half-body">
           {/* Native surfaces leave the page when hidden. */}
           <Show when={showDocument() && !studying()}>
-            <BrowserView id={id()} />
+            <BrowserView id={id()} shell={props.shell} pane={props.panes.browser} />
           </Show>
         </div>
       </section>
@@ -544,31 +521,33 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
     { value: "agent", label: "Ask Nagi", icon: "agent" },
   ];
 
+  const bar: Bar = {
+    get narrow() {
+      return narrow();
+    },
+    get railOpen() {
+      return compact() ? peek() !== null : railOpen();
+    },
+    get splitOn() {
+      return splitOn();
+    },
+    get askOpen() {
+      return visible("agent");
+    },
+    get notebookOpen() {
+      return visible("notebook");
+    },
+    onSplit: () => void toggleSplit(),
+    onNotebook: () => togglePanel("notebook"),
+    onAsk: toggleAsk,
+    onMore: more,
+  };
+  createRenderEffect(() => {
+    if (props.shown) props.shell.setBar(bar);
+  });
+
   return (
     <>
-      <Show when={props.shown}>
-        <Toolbar
-          shell={props.shell}
-          narrow={narrow()}
-          railOpen={compact() ? peek() !== null : railOpen()}
-          splitOn={splitOn()}
-          askOpen={visible("agent")}
-          notebookOpen={visible("notebook")}
-          onSplit={() => void toggleSplit()}
-          onNotebook={() => togglePanel("notebook")}
-          onAsk={toggleAsk}
-          onMore={more}
-        />
-      </Show>
-      <Show when={props.shown && tabsAbove()}>
-        <TabStrip
-          onSelect={props.shell.selectTab}
-          onNewTab={() => void props.shell.newTab()}
-          onTrust={props.shell.askTrust}
-          actions={props.shell.actions}
-        />
-      </Show>
-
       {/* A research desk can take this body's place. */}
       <div class="sh-body" ref={body}>
         <Show when={props.shown && compact()}>
@@ -578,15 +557,15 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               tabsAbove={tabsAbove()}
               actions={props.shell.actions}
               onSelectTab={(id) => {
-                setPeek(null);
+                picked();
                 props.shell.selectTab(id);
               }}
               onNewTab={() => {
-                setPeek(null);
+                picked();
                 void props.shell.newTab();
               }}
               onOpenSite={(site) => {
-                setPeek(null);
+                picked();
                 props.shell.openSite(site);
               }}
               onTrust={props.shell.askTrust}
@@ -666,7 +645,6 @@ export function BrowseShell(props: { shell: ShellController; panes: ShellPanes; 
               <Show when={name === "agent" && visible("agent")}>
                 <TalkHead
                   shell={props.shell}
-                  narrow={narrow()}
                   onClose={narrow() ? undefined : () => closePanel("agent")}
                 />
               </Show>

@@ -71,7 +71,7 @@ export function Sky(props: {
 
   /** What is there now stays on top for a moment and fades. */
   const dissolve = (canvas: HTMLCanvasElement) => {
-    if (!canvas.width || typeof canvas.animate !== "function" || !seen) return;
+    if (!canvas.width || typeof canvas.animate !== "function" || !seen || reducedMotion()) return;
     const old = canvas.cloneNode() as HTMLCanvasElement;
     stillInk(old)?.drawImage(canvas, 0, 0);
     canvas.after(old);
@@ -104,7 +104,7 @@ export function Sky(props: {
       const first = before === undefined;
       const jump = before !== undefined && !near(before, now);
       before = now;
-      if (jump) {
+      if (jump && !reducedMotion()) {
         const old = wash.cloneNode() as HTMLDivElement;
         old.style.background = wash.style.background;
         wash.after(old);

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { tabs, workspace, workspaces } from "../../lib/app-state";
 import { IconButton, leave, play } from "../../ui";
 import { isOnScreen } from "../browser/on-screen";
@@ -28,12 +28,21 @@ export function Player(props: { actions: ShellActions; onSelectTab: (id: string)
   };
   return (
     <Show when={away()}>
-      <Card actions={props.actions} onSelectTab={props.onSelectTab} />
+      <Card
+        actions={props.actions}
+        onSelectTab={props.onSelectTab}
+        // When the place it stands in goes, it goes with that and not by itself.
+        alone={() => !untrack(away)}
+      />
     </Show>
   );
 }
 
-function Card(props: { actions: ShellActions; onSelectTab: (id: string) => void }) {
+function Card(props: {
+  actions: ShellActions;
+  onSelectTab: (id: string) => void;
+  alone: () => boolean;
+}) {
   // The last one stays while the card leaves.
   const [shown, setShown] = createSignal(now());
   createEffect(() => {
@@ -80,7 +89,7 @@ function Card(props: { actions: ShellActions; onSelectTab: (id: string) => void 
   };
 
   let card!: HTMLElement;
-  onCleanup(() => leave(card, AWAY));
+  onCleanup(() => props.alone() && leave(card, AWAY));
   return (
     <section
       ref={(el) => {

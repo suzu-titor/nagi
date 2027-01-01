@@ -6,9 +6,11 @@ use crate::{
 };
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::{
-    path::{Path, PathBuf},
-    sync::mpsc,
+    collections::HashMap,
+    sync::{mpsc, LazyLock, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, State};
@@ -78,7 +80,6 @@ pub struct Download {
 fn read_row(row: &Row<'_>) -> rusqlite::Result<Download> {
     let path: String = row.get(3)?;
     let state = DownloadState::parse(&row.get::<_, String>(7)?);
-    let file_exists = Path::new(&path).is_file();
     Ok(Download {
         id: row.get(0)?,
         url: row.get(1)?,
@@ -92,8 +93,15 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Download> {
         error: row.get(9)?,
         started_at: row.get(10)?,
         ended_at: row.get(11)?,
-        file_exists,
+        file_exists: false,
     })
+}
+
+/// Looks whether the file is still there, which only matters once it is done. Never while the
+/// store is held: a folder on a network that does not answer takes seconds.
+fn look_for(mut dl: Download) -> Download {
+    dl.file_exists = !dl.state.is_active() && Path::new(&dl.path).is_file();
+    dl
 }
 
 fn missing() -> AppError {
@@ -111,6 +119,11 @@ pub fn recover(store: &Store) -> Result<()> {
              ended_at = COALESCE(ended_at, ?1)
          WHERE state IN ('in_progress', 'paused')",
         [now],
+    )?;
+    // Going on with one needs WebView2's own hold of it, which ended with the last run.
+    store.conn().execute(
+        "UPDATE downloads SET can_resume = 0 WHERE can_resume != 0",
+        [],
     )?;
     Ok(())
 }
@@ -158,7 +171,7 @@ pub fn update_record(
              state = ?4,
              can_resume = ?5,
              error = ?6,
-             ended_at = COALESCE(?7, ended_at)
+             ended_at = ?7
          WHERE id = ?1",
         params![
             id,
@@ -173,7 +186,7 @@ pub fn update_record(
     if changed == 0 {
         return Ok(None);
     }
-    Ok(conn
+    let found = conn
         .query_row(
             "SELECT id, url, file_name, path, mime_type, bytes_received, total_bytes,
                     state, can_resume, error, started_at, ended_at
@@ -181,7 +194,9 @@ pub fn update_record(
             [id],
             read_row,
         )
-        .optional()?)
+        .optional()?;
+    drop(conn);
+    Ok(found.map(look_for))
 }
 
 pub fn list_all(store: &Store) -> Result<Vec<Download>> {
@@ -195,11 +210,13 @@ pub fn list_all(store: &Store) -> Result<Vec<Download>> {
     let rows = stmt
         .query_map([], read_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
+    drop(stmt);
+    drop(conn);
+    Ok(rows.into_iter().map(look_for).collect())
 }
 
 pub fn get_one(store: &Store, id: &str) -> Result<Download> {
-    store
+    let found = store
         .conn()
         .query_row(
             "SELECT id, url, file_name, path, mime_type, bytes_received, total_bytes,
@@ -208,35 +225,41 @@ pub fn get_one(store: &Store, id: &str) -> Result<Download> {
             [id],
             read_row,
         )
-        .optional()?
-        .ok_or_else(missing)
+        .optional()?;
+    found.map(look_for).ok_or_else(missing)
 }
 
 pub fn remove_one(store: &Store, id: &str) -> Result<()> {
-    let dl = get_one(store, id)?;
-    if dl.state.is_active() {
+    let conn = store.conn();
+    let state: Option<String> = conn
+        .query_row("SELECT state FROM downloads WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    if DownloadState::parse(&state.ok_or_else(missing)?).is_active() {
         return Err(AppError::Invalid(
             "Cancel this download before removing it from the list.".into(),
         ));
     }
-    store
-        .conn()
-        .execute("DELETE FROM downloads WHERE id = ?1", [id])?;
+    conn.execute("DELETE FROM downloads WHERE id = ?1", [id])?;
     Ok(())
 }
 
-/// Clears finished download rows from the list without deleting files on disk.
-pub fn clear_list(store: &Store, since: Option<i64>) -> Result<usize> {
-    let deleted = match since {
-        Some(ts) => store.conn().execute(
-            "DELETE FROM downloads WHERE state NOT IN ('in_progress', 'paused') AND started_at >= ?1",
-            [ts],
-        )?,
-        None => store
-            .conn()
-            .execute("DELETE FROM downloads WHERE state NOT IN ('in_progress', 'paused')", [])?,
-    };
-    Ok(deleted)
+/// Clears finished download rows from the list without deleting files on disk. Returns their ids.
+pub fn clear_list(store: &Store, since: Option<i64>) -> Result<Vec<String>> {
+    let conn = store.conn();
+    let mut rows = conn.prepare(
+        "DELETE FROM downloads
+         WHERE state NOT IN ('in_progress', 'paused') AND started_at >= ?1 RETURNING id",
+    )?;
+    let gone = rows.query_map([since.unwrap_or(i64::MIN)], |r| r.get(0))?;
+    Ok(gone.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The whole list, with what is still coming in, for when Nagi ends and leaves nothing behind.
+pub fn clear_all(store: &Store) -> Result<()> {
+    store.conn().execute("DELETE FROM downloads", [])?;
+    Ok(())
 }
 
 /// Sanitizes an untrusted filename from a server or WebView2 into a safe Windows filename.
@@ -277,9 +300,13 @@ pub fn sanitize_filename(raw: &str) -> String {
 
 /// Picks a non-colliding path in `dir` (`name.ext`, `name (1).ext`, ...).
 pub fn unique_target_path(dir: &Path, file_name: &str) -> PathBuf {
+    free_target_path(dir, file_name, Path::exists)
+}
+
+fn free_target_path(dir: &Path, file_name: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
     let safe = sanitize_filename(file_name);
     let candidate = dir.join(&safe);
-    if !candidate.exists() {
+    if !taken(&candidate) {
         return candidate;
     }
     let (stem, ext) = match safe.rsplit_once('.') {
@@ -292,7 +319,7 @@ pub fn unique_target_path(dir: &Path, file_name: &str) -> PathBuf {
             None => format!("{stem} ({n})"),
         };
         let next = dir.join(name);
-        if !next.exists() {
+        if !taken(&next) {
             return next;
         }
     }
@@ -336,6 +363,102 @@ pub fn resolve_download_dir(configured: Option<&str>) -> Result<PathBuf> {
     Ok(fallback)
 }
 
+/// The names given out lately. A file is only there once its first bytes are, and two downloads
+/// that begin together must not get the same one.
+#[cfg(windows)]
+static GIVEN: LazyLock<Mutex<Vec<(PathBuf, Instant)>>> = LazyLock::new(Mutex::default);
+#[cfg(windows)]
+const GIVEN_FOR: Duration = Duration::from_secs(120);
+
+/// A path in `dir` that no file and no other download has.
+#[cfg(windows)]
+fn claim_target_path(dir: &Path, file_name: &str) -> PathBuf {
+    let mut given = GIVEN.lock().unwrap_or_else(|e| e.into_inner());
+    given.retain(|(_, at)| at.elapsed() < GIVEN_FOR);
+    let taken = |path: &Path| path.exists() || given.iter().any(|(one, _)| one == path);
+    let target = free_target_path(dir, file_name, taken);
+    given.push((target.clone(), Instant::now()));
+    target
+}
+
+/// Which page each download that is under way came from, by the label of its view. WebView2 ends a
+/// download with its page and says nothing about it, so such a page has to stay.
+#[cfg(windows)]
+static OWNERS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+#[cfg(windows)]
+fn owners() -> MutexGuard<'static, HashMap<String, String>> {
+    OWNERS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether closing this page would end a download.
+pub(crate) fn holds(label: &str) -> bool {
+    #[cfg(windows)]
+    return owners().values().any(|owner| owner == label);
+    #[cfg(not(windows))]
+    {
+        let _ = label;
+        false
+    }
+}
+
+/// A download is over, and with the last one a page that only stayed for it may go.
+#[cfg(windows)]
+fn release(app: &AppHandle, id: &str) {
+    let owner = owners().remove(id);
+    if let Some(label) = owner.filter(|label| !holds(label)) {
+        crate::browser::downloads_over(app, label);
+    }
+}
+
+/// The page is gone, and what it was still downloading went with it.
+pub(crate) fn lost(app: &AppHandle, label: &str) {
+    #[cfg(windows)]
+    platform::lost(app, label.to_owned());
+    #[cfg(not(windows))]
+    let _ = (app, label);
+}
+
+/// Writes down that a download under way is over, when WebView2 does not say so itself.
+#[cfg(any(windows, test))]
+fn end_record(
+    store: &Store,
+    id: &str,
+    state: DownloadState,
+    error: Option<&str>,
+) -> Result<Option<Download>> {
+    let changed = store.conn().execute(
+        "UPDATE downloads SET state = ?2, can_resume = 0, error = ?3, ended_at = ?4
+         WHERE id = ?1 AND (state IN ('in_progress', 'paused') OR can_resume != 0)",
+        params![id, state.as_str(), error, now_ms()],
+    )?;
+    if changed == 0 {
+        return Ok(None);
+    }
+    get_one(store, id).map(Some)
+}
+
+#[cfg(windows)]
+type Write = Box<dyn FnOnce(&AppHandle) + Send>;
+#[cfg(windows)]
+static WRITES: OnceLock<mpsc::Sender<Write>> = OnceLock::new();
+
+/// Does it on a thread of its own, one after the other, so that no page waits for the database or
+/// a slow disk, and nothing older is written over something newer.
+#[cfg(windows)]
+fn write_soon(app: &AppHandle, write: impl FnOnce(&AppHandle) + Send + 'static) {
+    let writes = WRITES.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Write>();
+        let app = app.clone();
+        std::thread::spawn(move || {
+            for write in rx {
+                write(&app);
+            }
+        });
+        tx
+    });
+    let _ = writes.send(Box::new(write));
+}
+
 /// Leaves a file, or the folder it is in, to Windows.
 #[cfg(windows)]
 mod shell;
@@ -346,8 +469,8 @@ mod platform;
 
 /// Who asks where a file goes and follows it until it is there.
 #[cfg(feature = "cef")]
-pub(crate) fn handler(app: &AppHandle) -> tauri_runtime_cef::cef::DownloadHandler {
-    platform::Downloads::new(app.clone())
+pub(crate) fn handler(app: &AppHandle, label: &str) -> tauri_runtime_cef::cef::DownloadHandler {
+    platform::Downloads::new(app.clone(), label.to_owned())
 }
 
 /// Downloads of an incognito page go to the same folder, and into no list.
@@ -360,7 +483,7 @@ pub(crate) fn private_handler(app: &AppHandle) -> tauri_runtime_cef::cef::Downlo
 mod platform {
     use super::*;
     use crate::error::Result;
-    use std::{cell::RefCell, collections::HashMap};
+    use std::cell::RefCell;
     use tauri_plugin_dialog::{DialogExt, FilePath};
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
     use windows_core::{Interface, BOOL, HSTRING, PWSTR};
@@ -374,6 +497,7 @@ mod platform {
         held: bool,
     }
 
+    const GONE: &str = "Stopped, because the page it came from is gone.";
     const HELD: &str = "Microsoft SmartScreen did not clear this file, so Nagi did not keep it.";
 
     /// How long SmartScreen may think about a file that has arrived.
@@ -469,8 +593,10 @@ mod platform {
         mime_type: String,
         path: PathBuf,
         total_bytes: Option<i64>,
+        owner: String,
     ) {
         let id = new_id();
+        owners().insert(id.clone(), owner);
         let file_name = path
             .file_name()
             .and_then(|s| s.to_str())
@@ -494,8 +620,10 @@ mod platform {
             ended_at: None,
             file_exists: false,
         };
-        let _ = insert(&app.state::<Store>(), &initial);
-        emit_updated(&app, &initial);
+        write_soon(&app, move |app| {
+            let _ = insert(&app.state::<Store>(), &initial);
+            emit_updated(app, &initial);
+        });
 
         ACTIVE.with(|map| {
             map.borrow_mut().insert(
@@ -538,18 +666,16 @@ mod platform {
                     return Ok(());
                 }
                 let total_opt = (total >= 0).then_some(total);
-                if let Ok(Some(dl)) = update_record(
-                    &app_p.state::<Store>(),
-                    &id_p,
-                    bytes.max(0),
-                    total_opt,
-                    DownloadState::InProgress,
-                    false,
-                    None,
-                    None,
-                ) {
-                    emit_updated(&app_p, &dl);
-                }
+                let id = id_p.clone();
+                write_soon(&app_p, move |app| {
+                    let (store, bytes) = (app.state::<Store>(), bytes.max(0));
+                    let state = DownloadState::InProgress;
+                    let done =
+                        update_record(&store, &id, bytes, total_opt, state, false, None, None);
+                    if let Ok(Some(dl)) = done {
+                        emit_updated(app, &dl);
+                    }
+                });
                 Ok(())
             })),
             &mut token,
@@ -607,20 +733,19 @@ mod platform {
                     ACTIVE.with(|map| {
                         map.borrow_mut().remove(&id_s);
                     });
+                    release(&app_s, &id_s);
                 }
 
-                if let Ok(Some(dl)) = update_record(
-                    &app_s.state::<Store>(),
-                    &id_s,
-                    bytes.max(0),
-                    total_opt,
-                    state,
-                    can_resume.as_bool() && keep_active,
-                    error,
-                    ended_at,
-                ) {
-                    emit_updated(&app_s, &dl);
-                }
+                let (id, resumes) = (id_s.clone(), can_resume.as_bool() && keep_active);
+                write_soon(&app_s, move |app| {
+                    let (store, bytes) = (app.state::<Store>(), bytes.max(0));
+                    let done = update_record(
+                        &store, &id, bytes, total_opt, state, resumes, error, ended_at,
+                    );
+                    if let Ok(Some(dl)) = done {
+                        emit_updated(app, &dl);
+                    }
+                });
                 Ok(())
             })),
             &mut token,
@@ -632,6 +757,7 @@ mod platform {
     pub unsafe fn attach(
         core: &ICoreWebView2,
         app: AppHandle,
+        label: String,
         keep: bool,
     ) -> windows_core::Result<()> {
         let Ok(wv4) = core.cast::<ICoreWebView2_4>() else {
@@ -693,25 +819,16 @@ mod platform {
                     .try_state::<crate::prefs::PrefsState>()
                     .map(|p| p.get())
                     .unwrap_or_default();
-                let Ok(dir) = resolve_download_dir(prefs.general.downloads.as_deref()) else {
-                    args.SetCancel(true)?;
-                    return Ok(());
-                };
                 let safe_name = sanitize_filename(&suggested);
+                let (folder, asks) = (prefs.general.downloads, prefs.general.ask_where_to_save);
 
-                if !prefs.general.ask_where_to_save {
-                    let target = unique_target_path(&dir, &safe_name);
-                    let target_w = HSTRING::from(target.as_os_str());
-                    args.SetResultFilePath(&target_w)?;
-                    if keep {
-                        start_tracking(app.clone(), op, url, mime_type, target, total_bytes);
-                    }
-                    return Ok(());
-                }
-
-                // Ask the person where to save on a worker thread so the STA keeps pumping.
+                // The folder can be on a drive that takes its time, and the person takes theirs. The
+                // thread of every page waits for neither.
                 let deferral = args.GetDeferral()?;
                 let prompt_id = new_id();
+                if keep {
+                    owners().insert(prompt_id.clone(), label.clone());
+                }
                 PENDING_SAVE.with(|map| {
                     map.borrow_mut().insert(
                         prompt_id.clone(),
@@ -724,25 +841,30 @@ mod platform {
                         },
                     );
                 });
-                let app_dialog = app.clone();
+                let (app_dialog, owner) = (app.clone(), label.clone());
                 std::thread::spawn(move || {
-                    let chosen = app_dialog
-                        .dialog()
-                        .file()
-                        .set_directory(&dir)
-                        .set_file_name(&safe_name)
-                        .blocking_save_file()
-                        .and_then(|fp| match fp {
-                            FilePath::Path(p) => Some(p),
-                            FilePath::Url(_) => None,
-                        });
+                    let chosen = match resolve_download_dir(folder.as_deref()) {
+                        Ok(dir) if asks => app_dialog
+                            .dialog()
+                            .file()
+                            .set_directory(&dir)
+                            .set_file_name(&safe_name)
+                            .blocking_save_file()
+                            .and_then(|fp| match fp {
+                                FilePath::Path(p) => Some(p),
+                                FilePath::Url(_) => None,
+                            }),
+                        Ok(dir) => Some(claim_target_path(&dir, &safe_name)),
+                        Err(_) => None,
+                    };
                     let app_main = app_dialog.clone();
                     let _ = app_dialog.run_on_main_thread(move || {
                         let Some(pending) =
                             PENDING_SAVE.with(|map| map.borrow_mut().remove(&prompt_id))
                         else {
-                            return;
+                            return release(&app_main, &prompt_id);
                         };
+                        let after = app_main.clone();
                         if let Some(target) = chosen {
                             let target_w = HSTRING::from(target.as_os_str());
                             if pending.args.SetResultFilePath(&target_w).is_ok() {
@@ -756,6 +878,7 @@ mod platform {
                                         pending.mime_type,
                                         target,
                                         pending.total_bytes,
+                                        owner,
                                     );
                                 }
                             } else {
@@ -765,6 +888,8 @@ mod platform {
                             let _ = pending.args.SetCancel(true);
                         }
                         let _ = pending.deferral.Complete();
+                        // The download itself holds the page by now, if there is one.
+                        release(&after, &prompt_id);
                     });
                 });
                 Ok(())
@@ -773,17 +898,66 @@ mod platform {
         )
     }
 
+    /// Not looked for first, since that could keep every page waiting. WebView2 makes it if needed.
     pub fn apply_default_folder(core: &ICoreWebView2, configured: Option<&str>) {
-        if let Ok(dir) = resolve_download_dir(configured) {
-            unsafe {
-                if let Ok(profile) = core.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) {
-                    let path_w = HSTRING::from(dir.as_os_str());
-                    let _ = profile.SetDefaultDownloadFolderPath(&path_w);
-                }
+        let named = configured.map(str::trim).filter(|s| !s.is_empty());
+        let named = named.map(PathBuf::from).filter(|p| p.is_absolute());
+        let Some(dir) = named.or_else(|| default_download_dir().ok()) else {
+            return;
+        };
+        unsafe {
+            if let Ok(profile) = core.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) {
+                let path_w = HSTRING::from(dir.as_os_str());
+                let _ = profile.SetDefaultDownloadFolderPath(&path_w);
             }
         }
     }
 
+    /// Ends what is still held for downloads that were taken off the list, such as one that failed
+    /// and could have gone on. What it had saved so far goes with it.
+    pub fn let_go(app: &AppHandle, ids: Vec<String>) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let gone: Vec<_> = ACTIVE.with(|map| {
+                ids.iter()
+                    .filter_map(|id| map.borrow_mut().remove(id))
+                    .collect()
+            });
+            for one in gone {
+                let _ = unsafe { one.operation.Cancel() };
+            }
+            for id in &ids {
+                release(&handle, id);
+            }
+        });
+    }
+
+    /// Takes note of an end that no event tells of.
+    fn end(app: &AppHandle, id: String, state: DownloadState, error: Option<&'static str>) {
+        ACTIVE.with(|map| map.borrow_mut().remove(&id));
+        release(app, &id);
+        write_soon(app, move |app| {
+            if let Ok(Some(dl)) = end_record(&app.state::<Store>(), &id, state, error) {
+                emit_updated(app, &dl);
+            }
+        });
+    }
+
+    pub fn lost(app: &AppHandle, label: String) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let ids: Vec<_> = owners()
+                .iter()
+                .filter(|(_, owner)| **owner == label)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in ids {
+                end(&handle, id, DownloadState::Failed, Some(GONE));
+            }
+        });
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
     pub enum Control {
         Pause,
         Resume,
@@ -815,10 +989,21 @@ mod platform {
 
     pub fn control(app: &AppHandle, id: String, action: Control) -> Result<()> {
         let (tx, rx) = mpsc::channel();
+        let handle = app.clone();
         app.run_on_main_thread(move || {
             // Copied out first: a state event that fires during the call needs the map itself.
             let operation = ACTIVE.with(|map| map.borrow().get(&id).map(|e| e.operation.clone()));
-            let _ = tx.send(act(operation, action));
+            let mut done = act(operation, action);
+            // WebView2 has let go of it. Nothing comes any more, whatever the list says.
+            if matches!(done, Err(AppError::Unavailable(_) | AppError::NotFound(_))) {
+                if action == Control::Cancel {
+                    end(&handle, id, DownloadState::Cancelled, None);
+                    done = Ok(());
+                } else {
+                    end(&handle, id, DownloadState::Failed, Some(GONE));
+                }
+            }
+            let _ = tx.send(done);
         })?;
         rx.recv_timeout(Duration::from_secs(4))
             .map_err(|_| AppError::Unavailable("Download action timed out.".into()))?
@@ -845,13 +1030,15 @@ mod platform {
 pub(crate) unsafe fn attach_download_handler(
     core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     app: AppHandle,
+    // The view the page is in.
+    label: &str,
 ) -> windows_core::Result<()> {
     let prefs = app
         .try_state::<crate::prefs::PrefsState>()
         .map(|p| p.get())
         .unwrap_or_default();
     platform::apply_default_folder(core, prefs.general.downloads.as_deref());
-    platform::attach(core, app, true)
+    platform::attach(core, app, label.to_owned(), true)
 }
 
 /// Downloads of an incognito page go to the same folder, and into no list.
@@ -860,7 +1047,7 @@ pub(crate) unsafe fn attach_private(
     core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     app: AppHandle,
 ) -> windows_core::Result<()> {
-    platform::attach(core, app, false)
+    platform::attach(core, app, String::new(), false)
 }
 
 #[cfg(all(windows, not(feature = "cef")))]
@@ -876,6 +1063,16 @@ pub fn apply_default_folder_if_live(app: &AppHandle, configured: Option<&str>) -
 #[cfg(any(not(windows), feature = "cef"))]
 pub fn apply_default_folder_if_live(_app: &AppHandle, _configured: Option<&str>) -> Result<()> {
     Ok(())
+}
+
+/// After the list was cut, ends what still holds on to a download that was on it.
+pub fn let_go(app: &AppHandle, ids: Vec<String>) {
+    if ids.is_empty() {
+        return;
+    }
+    crate::windowing::tell(app, "downloads:removed", &ids);
+    #[cfg(windows)]
+    platform::let_go(app, ids);
 }
 
 pub fn shutdown(app: &AppHandle) {
@@ -979,8 +1176,10 @@ pub fn download_show(store: State<'_, Store>, id: String) -> Result<()> {
 }
 
 #[tauri::command(async)]
-pub fn download_remove(store: State<'_, Store>, id: String) -> Result<()> {
-    remove_one(&store, &id)
+pub fn download_remove(app: AppHandle, store: State<'_, Store>, id: String) -> Result<()> {
+    remove_one(&store, &id)?;
+    let_go(&app, vec![id]);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1010,6 +1209,39 @@ mod tests {
         std::fs::write(&second, b"two").unwrap();
         let third = unique_target_path(dir.path(), "sample.txt");
         assert_eq!(third, dir.path().join("sample (2).txt"));
+    }
+
+    #[test]
+    fn a_download_that_lost_its_page_is_over_and_a_finished_one_stays() {
+        let store = Store::in_memory().unwrap();
+        let row = |id: &str, state| Download {
+            id: id.into(),
+            url: "https://example.org/a.zip".into(),
+            file_name: "a.zip".into(),
+            path: "/nowhere/a.zip".into(),
+            mime_type: String::new(),
+            bytes_received: 5,
+            total_bytes: Some(10),
+            state,
+            can_resume: false,
+            error: None,
+            started_at: 1,
+            ended_at: None,
+            file_exists: false,
+        };
+        insert(&store, &row("half", DownloadState::InProgress)).unwrap();
+        insert(&store, &row("done", DownloadState::Completed)).unwrap();
+        let ended = end_record(&store, "half", DownloadState::Failed, Some("gone")).unwrap();
+        let ended = ended.unwrap();
+        assert_eq!(
+            (ended.state, ended.error.as_deref(), ended.bytes_received),
+            (DownloadState::Failed, Some("gone"), 5)
+        );
+        assert!(ended.ended_at.is_some());
+        // It can be taken off the list now.
+        remove_one(&store, "half").unwrap();
+        let failed = DownloadState::Failed;
+        assert!(end_record(&store, "done", failed, None).unwrap().is_none());
     }
 
     #[test]
@@ -1058,7 +1290,7 @@ mod tests {
             Err(AppError::Invalid(_))
         ));
         // Clear list only removes finished records and never deletes files on disk.
-        assert_eq!(clear_list(&store, None).unwrap(), 1);
+        assert_eq!(clear_list(&store, None).unwrap().len(), 1);
         assert!(file.exists());
         assert_eq!(list_all(&store).unwrap().len(), 1);
 

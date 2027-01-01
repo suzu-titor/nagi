@@ -127,3 +127,12 @@ pub(super) fn eval_isolated(
         .cloned()
         .unwrap_or(Value::Null))
 }
+
+/// A returning page takes two frames to draw. Waiting for a picture would take longer.
+pub(crate) fn painted(w: &Webview) -> bool {
+    const TWO_FRAMES: &str =
+        "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))";
+    let params = json!({ "expression": TWO_FRAMES, "awaitPromise": true, "returnByValue": true });
+    let deadline = Instant::now() + Duration::from_millis(250);
+    call_cdp(w, "Runtime.evaluate", &params, deadline, 4096).is_ok()
+}

@@ -1,4 +1,5 @@
 import { createResource, createSignal, For, Show } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { session, workspace } from "../../lib/app-state";
 import type { AgentRun } from "../../lib/contracts";
 import { AppError, call } from "../../lib/ipc";
@@ -7,6 +8,8 @@ import type { ConversationProps } from "./Conversation";
 import { briefFrom, toNote } from "./citations";
 import { HandOver, type Helper, HelperList } from "./Helpers";
 import { LimitBanner, parseLimitReset } from "./LimitBanner";
+import { LookedUp } from "./LookedUp";
+import { answersLookup, lookupIn, maybeLookup } from "./lookup-words";
 import { Offer, offered } from "./Offer";
 import { Proposal } from "./Proposal";
 import { Reply } from "./Reply";
@@ -73,6 +76,9 @@ export function RunView(props: {
   nameOf: (runId: string) => string;
   surface: ConversationProps;
   last: boolean;
+  /** The messages right before and after this one. */
+  before?: AgentRun;
+  next?: AgentRun;
   build?: boolean;
   onOpenFile?: (path: string, line: number | null) => void;
   onOpenDiff?: (runId: string) => void;
@@ -87,7 +93,14 @@ export function RunView(props: {
   const active = () => isActive(props.run.state);
   /** Set when it was still going as it came on screen, so what arrives is shown arriving. */
   const live = isActive(props.run.state);
-  const reply = () => replyText(props.run);
+  /** It asks for something from the web in place of an answer. */
+  const looksUp = () =>
+    (active() && maybeLookup(props.run)) ||
+    (["done", "running"].includes(props.run.state) && lookupIn(props.run) !== null);
+  const again = () => answersLookup(props.run, props.before);
+  const answer = () =>
+    props.next && answersLookup(props.next, props.run) ? props.next : undefined;
+  const reply = () => (looksUp() ? "" : replyText(props.run));
   const uploads = () => props.run.context.filter(isUpload);
   const uploadNames = () =>
     uploads()
@@ -172,7 +185,7 @@ export function RunView(props: {
   };
 
   const retry = () => {
-    patchDraft({ text: props.run.text, attachments: structuredClone(props.run.context) });
+    patchDraft({ text: props.run.text, attachments: structuredClone(unwrap(props.run.context)) });
     focusComposer();
   };
 
@@ -201,6 +214,7 @@ export function RunView(props: {
   };
 
   const showLegacyState = () => {
+    if (looksUp()) return false;
     if (!props.build) return active() || props.run.state !== "done" || Boolean(props.run.message);
     return !active() && (props.run.state !== "done" || Boolean(props.run.message));
   };
@@ -211,8 +225,13 @@ export function RunView(props: {
       data-run-id={props.run.id}
       data-mode={props.run.mode}
       data-live={live ? "" : undefined}
+      data-again={again() ? "" : undefined}
     >
-      <div class="cv-mine" data-folded={longMine() && !mineOpen() ? "" : undefined}>
+      <div
+        class="cv-mine"
+        hidden={again()}
+        data-folded={longMine() && !mineOpen() ? "" : undefined}
+      >
         <Show when={props.build && uploads().length > 0}>
           <div class="wk-mine-uploads">
             <For each={uploads()}>
@@ -279,13 +298,20 @@ export function RunView(props: {
         </div>
       </Show>
 
-      <Reply
-        run={props.run}
-        onOpenUrl={props.surface.onOpenUrl}
-        build={props.build}
-        onOpenFile={props.onOpenFile}
-        onOpenDiff={props.onOpenDiff}
-      />
+      <Show
+        when={!looksUp()}
+        fallback={
+          <LookedUp run={props.run} answer={answer()} onOpenUrl={props.surface.onOpenUrl} />
+        }
+      >
+        <Reply
+          run={props.run}
+          onOpenUrl={props.surface.onOpenUrl}
+          build={props.build}
+          onOpenFile={props.onOpenFile}
+          onOpenDiff={props.onOpenDiff}
+        />
+      </Show>
 
       <Show when={props.helpers.length > 0}>
         <HelperList
@@ -315,6 +341,14 @@ export function RunView(props: {
             >
               {STATE[props.run.state]}
               <Show when={props.run.message}>. {props.run.message}</Show>
+              <Show
+                when={props.run.state !== "running" && props.run.state !== "queued" && !activeRun()}
+              >
+                {" "}
+                <Button kind="quiet" onClick={retry}>
+                  Retry
+                </Button>
+              </Show>
             </p>
           }
         >
@@ -404,7 +438,7 @@ export function RunView(props: {
         />
       </Show>
 
-      <Show when={props.last}>
+      <Show when={props.last && !looksUp()}>
         <Offer run={props.run} title={title()} />
       </Show>
       <Show when={!active() && (reply() || props.build)}>

@@ -13,7 +13,8 @@ import { attempt } from "../shell/data";
 import { colourOf, hexOf } from "./picture";
 
 /** A pointer as the core counts: in physical pixels of the window. */
-const at = (e: Pick<PointerEvent, "clientX" | "clientY">) => ({
+type Spot = Pick<PointerEvent, "clientX" | "clientY">;
+const at = (e: Spot) => ({
   x: e.clientX * devicePixelRatio,
   y: e.clientY * devicePixelRatio,
 });
@@ -49,17 +50,17 @@ export const openAside = (what: Carried) =>
   });
 
 export interface Carry {
-  move: (e: PointerEvent) => void;
+  move: (e: Spot) => void;
   /** A better picture of the same thing. */
   picture: (picture: CarryPicture) => void;
   /** Puts it back where it was. */
   cancel: () => void;
   /** Lets go of it: it goes to the window under it, or becomes one. */
-  drop: (e: PointerEvent) => Promise<unknown>;
+  drop: (e: Spot) => Promise<unknown>;
 }
 
 /** Lifts something out of this window. Its picture follows the pointer from now on. */
-export function carry(what: Carried, picture: CarryPicture, from: PointerEvent): Carry {
+export function carry(what: Carried, picture: CarryPicture, from: Spot): Carry {
   let place = at(from);
   let told = place;
   let busy = true;

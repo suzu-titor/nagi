@@ -191,19 +191,17 @@ pub(super) fn tool(w: &Webview, tool: trail::Tool) -> Result<()> {
 }
 
 pub(crate) fn snapshot(w: &Webview) -> Result<Option<String>> {
-    picture(w, "png")
-}
-pub(crate) fn keepsake(w: &Webview) -> Result<Option<String>> {
-    picture(w, "jpeg")
-}
-fn picture(w: &Webview, kind: &'static str) -> Result<Option<String>> {
     let (tx, rx) = mpsc::channel();
     view::run(w, move |browser| {
-        view::picture(browser, kind, move |picture| {
+        view::picture(browser, "jpeg", move |picture| {
             let _ = tx.send(picture);
         });
     })?;
     Ok(rx.recv_timeout(Duration::from_millis(650)).ok().flatten())
+}
+
+pub(super) fn mute(w: &Webview, muted: bool) -> Result<()> {
+    view::run(w, move |browser| view::mute(browser, muted))
 }
 
 pub(super) fn suspend(
@@ -216,7 +214,13 @@ pub(super) fn suspend(
 ) -> Result<()> {
     let (cancel_app, cancel_id) = (app.clone(), id.clone());
     let started = view::run(w, move |browser| {
-        if sound::audible(browser) {
+        // A closed tab is muted at the host, even if its media still plays.
+        let left = app
+            .state::<Browser>()
+            .pages()
+            .get(&id)
+            .is_some_and(|p| p.left);
+        if !left && sound::audible(browser) {
             complete_suspend(&app, &id, instance, generation, false);
             return;
         }
@@ -433,7 +437,7 @@ impl PageClient for Page {
         settle_profile(browser, &self.app);
         let (app, id) = (self.app.clone(), self.id.clone());
         sound::watch(&self.app, browser, move |audible| {
-            update_instance(&app, &id, instance, |p| p.audible = audible);
+            update_instance(&app, &id, instance, |p| p.audible = audible && !p.left);
         });
         frames::add(browser, "media", media::MEDIA_JS.to_owned());
         sound::prepare(browser, instance, self.sound.0, self.sound.1);
@@ -448,6 +452,9 @@ impl PageClient for Page {
     fn closed(&self, browser: &cef::Browser) {
         frames::forget(browser);
         sound::closed(browser);
+        if self.is_current() {
+            crate::downloads::lost(&self.app, &format!("tab-{}", self.id));
+        }
         mist::closed(browser);
         crate::site::left(browser);
         sought().remove(&browser.identifier());
@@ -550,7 +557,8 @@ impl PageClient for Page {
         }
         true
     }
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, scan: u32) -> bool {
+        let key = crate::keys::by_place(key, scan);
         self.is_current() && key_taken(&self.app, &self.id, key)
     }
     fn focused(&self) {
@@ -597,7 +605,10 @@ impl PageClient for Page {
         Some(RightClick::new(Arc::new(page)))
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.app))
+        Some(crate::downloads::handler(
+            &self.app,
+            &format!("tab-{}", self.id),
+        ))
     }
     fn find_handler(&self) -> Option<FindHandler> {
         Some(Found::new(self.app.clone(), self.id.clone()))

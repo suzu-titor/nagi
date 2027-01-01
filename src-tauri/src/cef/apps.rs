@@ -14,7 +14,7 @@ use std::sync::Arc;
 use tauri_runtime_cef::{
     cef::{self, *},
     ChromeCommandGroup, PageAnswer, PageClient, PagePopup, PageRequest, RuntimeStyle,
-    WebviewBuilderCefExt,
+    WebviewBuilderCefExt, WebviewWindowBuilderCefExt,
 };
 
 pub(super) fn resume(w: &Webview) -> Result<()> {
@@ -121,6 +121,9 @@ impl PageClient for Side {
     fn closed(&self, browser: &cef::Browser) {
         frames::forget(browser);
         sound::closed(browser);
+        if self.is_current() {
+            crate::downloads::lost(&self.app, &label(&self.id));
+        }
         mist::closed(browser);
         crate::site::left(browser);
     }
@@ -201,17 +204,10 @@ impl PageClient for Side {
         false
     }
     fn popup_client(&self) -> Option<Arc<dyn PageClient>> {
-        let n = self
-            .app
-            .state::<SideApps>()
-            .next
-            .fetch_add(1, Ordering::Relaxed);
-        Some(Arc::new(SignIn {
-            app: self.app.clone(),
-            id: format!("signin-{n}"),
-        }))
+        Some(SignIn::popup_for(&self.app))
     }
-    fn key_down(&self, key: u32) -> bool {
+    fn key_down(&self, key: u32, scan: u32) -> bool {
+        let key = crate::keys::by_place(key, scan);
         if !self.is_current() {
             return false;
         }
@@ -255,7 +251,7 @@ impl PageClient for Side {
         })))
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.app))
+        Some(crate::downloads::handler(&self.app, &label(&self.id)))
     }
     fn permission_handler(&self) -> Option<PermissionHandler> {
         let (app, id, instance) = (self.app.clone(), self.id.clone(), self.instance);
@@ -330,36 +326,105 @@ pub(super) fn sign_in(
     NewWindowResponse::Allow
 }
 
-/// Not here yet: the interface then shows the address, which opens in a tab.
+/// The assistant's sign-in window shares the pages' profile, never the interface's privileges.
 pub(crate) fn sign_in_page(
-    _: &AppHandle,
-    _: &tauri::Window<engine::Engine>,
-    _: Url,
-    _: &str,
-    _: impl Fn() + Send + 'static,
+    app: &AppHandle,
+    over: &tauri::Window,
+    url: Url,
+    title: &str,
+    closed: impl Fn() + Send + 'static,
 ) -> Option<String> {
-    None
+    const SIZE: (f64, f64) = (520.0, 700.0);
+    let client = SignIn::new(app, true);
+    let label = client.id.clone();
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::External(url))
+            .data_directory(engine::profile(&app.state::<Store>().1, "pages"))
+            .browser_extensions_enabled(true)
+            .browser_runtime_style(RuntimeStyle::Chrome)
+            .page_client(Arc::new(client))
+            .inner_size(SIZE.0, SIZE.1)
+            .min_inner_size(360.0, 400.0)
+            .title(format!("Sign in to {title}"))
+            .on_navigation(|url| url.as_str() == "about:blank" || web_url(url.as_str()).is_ok())
+            .on_new_window(|url, _| {
+                if url.as_str() == "about:blank" || web_url(url.as_str()).is_ok() {
+                    NewWindowResponse::Allow
+                } else {
+                    NewWindowResponse::Deny
+                }
+            });
+    let place = over.scale_factor().ok().zip(over.outer_position().ok());
+    if let Some(((scale, at), size)) = place.zip(over.outer_size().ok()) {
+        let (at, size) = (at.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+        let x = at.x + (size.width - SIZE.0) / 2.0;
+        let y = at.y + ((size.height - SIZE.1) / 2.0).max(0.0);
+        builder = builder.position(x, y);
+    }
+    if let Ok(owner) = over.hwnd() {
+        builder = builder.owner_raw(owner);
+    }
+    let window = builder.build().ok()?;
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            closed();
+        }
+    });
+    Some(label)
 }
 
-/// The window for signing in is Chromium's own. It shows where it is, keeps its opener and
-/// closes when the page asks to. Pages in it open nothing else.
+/// Only the assistant's own window may open a further sign-in page. Chromium keeps its opener.
 struct SignIn {
     app: AppHandle,
     id: String,
+    assistant: bool,
+}
+
+impl SignIn {
+    fn new(app: &AppHandle, assistant: bool) -> Self {
+        let n = app.state::<SideApps>().next.fetch_add(1, Ordering::Relaxed);
+        Self {
+            app: app.clone(),
+            id: format!("signin-{n}"),
+            assistant,
+        }
+    }
+
+    fn popup_for(app: &AppHandle) -> Arc<dyn PageClient> {
+        Arc::new(Self::new(app, false))
+    }
 }
 
 impl PageClient for SignIn {
+    fn popup(&self, _: &PagePopup) -> bool {
+        !self.assistant
+    }
+    fn popup_client(&self) -> Option<Arc<dyn PageClient>> {
+        self.assistant.then(|| Self::popup_for(&self.app))
+    }
+    fn wants_to_close(&self) {
+        if self.assistant {
+            let (app, id) = (self.app.clone(), self.id.clone());
+            std::thread::spawn(move || {
+                if let Some(window) = app.get_webview_window(&id) {
+                    let _ = window.destroy();
+                }
+            });
+        }
+    }
     fn may_open(&self, url: &Url) -> bool {
         url.as_str() == "about:blank" || web_url(url.as_str()).is_ok()
     }
     fn created(&self, browser: &cef::Browser) {
         frames::follow(browser, |_, _, _, _| {});
+        settle_profile(browser, &self.app);
     }
     fn closed(&self, browser: &cef::Browser) {
         frames::forget(browser);
         mist::closed(browser);
         crate::site::left(browser);
         crate::shield::forget_in(&self.app, &self.id);
+        crate::downloads::lost(&self.app, &self.id);
     }
     fn before_page(&self, browser: &cef::Browser, url: &str) {
         crate::site::left(browser);
@@ -372,7 +437,7 @@ impl PageClient for SignIn {
         mist::request(&self.app, &self.id, asked)
     }
     fn download_handler(&self) -> Option<DownloadHandler> {
-        Some(crate::downloads::handler(&self.app))
+        Some(crate::downloads::handler(&self.app, &self.id))
     }
     fn permission_handler(&self) -> Option<PermissionHandler> {
         Some(crate::site::permissions(&self.app, |_, _| Rule::Chromium))

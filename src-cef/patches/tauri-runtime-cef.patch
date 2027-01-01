@@ -128,7 +128,7 @@
 +      if let (Some(client), Some(event)) = (&self.page_client, event)
 +        && event.type_ == cef::sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN.into()
 +      {
-+        if client.key_down(event.windows_key_code as u32) {
++        if client.key_down(event.windows_key_code as u32, (event.native_key_code as u32 >> 16) & 0xff) {
 +          return 1;
 +        }
 +      }
@@ -861,7 +861,7 @@
 +    None
 +  }
 +  /// Returns whether the key was taken and must not reach the page.
-+  fn key_down(&self, _key: u32) -> bool {
++  fn key_down(&self, _key: u32, _scan: u32) -> bool {
 +    false
 +  }
 +  fn focused(&self) {}

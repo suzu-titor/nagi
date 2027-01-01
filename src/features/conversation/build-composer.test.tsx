@@ -145,7 +145,8 @@ afterEach(cleanup);
 describe("a new message to Build", () => {
   it("names the project and starts in its folder", async () => {
     show();
-    expect(screen.getByRole("heading", { name: /What should we build in Tides/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What should change?" })).toBeTruthy();
+    expect(button("Tides").getAttribute("aria-haspopup")).toBe("menu");
     expect(button("Where it works: Project folder")).toBeTruthy();
     type("Fix the bound");
     press("Enter");

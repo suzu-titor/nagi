@@ -1,26 +1,21 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import { session } from "../../lib/app-state";
-import { elsewhere } from "../../lib/windows";
 import { Icon, IconButton, modalOpen, play } from "../../ui";
 import { conversation, threadId } from "../conversation";
 import type { ShellController } from "./controller";
-import { patchPanels } from "./data";
-import { goToLayout } from "./navigate";
 import { RecentConversations } from "./RecentConversations";
 import { RenameField } from "./RenameField";
-import { openSummary, passAll } from "./rail";
+import { openSummary } from "./rail";
 import { OriginMark } from "./ThreadRow";
 import { useThreadActions } from "./thread-actions";
-import { arrangement, setNarrowPane, setPeek } from "./view";
 import "./talks.css";
 
 /**
- * The head of the Ask panel. The name of the conversation opens the latest ones of this mode,
- * so none of them needs a trip to Build.
+ * The head of the Ask panel. The name of the conversation and the clock both open the chat
+ * history, right here, so none of them needs a trip to Build.
  */
 export function TalkHead(props: {
   shell: ShellController;
-  narrow: boolean;
   /** Absent where the panel is all there is. */
   onClose?: () => void;
 }) {
@@ -40,17 +35,6 @@ export function TalkHead(props: {
     if (back) name?.focus();
   };
   createEffect(on([() => session.layout, threadId], () => close(), { defer: true }));
-
-  /** Build holds the whole list. It shows everything once, and keeps its own filter. */
-  const showAll = () => {
-    close();
-    if (elsewhere("build", { kind: "all-conversations" })) return;
-    goToLayout("build");
-    passAll();
-    if (props.narrow) setNarrowPane("tabs");
-    else if (arrangement().compact) setPeek("keys");
-    else patchPanels({ railOpen: true });
-  };
 
   const Listing = () => {
     let box!: HTMLDivElement;
@@ -83,7 +67,7 @@ export function TalkHead(props: {
         ref={box}
         class="tk-list"
         role="dialog"
-        aria-label="Conversations"
+        aria-label="Chat history"
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented || modalOpen()) return;
           e.preventDefault();
@@ -97,8 +81,7 @@ export function TalkHead(props: {
       >
         <RecentConversations
           origin={session.layout}
-          limit={8}
-          full={{ onAll: showAll }}
+          full
           onOpen={() => {
             close();
             props.shell.askNagi();
@@ -141,6 +124,13 @@ export function TalkHead(props: {
       <Show when={origin() !== session.layout && origin()}>
         {(from) => <OriginMark origin={from()} />}
       </Show>
+      <IconButton
+        icon="history"
+        label="Chat history"
+        aria-haspopup="dialog"
+        aria-expanded={listing()}
+        onClick={() => setListing((v) => !v)}
+      />
       <IconButton icon="plus" label="New conversation" onClick={() => void props.shell.newTalk()} />
       <Show when={openSummary()}>
         {(t) => (

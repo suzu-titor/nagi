@@ -66,7 +66,7 @@ const tab = (id: string, patch: Partial<Tab> = {}): Tab => ({
   ...patch,
 });
 
-const actions = { openWorkspace: vi.fn(), newTab: vi.fn(), closeTab: vi.fn() };
+const actions = { openWorkspace: vi.fn(), newTab: vi.fn(), selectTab: vi.fn(), closeTab: vi.fn() };
 
 function start(changes: Partial<Settings> = {}) {
   setSettings({ ...structuredClone(SETTINGS), ...changes });
@@ -195,6 +195,7 @@ describe("opening and moving around", () => {
       ["new tab seconds", "New tab", "Seconds"],
       ["rail side", "Applications", "Side of the window"],
       ["app rail", "Keyboard", "Show or hide the app rail"],
+      ["mode 1", "Keyboard", "Mode 1 in the sidebar"],
     ] as const) {
       fireEvent.input(searchField(), { target: { value: words } });
       const found = await screen.findByRole("region", { name: category });
@@ -202,6 +203,8 @@ describe("opening and moving around", () => {
         expect(within(found).getByText(row).closest("[data-hit]"), words).toBeTruthy(),
       );
     }
+    // "Mode" also begins "model", but the row of that name is what Enter opens.
+    expect(document.querySelector("[data-active]")?.textContent).toContain("Mode 1 in the sidebar");
   });
 
   it("leads from Performance to the apps that may run in the background", () => {
@@ -224,6 +227,25 @@ describe("opening and moving around", () => {
     expect(screen.getByText("Apps in the background")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Choose" }));
     expect(screen.getByRole("checkbox", { name: "Keep running" })).toBeTruthy();
+  });
+
+  it("follows a button in a row that was found to where it leads", async () => {
+    start();
+    openSettings("general");
+    for (const [words, button, page] of [
+      ["downloads", "Show downloads", "Downloads"],
+      ["bookmarks", "Show bookmarks", "Bookmarks"],
+      ["history", "Show history", "History"],
+    ] as const) {
+      fireEvent.input(searchField(), { target: { value: words } });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: button }).closest("[data-hit]")).toBeTruthy(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      expect(screen.getByRole("heading", { name: page, level: 2 })).toBeTruthy();
+      expect((searchField() as HTMLInputElement).value).toBe("");
+      expect(screen.queryByRole("button", { name: button })).toBeNull();
+    }
   });
 
   it("says when nothing matches, and Escape clears the search before closing", () => {
@@ -399,6 +421,40 @@ describe("downloads", () => {
     expect(within(sheet()).getByRole("heading", { name: "Downloads" })).toBeTruthy();
   });
 
+  it("shows on the button that a download began, and then that it is there", async () => {
+    answer.downloads_list = () => [];
+    start();
+    const file = (state: string, id = "q1") =>
+      emit("download:updated", {
+        id,
+        url: "https://data.example.net/b.csv",
+        fileName: `${id}.csv`,
+        path: `C:\\Users\\example\\Downloads\\${id}.csv`,
+        mimeType: "text/csv",
+        bytesReceived: 10,
+        totalBytes: 10,
+        state,
+        canResume: false,
+        error: null,
+        startedAt: Date.now(),
+        endedAt: null,
+        fileExists: state === "completed",
+      });
+    const sign = () => document.querySelector<HTMLElement>(".dl-sign")?.dataset.kind;
+    await file("in_progress");
+    // A small file is there at once, and its start is still seen.
+    await file("completed");
+    expect(sign()).toBe("began");
+    expect(screen.getByText("Downloading q1.csv")).toBeTruthy();
+    await waitFor(() => expect(sign()).toBe("done"), { timeout: 2_500 });
+    await waitFor(() => expect(sign()).toBeUndefined(), { timeout: 2_500 });
+    // One that is called off never arrives.
+    await file("in_progress", "q2");
+    await file("cancelled", "q2");
+    await waitFor(() => expect(sign()).toBeUndefined(), { timeout: 2_500 });
+    expect(screen.queryByText("Downloaded q2.csv")).toBeNull();
+  });
+
   it("tells the user right away when a download is blocked as unsafe", async () => {
     answer.downloads_list = () => [];
     start();
@@ -525,5 +581,16 @@ describe("starting", () => {
     expect(actions.closeTab.mock.calls).toEqual([["a"], ["c"]]);
     await freshStart(actions);
     expect(actions.newTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("begins with a new tab where all the others are pinned", async () => {
+    setSettings({
+      ...structuredClone(SETTINGS),
+      general: { ...SETTINGS.general, restoreTabs: false },
+    });
+    setTabs(reconcile([tab("a", { pinned: true })]));
+    await freshStart(actions);
+    expect(actions.newTab).toHaveBeenCalledTimes(1);
+    expect(actions.closeTab).not.toHaveBeenCalled();
   });
 });

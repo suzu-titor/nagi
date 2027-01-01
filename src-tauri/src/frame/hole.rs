@@ -37,7 +37,8 @@ fn place(child: HWND) -> Option<Area> {
 }
 
 /// Cuts the areas, in pixels of the parent, out of a child. None of them makes the child whole.
-pub fn cut(child: HWND, holes: &[(Area, i32)]) {
+/// Says where the child lies.
+pub fn cut(child: HWND, holes: &[(Area, i32)]) -> Option<Area> {
     let page = place(child);
     let through: Vec<_> = holes
         .iter()
@@ -53,19 +54,18 @@ pub fn cut(child: HWND, holes: &[(Area, i32)]) {
     unsafe {
         let Some(page) = page.filter(|_| !through.is_empty()) else {
             SetWindowRgn(child, None, true);
-            return;
+            return page;
         };
         let left = CreateRectRgn(0, 0, page.right - page.left, page.bottom - page.top);
         for (hole, radius) in through {
+            let (left_at, top) = (hole.left - page.left, hole.top - page.top);
+            let (right, bottom) = (hole.right - page.left, hole.bottom - page.top);
             // The end of a region is not part of it, and a round one is a pixel short besides.
-            let opening = CreateRoundRectRgn(
-                hole.left - page.left,
-                hole.top - page.top,
-                hole.right - page.left + 1,
-                hole.bottom - page.top + 1,
-                radius * 2,
-                radius * 2,
-            );
+            let opening = if *radius > 0 {
+                CreateRoundRectRgn(left_at, top, right + 1, bottom + 1, radius * 2, radius * 2)
+            } else {
+                CreateRectRgn(left_at, top, right, bottom)
+            };
             CombineRgn(Some(left), Some(left), Some(opening), RGN_DIFF);
             let _ = DeleteObject(HGDIOBJ(opening.0));
         }
@@ -73,5 +73,6 @@ pub fn cut(child: HWND, holes: &[(Area, i32)]) {
         if SetWindowRgn(child, Some(left), true) == 0 {
             let _ = DeleteObject(HGDIOBJ(left.0));
         }
+        Some(page)
     }
 }

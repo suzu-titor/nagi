@@ -110,7 +110,7 @@ describe("closing with unsaved pages", () => {
     editPage(page("b"), { body: "Second copy." });
     close();
     await screen.findByRole("heading", { name: "Quit anyway?" });
-    expect(screen.getByText(/2 pages have text that could not be saved/)).toBeTruthy();
+    expect(screen.getByText(/2 things you wrote could not be saved/)).toBeTruthy();
     expect(commands).toContain("app_stay");
     expect(quits()).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Keep Nagi open" }));

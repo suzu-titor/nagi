@@ -4,7 +4,7 @@ import { settings, workspace } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { LOOK, type Look } from "../../lib/prefs/look";
 import type { Theme } from "../../lib/theme";
-import { crossfade } from "../../ui/motion";
+import { crossfade, isCrossing } from "../../ui/motion";
 import { modalOpen } from "../../ui/overlay";
 import { themeFor } from "./presets";
 import { themeVars } from "./vars";
@@ -135,7 +135,7 @@ export function useAppearance(): void {
     const changed = !editing && next.id !== null && shown !== undefined && shown !== next.id;
     editing = next.id === null;
     if (settings() && next.id !== null) shown = next.id;
-    if (changed) crossfade(() => apply());
+    if (changed && !isCrossing()) crossfade(() => apply());
     else apply();
   });
 }

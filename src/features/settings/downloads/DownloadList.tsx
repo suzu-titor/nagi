@@ -1,6 +1,6 @@
 import { For, onMount, Show } from "solid-js";
 import type { Download } from "../../../lib/commands/system";
-import { Button, Icon } from "../../../ui";
+import { Button, Icon, rowsMove } from "../../../ui";
 import { act, downloads, forget, refreshDownloads, running, status } from "./store";
 import "./downloads.css";
 
@@ -40,7 +40,7 @@ function Item(props: { download: Download }) {
         <Show when={d().state === "in_progress"}>
           {word("Pause", () => act("download_pause", d()))}
         </Show>
-        <Show when={d().state === "paused" && d().canResume}>
+        <Show when={(d().state === "paused" || d().state === "failed") && d().canResume}>
           {word("Resume", () => act("download_resume", d()))}
         </Show>
         <Show when={running(d())}>{word("Cancel", () => act("download_cancel", d()))}</Show>
@@ -56,7 +56,7 @@ function Item(props: { download: Download }) {
 
 export function DownloadList(props: { items: Download[] }) {
   return (
-    <ul class="dl-list">
+    <ul ref={rowsMove} class="dl-list">
       <For each={props.items} fallback={<li class="se-empty">No downloads yet.</li>}>
         {(download) => <Item download={download} />}
       </For>

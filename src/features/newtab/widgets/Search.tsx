@@ -1,8 +1,12 @@
 import { createMemo, onCleanup, onMount, Show } from "solid-js";
-import { tabs } from "../../../lib/app-state";
+import { session, tabs } from "../../../lib/app-state";
 import { AddressField } from "../../shell/AddressField";
+import { NEW_TAB } from "../../shell/sites";
 import { usePage } from "../context";
 import { offerSearchField } from "../search-field";
+
+/** What was typed in a tab that is not on screen. */
+const words = new Map<string, string>();
 
 /**
  * The page's own search field: the address field itself, so it suggests and opens
@@ -14,7 +18,16 @@ function Field(props: { tabId: string | undefined }) {
   const tab = createMemo(() => tabs.find((t) => t.id === props.tabId));
   onMount(() => {
     const input = root.querySelector("input");
-    if (input) onCleanup(offerSearchField(props.tabId, input));
+    if (!input) return;
+    onCleanup(offerSearchField(props.tabId, input));
+    const id = props.tabId ?? "";
+    input.value = words.get(id) ?? "";
+    words.delete(id);
+    onCleanup(() => {
+      // Left for another tab. One that has gone on to a page has no use for them.
+      const stays = session.activeTabId !== id && tabs.find((t) => t.id === id)?.url === NEW_TAB;
+      if (stays && input.value) words.set(id, input.value);
+    });
   });
   return (
     <div class="nt-search" ref={root}>

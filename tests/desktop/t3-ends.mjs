@@ -33,6 +33,8 @@ part("t3-ends", async ({ run, step }) => {
     assert.ok(agents.some(alive));
     // Closing also waits for the web view, which takes its time.
     const closed = run.app.close();
+    // An agent is at work, so Nagi asks first.
+    await run.app.ui.getByRole("button", { name: "Quit anyway" }).click({ timeout: 10_000 });
     await until(
       () => !alive(service) && !agents.some(alive),
       "the service and its agents to end",

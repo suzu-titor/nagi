@@ -5,14 +5,15 @@ import type { Task } from "../../lib/windows";
 import { focusComposer, newThread, openThread, prepareBuild, threadId } from "../conversation";
 import { addPage, openToday } from "../notebook/linked";
 import { openPage } from "../notebook/pages";
-import { attempt, patchPanels } from "../shell/data";
+import { openSettings } from "../settings/state";
+import { attempt } from "../shell/data";
 import { goToBuild, goToLayout, previewProposal } from "../shell/navigate";
-import { passAll } from "../shell/rail";
 import type { ShellActions } from "../shell/types";
-import { arrangement, setPeek, showNotebook, showPanel, showTalk } from "../shell/view";
+import { showNotebook, showPanel, showTalk } from "../shell/view";
 
 export const runTask = (task: Task, actions: Pick<ShellActions, "openWorkspace">) =>
   attempt("Couldn't do that here", async () => {
+    if (task.kind === "settings") return openSettings(task.category, task.view);
     const { workspaceId } = task;
     if (workspaceId && workspaceId !== workspace()?.id) {
       const known = workspaces().find((w) => w.id === workspaceId);
@@ -22,10 +23,6 @@ export const runTask = (task: Task, actions: Pick<ShellActions, "openWorkspace">
       if (task.items.length) prepareBuild(task.items, { fresh: task.fresh });
       else if (task.fresh) await newThread();
       goToBuild(focusComposer);
-    } else if (task.kind === "all-conversations") {
-      passAll();
-      if (arrangement().compact) setPeek("keys");
-      else patchPanels({ railOpen: true });
     } else if (task.kind === "conversation") {
       goToLayout(task.mode);
       if (task.threadId) await openThread(task.threadId);

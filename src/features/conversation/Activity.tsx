@@ -1,10 +1,10 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { AgentRun } from "../../lib/contracts";
-import { AppError, call } from "../../lib/ipc";
-import { Icon, IconButton, showToast } from "../../ui";
+import { Icon, IconButton } from "../../ui";
 import { Glyph } from "./Helpers";
 import { isStep, stepLine } from "./rows";
 import { conversation, runs } from "./state";
+import { stopRun } from "./stop";
 import { isActive } from "./turn";
 import { STATE } from "./words";
 
@@ -49,12 +49,6 @@ export function Activity() {
     const tick = setInterval(() => setNow(Date.now()), 1000);
     onCleanup(() => clearInterval(tick));
   });
-  const stop = (run: AgentRun) =>
-    void call("agent_cancel", { runId: run.id }).catch((e) =>
-      showToast(e instanceof AppError ? e.message : "Couldn't stop it. Try again.", {
-        error: true,
-      }),
-    );
   const count = () => `${working().length} ${working().length === 1 ? "agent" : "agents"} working`;
   const names = () => working().map((w) => w.name);
 
@@ -95,7 +89,7 @@ export function Activity() {
                               ? "Stop this conversation and its helpers"
                               : `Stop ${w().name}`
                           }
-                          onClick={() => stop(w().run)}
+                          onClick={() => stopRun(w().run.id)}
                         />
                       </li>
                     )}

@@ -3,12 +3,12 @@ import { settings } from "../../lib/app-state";
 import type { Theme } from "../../lib/theme";
 import { Button, Segmented } from "../../ui";
 import { Group, Row } from "../settings/parts";
-import { saveSettings } from "../shell/data";
 import { inSeason, isFestive } from "../sky/season";
 import { chosenTheme, look, mode, shownTheme } from "./appearance";
 import {
   chooseTheme,
   copyOf,
+  cross,
   customThemes,
   deleteTheme,
   duplicateTheme,
@@ -129,7 +129,7 @@ export function ThemeSettings() {
           label="Light or dark"
           value={settings()?.theme ?? "system"}
           options={[...MODES]}
-          onChange={(theme) => void saveSettings({ theme })}
+          onChange={(theme) => void cross({ theme })}
         />
       </Row>
       <WindowPreview theme={shownTheme()} look={look()} words />
@@ -179,17 +179,22 @@ export function ThemeSettings() {
         <Button
           icon="edit"
           disabled={editing() !== null}
+          aria-label={`Make your own from ${chosenTheme().name}`}
           onClick={() => edit(copyOf(chosenTheme()))}
         >
-          Make your own from {chosenTheme().name}
+          Make your own
         </Button>
         <Button icon="folder" onClick={() => void report(importTheme)}>
           Import a theme
         </Button>
         {/* A theme of your own has this word in the list above. */}
         <Show when={!customThemes().some((t) => t.id === chosenTheme().id)}>
-          <Button kind="quiet" onClick={() => void report(() => exportTheme(chosenTheme()))}>
-            Export {chosenTheme().name}
+          <Button
+            kind="quiet"
+            aria-label={`Export ${chosenTheme().name}`}
+            onClick={() => void report(() => exportTheme(chosenTheme()))}
+          >
+            Export
           </Button>
         </Show>
       </div>

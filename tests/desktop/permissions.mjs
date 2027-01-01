@@ -56,9 +56,7 @@ part("permissions", async ({ run, ui, step }) => {
     await page().keyboard.press("Control+k");
     await page().keyboard.type("new conversation");
     await page().keyboard.press("Enter");
-    await page()
-      .getByRole("heading", { name: /^What should we build in/ })
-      .waitFor();
+    await page().getByRole("heading", { name: "What should change?" }).waitFor();
   };
   /** Starts a build and goes to Browse before it asks. */
   const askedInBrowse = async () => {

@@ -69,6 +69,12 @@ agent. This page says what keeps them apart, and what does not.
   attach any file named after an `@`, so Nagi puts an invisible mark behind each
   `@` in what it gets. Codex cannot answer questions here. Instructions hidden in a page cannot run a command, open a
   file, hand out work or give permission.
+- **Nagi searches, not the assistant.** A reply can only name words to search for. Nagi
+  asks your search engine, reads at most four of the pages it listed, in private views
+  without your sign-ins, and sends the question again with them as untrusted text. An
+  address that a page or a reply names is never opened. Searches with an e-mail address,
+  a key or a long number in them are dropped, and the conversation shows the others.
+  Settings can turn this off.
 - **Modes and projects share a browser profile.** They share cookies and sign-ins within
   one Nagi user. A project's Bag lists its own notebooks. Moving a notebook can also move
   the research and conversations linked to it. Copying creates separate pages and sources.

@@ -399,7 +399,7 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
     await until(() => !first.info().maximized, "the window to be as it was");
   });
 
-  await t.test("a compact sidebar comes out over the page, which is put away", async () => {
+  await t.test("a compact sidebar comes out over the page, which goes on", async () => {
     await choose((dialog) =>
       dialog.getByRole("switch", { name: /^Hide sidebar automatically/ }).click(),
     );
@@ -407,12 +407,12 @@ test("the window keeps the arrangement chosen for it", { timeout: 300_000 }, asy
     await corners(first, 4, "the page to take its room");
     await ui.getByRole("button", { name: "Show sidebar" }).click();
     await ui.locator("#nagi-rail").waitFor();
-    await corners(first, 0, "the page to be put away");
     await sleep(600);
+    await corners(first, 4, "the page to stay");
     await first.app.screenshot(join(output, "compact-open.png"));
     await ui.keyboard.press("Escape");
     await until(async () => (await ui.locator("#nagi-rail").count()) === 0, "Escape to close it");
-    await corners(first, 4, "the page to come back");
+    await corners(first, 4, "the page to be whole");
   });
 
   assert.equal(await first.app.close(), 0);

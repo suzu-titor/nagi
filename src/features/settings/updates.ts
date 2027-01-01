@@ -1,14 +1,14 @@
 /** Looking for a new version once a day, and putting it in place when the person says so. */
 import { createSignal, onCleanup, onMount } from "solid-js";
-import { flushSession, settings } from "../../lib/app-state";
+import { settings } from "../../lib/app-state";
 import type { UpdateStatus } from "../../lib/commands/update";
-import { flushAll } from "../../lib/flush";
 import { AppError, call, on } from "../../lib/ipc";
 import { GENERAL } from "../../lib/prefs/use";
 import { askMain, comeHome, isMain } from "../../lib/windows";
 import { showToast } from "../../ui";
-import { unsavedPages } from "../notebook";
 import { attempt } from "../shell/data";
+import { unlessAtWork } from "../windows/at-work";
+import { saveAll } from "../windows/save";
 import { openSettings } from "./state";
 
 /** Not while the first window is still being drawn. */
@@ -46,10 +46,12 @@ export async function installUpdate(): Promise<void> {
   if (!isMain()) return askMain("installUpdate");
   setPercent(0);
   if (!update()?.found?.ready && !(await step("fetching", () => call("update_fetch")))) return;
+  unlessAtWork("Update", () => void install());
+}
+async function install(): Promise<void> {
   const home = await comeHome().catch(() => false);
-  await Promise.allSettled([flushAll(), flushSession()]);
-  if (!home || unsavedPages() > 0) {
-    showToast("A page has text that could not be saved. Update Nagi once it is.", { error: true });
+  if (!home || (await saveAll()) > 0) {
+    showToast("Something you wrote could not be saved. Update Nagi once it is.", { error: true });
     return;
   }
   setDoing("installing");

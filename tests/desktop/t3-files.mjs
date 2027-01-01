@@ -152,8 +152,7 @@ part("t3-files", async ({ run, ui, step }) => {
       60_000,
     );
     await b.thread(herbs, (one) => one.state === "done");
-    await ui.layout("Build").click();
-    await button(await b.shown(), "Open page").click();
+    await button(await b.back(), "Open page").click();
     await until(async () => (await tab.getByText("0 of 4 watered").count()) === 1, "the same tab");
     assert.equal((await pagesAt("/garden/herbs.html")).length, 1);
     // Neither a way out of the project nor another conversation's folder is an address.

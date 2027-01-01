@@ -116,7 +116,7 @@ export function BuildHead(props: {
             {
               label: apps().shown ? "Hide app rail" : "Show app rail",
               icon: "rail" as const,
-              hint: "Ctrl+Alt+0",
+              hint: keysOf("appRail"),
               onSelect: () => setShown(!apps().shown),
             },
             ...userMenu(),

@@ -12,6 +12,7 @@ import { lookForSkills, ownCommands } from "./skills";
 import { offerFor, type SlashCommand, type Typed, typedCommand, without } from "./slash";
 import {
   activeRun,
+  automatic,
   canUse,
   choose,
   chosenEffort,
@@ -28,6 +29,7 @@ import {
   newThread,
   patchDraft,
   permission,
+  pickedModel,
   providers,
   runs,
   setNotice,
@@ -56,6 +58,7 @@ function commandsNow(typed: string): SlashCommand[] {
   const building = draft().mode === "build";
   const efforts = effortsOf(using, chosenModel());
   const answering = activeRun();
+  const picks = () => !building && conversation.mode === "browse";
   const quiet = runs().length > 0 && !answering && !undecidedRun();
   const list: (SlashCommand | false | undefined)[] = [
     building && {
@@ -86,9 +89,14 @@ function commandsNow(typed: string): SlashCommand[] {
           .filter((p) => canUse(p, draft().mode))
           .flatMap((p) =>
             [null, ...p.models.map((m) => m.id)].map((model) => ({
-              word: `${calledIn(p, draft().mode)} ${model ?? "default"}`,
-              label: model ? fullName(p, model, draft().mode) : defaultOf(p, draft().mode),
-              checked: using?.id === p.id && chosenModel() === model,
+              word: `${calledIn(p, draft().mode)} ${model ?? (picks() ? "automatic" : "default")}`,
+              label: model
+                ? fullName(p, model, draft().mode)
+                : picks()
+                  ? `${calledIn(p, draft().mode)}, automatic`
+                  : defaultOf(p, draft().mode),
+              checked:
+                using?.id === p.id && (automatic() ? model === null : pickedModel() === model),
               run: () => choose({ provider: p.id, model }),
             })),
           ),

@@ -54,6 +54,8 @@ The numbers stay on this computer and say nothing about the pages you opened. Cl
 
 Press **Ctrl+J** to open Ask Nagi, or **Ctrl+K** and choose **Ask about this page**. Just ask: when your question is about the page beside it, the page goes along. The line above the message shows what will be sent. Take off anything you do not want to share, then send. A numbered mark in the answer takes you back to the passage. This needs Claude Code or Grok, installed and signed in.
 
+When an answer needs more than the page, or you write something like "search it up", Nagi searches the web with your search engine, reads a few pages and then answers from them. Press the line above the answer to see what it read. Settings can turn this off.
+
 The microphone in the message box, or **Ctrl+Shift+M**, turns speech into text on this PC. Nothing is sent until you send it. The first time, Nagi asks before it fetches the speech model.
 
 ## Keep it in a notebook
@@ -98,7 +100,7 @@ When a build needs an answer while you are somewhere else, Nagi plays a short so
 
 ## See who is at work
 
-When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. A mode or a project where something works has a sign too. Open the corner to see what each one is doing, answer it, or go there. A button there takes you back.
+When a conversation is working, waiting, or needs you, the corner of the window says so in every mode. A mode or a project where something works has a sign too. Open the corner to see what each one is doing, answer it, or go there. A button there takes you back. The cross beside it puts away what has stopped or finished; the conversation stays unread.
 
 ## Change how the window is laid out
 

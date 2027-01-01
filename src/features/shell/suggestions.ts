@@ -62,20 +62,45 @@ function wordsOf(text: string): string[] {
     .filter(Boolean);
 }
 
+/** A page taken apart for matching: its host, its words with a space before each, and all of it. */
+interface Parts {
+  host: string;
+  words: string;
+  all: string;
+}
+function partsOf(url: string, title: string): Parts {
+  // Every address starts with http, so the scheme says nothing about a match.
+  const place = url.replace(/^https?:\/\/(www\.)?/i, "");
+  return {
+    host: hostOf(url),
+    words: ["", ...wordsOf(title), ...wordsOf(place)].join(" "),
+    all: `${title} ${place}`.toLowerCase(),
+  };
+}
+/** Kept for each page, because thousands of bookmarks are asked again with every letter. */
+const known = new WeakMap<SuggestionPage, Parts & { url: string; title: string }>();
+function knownParts(page: SuggestionPage): Parts {
+  const { url, title } = page;
+  const had = known.get(page);
+  if (had && had.url === url && had.title === title) return had;
+  const parts = { ...partsOf(url, title), url, title };
+  known.set(page, parts);
+  return parts;
+}
+
+function scoreOf(q: string, { host, words, all }: Parts): number | null {
+  if (host.startsWith(q)) return 0;
+  // No word has a space in it, so words that were typed together are looked for as they stand.
+  if (!q.includes(" ") && words.includes(` ${q}`)) return 1;
+  // A pasted full address still matches; "http" alone does not.
+  const typed = q.replace(/^https?:\/\/(www\.)?/, "");
+  return typed && all.includes(typed) ? 2 : null;
+}
+
 /** Host prefix is 0, a word prefix is 1, any other substring is 2. */
 export function matchScore(query: string, url: string, title: string): number | null {
   const q = query.trim().toLowerCase();
-  if (!q) return null;
-  const host = hostOf(url);
-  if (host.startsWith(q) || host.replace(/:\d+$/, "").startsWith(q)) return 0;
-  // Every address starts with http, so the scheme says nothing about a match.
-  const place = url.replace(/^https?:\/\/(www\.)?/i, "");
-  const words = [...wordsOf(title), ...wordsOf(place)];
-  if (words.some((word) => word.startsWith(q))) return 1;
-  // A pasted full address still matches; "http" alone does not.
-  const typed = q.replace(/^https?:\/\/(www\.)?/, "");
-  if (typed && `${title} ${place}`.toLowerCase().includes(typed)) return 2;
-  return null;
+  return q ? scoreOf(q, partsOf(url, title)) : null;
 }
 
 function usable(url: string): boolean {
@@ -91,7 +116,7 @@ export function rankSuggestions(
   sources: SuggestionSources,
   limit = SUGGESTION_LIMIT,
 ): Suggestion[] {
-  const q = query.trim();
+  const q = query.trim().toLowerCase();
   if (!q) return [];
 
   const ranked: { item: Suggestion; score: number; order: number }[] = [];
@@ -100,7 +125,7 @@ export function rankSuggestions(
 
   const consider = (kind: SuggestionKind, page: SuggestionPage, tabId?: string) => {
     if (!usable(page.url)) return;
-    const score = matchScore(q, page.url, page.title);
+    const score = scoreOf(q, knownParts(page));
     if (score === null) return;
     const key = canon(page.url);
     const item: Suggestion = {

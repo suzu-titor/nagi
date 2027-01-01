@@ -302,7 +302,7 @@ fn install(w: &Webview, app: &AppHandle, id: &str, instance: u64, muted: bool) -
         core.Settings()?.SetAreHostObjectsAllowed(false)?;
         core.Settings()?.SetIsZoomControlEnabled(true)?;
         browser::apply_reputation_check(&core, smart_screen);
-        crate::downloads::attach_download_handler(&core, app.clone())?;
+        crate::downloads::attach_download_handler(&core, app.clone(), &super::label(&id))?;
         crate::shield::webview::attach(&core, app.clone(), id.clone())?;
         if muted {
             core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
@@ -529,8 +529,7 @@ fn install(w: &Webview, app: &AppHandle, id: &str, instance: u64, muted: bool) -
                 {
                     return Ok(());
                 }
-                let mut key = 0;
-                args.VirtualKey(&mut key)?;
+                let key = crate::keys::key_of(&args)?;
                 if let Some(combo) = crate::keys::pressed(key).filter(|combo| {
                     // An app searches and zooms with WebView2's own keys.
                     let keys = a.state::<crate::keys::Forwarded>();
@@ -653,7 +652,7 @@ fn install_popup(window: &WebviewWindow, app: &AppHandle) {
             let _ = settings.SetAreHostObjectsAllowed(false);
         }
         browser::apply_reputation_check(&core, smart_screen);
-        let _ = crate::downloads::attach_download_handler(&core, handle.clone());
+        let _ = crate::downloads::attach_download_handler(&core, handle.clone(), &label);
         let _ = crate::shield::webview::attach(&core, handle.clone(), label.clone());
         if let Ok(wv18) = core.cast::<ICoreWebView2_18>() {
             let _ = wv18.add_LaunchingExternalUriScheme(

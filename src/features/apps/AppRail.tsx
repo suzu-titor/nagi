@@ -80,12 +80,14 @@ export function AppRail(props: { side: Side }) {
     const start = e.clientY;
     const listening = new AbortController();
     const { signal } = listening;
+    // Held from the start, or letting go beside the rail would be heard by nobody.
+    held.setPointerCapture?.(e.pointerId);
     held.addEventListener(
       "pointermove",
       (move: PointerEvent) => {
+        if (move.buttons === 0) return end(move);
         const by = move.clientY - start;
         if (!drag() && Math.abs(by) < DRAG_START) return;
-        if (!drag()) held.setPointerCapture?.(move.pointerId);
         const to = Math.max(0, Math.min(ids().length - 1, from + Math.round(by / PITCH)));
         setDrag({ from, to, by });
       },
@@ -105,6 +107,7 @@ export function AppRail(props: { side: Side }) {
     };
     held.addEventListener("pointerup", end, { signal });
     held.addEventListener("pointercancel", end, { signal });
+    held.addEventListener("lostpointercapture", end, { signal });
   };
 
   /** Where a mark sits while one is being dragged. */

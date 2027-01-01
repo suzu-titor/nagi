@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { Button, IconButton } from "../../ui";
+import { Button, IconButton, rowsMove } from "../../ui";
 import {
   deleteLayout,
   layout,
@@ -45,7 +45,7 @@ export function LayoutSettings() {
         when={prefs().saved.length}
         fallback={<p class="nt-note">Saved layouts keep their widgets and backdrop.</p>}
       >
-        <ul class="nt-layouts" aria-label="Saved layouts">
+        <ul ref={rowsMove} class="nt-layouts" aria-label="Saved layouts">
           <For each={prefs().saved}>
             {(saved) => (
               <li>

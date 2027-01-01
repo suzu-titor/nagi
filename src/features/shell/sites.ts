@@ -28,19 +28,29 @@ export function siteName(url: string): string {
 }
 
 /**
- * Which pinned tab stands behind each tile: the first pinned tab in order on that site now.
- * At most one tab per tile, so no tab is ever lost from sight.
+ * Which pinned tab stands behind each tile: the one it was opened in, wherever that has gone
+ * since, or else the first pinned tab in order on that site now. At most one tab per tile, so no
+ * tab is ever lost from sight.
  */
 export function tileTabs<T extends { id: string; pinned: boolean; url: string }>(
   sorted: readonly T[],
   sites: readonly { id: string; url: string }[],
   urlOf: (tab: T) => string = (tab) => tab.url,
+  tileOf: (tabId: string) => string | undefined = () => undefined,
 ): Map<string, string> {
   const taken = new Set<string>();
   const map = new Map<string, string>();
+  const known = new Set(sites.map((site) => site.id));
+  for (const tab of sorted) {
+    const site = tab.pinned ? tileOf(tab.id) : undefined;
+    if (!site || !known.has(site)) continue;
+    taken.add(tab.id);
+    if (!map.has(site)) map.set(site, tab.id);
+    else taken.delete(tab.id);
+  }
   for (const site of sites) {
     const name = siteName(site.url);
-    if (!name) continue;
+    if (!name || map.has(site.id)) continue;
     const match = sorted.find(
       (tab) => tab.pinned && !taken.has(tab.id) && siteName(urlOf(tab)) === name,
     );

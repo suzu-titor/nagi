@@ -6,6 +6,18 @@ import { type ClockOptions, clockOptions, dateText } from "../clock-options";
 import { usePage } from "../context";
 import { createNow, useLocale } from "../now";
 import { dayPassed, hourText, pad, spoken, weekNumber } from "../words";
+import { Rolling } from "./Rolling";
+
+/** The same place on the dial, reached the short way round, so no hand runs back at the hour. */
+function onward(part: () => number): () => string {
+  const turned = createMemo<number>((before) => {
+    const to = part() * 360;
+    if (before === undefined) return to;
+    const by = (((to - before) % 360) + 540) % 360;
+    return before + by - 180;
+  });
+  return () => `${turned()}deg`;
+}
 
 /** Twelve ticks and hands as fine as a hair. No numbers, no rim. */
 function Dial(props: { now: Date; seconds: boolean; label: string }) {
@@ -13,6 +25,11 @@ function Dial(props: { now: Date; seconds: boolean; label: string }) {
   const hour = () => ((props.now.getHours() % 12) + props.now.getMinutes() / 60) / 12;
   const minute = () =>
     (props.now.getMinutes() + (props.seconds ? props.now.getSeconds() / 60 : 0)) / 60;
+  const hands = {
+    hour: onward(hour),
+    minute: onward(minute),
+    second: onward(() => props.now.getSeconds() / 60),
+  };
   return (
     <svg class="nt-dial" viewBox="0 0 100 100" role="img" aria-label={props.label}>
       <For each={Array.from({ length: 12 }, (_, i) => i)}>
@@ -35,7 +52,7 @@ function Dial(props: { now: Date; seconds: boolean; label: string }) {
         y1="54"
         x2="50"
         y2="24"
-        transform={turn(hour())}
+        style={{ rotate: hands.hour() }}
       />
       <line
         class="nt-hand"
@@ -44,7 +61,7 @@ function Dial(props: { now: Date; seconds: boolean; label: string }) {
         y1="56"
         x2="50"
         y2="7"
-        transform={turn(minute())}
+        style={{ rotate: hands.minute() }}
       />
       <Show when={props.seconds}>
         <line
@@ -54,7 +71,7 @@ function Dial(props: { now: Date; seconds: boolean; label: string }) {
           y1="60"
           x2="50"
           y2="5"
-          transform={turn(props.now.getSeconds() / 60)}
+          style={{ rotate: hands.second() }}
         />
       </Show>
       <circle cx="50" cy="50" r="1.6" />
@@ -84,18 +101,22 @@ export function ClockFace(props: {
   const iso = createUniqueId();
   const Seconds = () => (
     <Show when={options().seconds}>
-      <span class="nt-seconds">{pad(props.now.getSeconds())}</span>
+      <span class="nt-seconds">
+        <Rolling text={pad(props.now.getSeconds())} />
+      </span>
     </Show>
   );
   const Half = () => (
     <Show when={hours()}>
-      <span class="nt-half">{half()}</span>
+      <span class="nt-half">
+        <Rolling text={half()} by="word" />
+      </span>
     </Show>
   );
   const Line = () => (
     <p class="nt-time">
       <time class="nt-figures" datetime={props.now.toISOString()} id={iso}>
-        {hour()}:{minute()}
+        <Rolling text={`${hour()}:${minute()}`} />
       </time>
       <span class="nt-small">
         <Seconds />
@@ -105,7 +126,9 @@ export function ClockFace(props: {
   );
   const Under = () => (
     <Show when={options().date}>
-      <p class="nt-date">{date()}</p>
+      <p class="nt-date">
+        <Rolling text={date()} by="word" />
+      </p>
     </Show>
   );
   return (
@@ -133,8 +156,12 @@ export function ClockFace(props: {
         <Match when={options().preset === "stacked"}>
           <p class="nt-stack">
             <time class="nt-figures" datetime={props.now.toISOString()}>
-              <span>{pad(Number(hour()))}</span>
-              <span>{minute()}</span>
+              <span>
+                <Rolling text={pad(Number(hour()))} />
+              </span>
+              <span>
+                <Rolling text={minute()} />
+              </span>
             </time>
             {/* Beside the minutes, as on every other face, and out of the figures' way. */}
             <span class="nt-small">
@@ -151,7 +178,7 @@ export function ClockFace(props: {
         <Match when={options().preset === "spoken"}>
           <p class="nt-figures nt-said">
             <time datetime={props.now.toISOString()}>
-              {spoken(props.now.getHours(), props.now.getMinutes())}
+              <Rolling text={spoken(props.now.getHours(), props.now.getMinutes())} by="whole" />
             </time>
           </p>
           <Under />

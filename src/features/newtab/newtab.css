@@ -275,6 +275,21 @@
   font-weight: var(--clock-weight, 300);
   letter-spacing: -0.025em;
 }
+/* One figure or word that can change. The one it had before leaves over its head. */
+.nt-part {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+}
+.nt-part > span {
+  display: inline-block;
+}
+.nt-part[data-was]::before {
+  content: attr(data-was);
+  position: absolute;
+  inset: 0;
+  text-align: center;
+}
 .nt-small {
   display: flex;
   gap: 0.35em;
@@ -300,7 +315,7 @@
   letter-spacing: -0.045em;
   line-height: 0.87;
 }
-.nt-stack span {
+.nt-stack time > span {
   display: block;
 }
 .nt-stack .nt-figures {
@@ -322,6 +337,18 @@
   margin: 0 0.6em 0 0;
 }
 
+/* A sentence may take a second line, and balances itself within it. */
+.nt-said .nt-part {
+  display: block;
+  white-space: inherit;
+  text-wrap: inherit;
+}
+.nt-said .nt-part > span {
+  display: block;
+}
+.nt-said .nt-part[data-was]::before {
+  text-align: inherit;
+}
 .nt-said {
   font-size: min(calc(60px * var(--clock-size, 1)), calc((100cqh - var(--under)) / 2.3), 10cqw);
   font-weight: var(--clock-weight, 300);
@@ -355,6 +382,7 @@
   margin-top: -1px;
   border-radius: 2px;
   background: currentcolor;
+  transition: width var(--t-clock) var(--ease);
 }
 
 .nt-face[data-preset="ledger"] {
@@ -387,6 +415,13 @@
 .nt-tick,
 .nt-hand {
   vector-effect: non-scaling-stroke;
+}
+.nt-hand {
+  transform-origin: 50px 50px;
+  transition: rotate var(--t-clock) var(--ease);
+}
+.nt-hand[data-hand="second"] {
+  transition-duration: calc(var(--t-clock) / 2);
 }
 .nt-tick {
   stroke-width: 1px;

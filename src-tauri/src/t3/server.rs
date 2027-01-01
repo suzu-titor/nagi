@@ -35,6 +35,10 @@ use tauri::{AppHandle, Emitter, Manager};
 const START_WITHIN: Duration = Duration::from_secs(120);
 /// Longer than the server holds a request for changes.
 const HOLD: Duration = Duration::from_secs(40);
+/// How long the view's own address is waited for.
+const PORT_WITHIN: Duration = Duration::from_secs(3);
+/// A service that runs and has said nothing for so long never will.
+const SILENT_FOR: Duration = Duration::from_secs(150);
 const ANSWER: Duration = Duration::from_secs(30);
 /// Starting a conversation may make a worktree first, which copies a whole project.
 const LAUNCH: Duration = Duration::from_secs(300);
@@ -79,6 +83,9 @@ struct Saved {
     /// The view keeps its drafts and layout by address, so the address stays while it is free.
     #[serde(default)]
     port: Option<u16>,
+    /// Where it was while that one was taken, so that a second start is at least there again.
+    #[serde(default)]
+    spare: Option<u16>,
     #[serde(default)]
     pairs: Vec<Pair>,
     #[serde(default)]
@@ -286,13 +293,28 @@ pub fn is_here(app: &AppHandle) -> bool {
         && bundle(app).is_some()
 }
 
-fn free_port(last: Option<u16>) -> Result<u16> {
-    let free = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
-    let socket = match last {
-        Some(port) => free(port).or_else(|_| free(0))?,
-        None => free(0)?,
-    };
-    Ok(socket.local_addr()?.port())
+fn is_free(port: u16) -> bool {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+
+/// The address the view's drafts are under. Whoever has it now, such as a service that is just
+/// ending, gets a moment to leave.
+fn usual_port(last: Option<u16>, spare: Option<u16>) -> Result<u16> {
+    if let Some(port) = last {
+        let end = Instant::now() + PORT_WITHIN;
+        while !is_free(port) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    if let Some(port) = [last, spare]
+        .into_iter()
+        .flatten()
+        .find(|port| is_free(*port))
+    {
+        return Ok(port);
+    }
+    let any = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    Ok(any.local_addr()?.port())
 }
 
 fn secret() -> String {
@@ -407,6 +429,21 @@ pub(super) fn prepared(app: &AppHandle) {
     }
 }
 
+/// Gives the service the assistants it does not look for itself. While it runs, it reads the file
+/// again when that has changed.
+pub(super) fn add_assistants(app: &AppHandle) {
+    let home = data(app);
+    if !home.is_dir() {
+        return;
+    }
+    let mut inner = recall(app);
+    let before = inner.saved.assistants.clone();
+    assistants::add(&home, &mut inner.saved.assistants);
+    if inner.saved.assistants != before {
+        save(app, &inner);
+    }
+}
+
 fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
     let state = server(app);
     let _one = state.database.lock().unwrap_or_else(|e| e.into_inner());
@@ -415,9 +452,12 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
     let _ = place_database(bundle, &home);
     let live = {
         let mut inner = recall(app);
-        let port = free_port(inner.saved.port)?;
-        if inner.saved.port != Some(port) {
+        let port = usual_port(inner.saved.port, inner.saved.spare)?;
+        if inner.saved.port.is_none() {
             inner.saved.port = Some(port);
+            save(app, &inner);
+        } else if ![inner.saved.port, inner.saved.spare].contains(&Some(port)) {
+            inner.saved.spare = Some(port);
             save(app, &inner);
         }
         Live {
@@ -426,14 +466,7 @@ fn start(app: &AppHandle, bundle: &Path) -> Result<(Child, job::Tied, Live)> {
             token: secret(),
         }
     };
-    {
-        let mut inner = recall(app);
-        let before = inner.saved.assistants.clone();
-        assistants::add(&home, &mut inner.saved.assistants);
-        if inner.saved.assistants != before {
-            save(app, &inner);
-        }
-    }
+    add_assistants(app);
     let mut command = node(bundle, &home);
     let log = fs::File::create(home.join("server.log"))?;
     command
@@ -531,6 +564,8 @@ fn run(app: &AppHandle, bundle: &Path) -> bool {
         state.lock().live = Some(live.clone());
         let mut knows = first.digest.clone();
         prepared(app);
+        // Always once: trust, or the list of projects, can have changed while Build was off.
+        let _ = match_projects(app);
         heard(app, first);
         view::server_started(app, &live);
         super::older::bring(app);
@@ -541,15 +576,24 @@ fn run(app: &AppHandle, bundle: &Path) -> bool {
                 message: None,
             },
         );
-        while !over(&mut child) {
+        let mut heard_at = Instant::now();
+        while !over(&mut child) && heard_at.elapsed() < SILENT_FOR {
+            let asked = Instant::now();
             match get_state(&live, knows.as_deref(), HOLD) {
                 Ok(now) => {
+                    heard_at = Instant::now();
                     if now.digest != knows {
                         knows.clone_from(&now.digest);
                         heard(app, now);
                     }
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(300)),
+                Err(_) => {
+                    // Asked for longer than that, the computer has slept in between.
+                    if asked.elapsed() > HOLD + ANSWER {
+                        heard_at = Instant::now();
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
+                }
             }
         }
     }
@@ -684,7 +728,8 @@ fn heard(app: &AppHandle, answer: Answer) {
     let changed = {
         let mut inner = recall(app);
         let of = |project: &str| {
-            let pair = inner.saved.pairs.iter().find(|p| p.project == project);
+            let mut pairs = inner.saved.pairs.iter();
+            let pair = pairs.find(|p| p.project == project && !p.gone);
             pair.map(|p| p.workspace.clone())
         };
         let next: Vec<_> = threads
@@ -710,12 +755,7 @@ fn heard(app: &AppHandle, answer: Answer) {
         }
         changed
     };
-    let works = |id: &str| {
-        thread(app, id).is_some_and(|t| {
-            use ThreadState::*;
-            matches!(t.state, Working | Permission | Question)
-        })
-    };
+    let works = |id: &str| thread(app, id).is_some_and(|t| t.state.is_open());
     if searches(app).keep(works) || changed {
         tell_threads(app);
     }
@@ -791,6 +831,7 @@ pub fn match_projects(app: &AppHandle) -> Result<()> {
                         path: one.path,
                         away: false,
                         resting: false,
+                        gone: false,
                     });
                 }
             }
@@ -811,19 +852,13 @@ pub fn match_projects(app: &AppHandle) -> Result<()> {
                 ours_changed |= done.is_ok();
                 remember(pair);
             }
-            Step::RemoveThere(id) => {
-                let _ = post(
-                    &live,
-                    "/api/nagi/project",
-                    &json!({ "type": "remove", "id": id }),
-                );
-            }
-            Step::Rest(pair) => {
-                let _ = post(
-                    &live,
-                    "/api/nagi/project",
-                    &json!({ "type": "rest", "id": pair.project }),
-                );
+            // Said each time: Build knows it only until it ends.
+            Step::Leave(pair) | Step::Rest(pair) => {
+                let body = json!({ "type": "rest", "id": pair.project });
+                let _ = post(&live, "/api/nagi/project", &body);
+                if pair.gone {
+                    remember(pair);
+                }
             }
             Step::TakeIn(one) => {
                 let store = app.state::<Store>();
@@ -842,6 +877,7 @@ pub fn match_projects(app: &AppHandle) -> Result<()> {
                     path: made.path.unwrap_or(one.path),
                     away: false,
                     resting: false,
+                    gone: false,
                 });
             }
         }
@@ -897,8 +933,40 @@ pub(super) fn remember_carried(app: &AppHandle, thread: String) {
 /// The other way round.
 pub fn workspace_of(app: &AppHandle, project: &str) -> Option<String> {
     let inner = recall(app);
-    let pair = inner.saved.pairs.iter().find(|p| p.project == project);
+    let mut pairs = inner.saved.pairs.iter();
+    let pair = pairs.find(|p| p.project == project && !p.gone);
     pair.map(|p| p.workspace.clone())
+}
+
+/// The projects in Build of what was taken off Nagi's list.
+pub fn projects_left(app: &AppHandle) -> Vec<String> {
+    let inner = recall(app);
+    let pairs = inner.saved.pairs.iter();
+    pairs
+        .filter(|p| p.gone)
+        .map(|p| p.project.clone())
+        .collect()
+}
+
+/// Whether an agent of Build works, or waits for an answer.
+pub fn busy(app: &AppHandle) -> bool {
+    app.try_state::<Server>()
+        .is_some_and(|server| server.live().is_some())
+        && threads(app).iter().any(|thread| thread.state.is_open())
+}
+
+/// Refuses while an agent of Build works in this project.
+pub fn require_idle(app: &AppHandle, workspace_id: &str) -> Result<()> {
+    let busy = threads(app).into_iter().any(|thread| {
+        thread.workspace_id.as_deref() == Some(workspace_id) && thread.state.is_open()
+    });
+    if busy && server(app).live().is_some() {
+        return Err(AppError::Invalid(
+            "An agent is still working in this project, or waits for your answer. Stop it first."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Where Build makes the copies that conversations work in, which its settings can change.
@@ -995,10 +1063,12 @@ mod tests {
 
     #[test]
     fn the_same_port_again_while_it_is_free() {
-        let first = free_port(None).unwrap();
-        assert_eq!(free_port(Some(first)).unwrap(), first);
+        let first = usual_port(None, None).unwrap();
+        assert_eq!(usual_port(Some(first), None).unwrap(), first);
         let _taken = TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap();
-        assert_ne!(free_port(Some(first)).unwrap(), first);
+        let other = usual_port(Some(first), None).unwrap();
+        assert_ne!(other, first);
+        assert_eq!(usual_port(Some(first), Some(other)).unwrap(), other);
     }
 
     #[test]

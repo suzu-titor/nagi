@@ -180,7 +180,7 @@
 }
 @container (width < 132px) {
   .book-title {
-    font-size: 15px;
+    font-size: clamp(12px, 14cqi, 15px);
   }
   .book[data-texture="paper"] .book-title {
     font-size: 13px;

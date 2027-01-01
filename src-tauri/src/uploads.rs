@@ -158,29 +158,47 @@ pub fn find(store: &Store, id: &str) -> Result<Kept> {
     })
 }
 
-/// Removes what no message, draft or waiting message mentions any more. Called at the start.
+/// Removes what no message, draft or waiting message mentions any more. It reads through every
+/// message, so it goes one file at a time and lets everything else at the store in between.
 pub fn tidy(store: &Store) -> Result<()> {
-    let unused: Vec<String> = {
+    let old: Vec<String> = {
         let db = store.conn();
-        let mut query = db.prepare(
-            "SELECT id FROM uploads u WHERE created_at < ?1
-               AND NOT EXISTS (SELECT 1 FROM agent_runs WHERE instr(context, u.id))
-               AND NOT EXISTS (SELECT 1 FROM threads WHERE instr(draft, u.id))
-               AND NOT EXISTS (SELECT 1 FROM waiting_messages WHERE instr(context, u.id))
-               AND NOT EXISTS (SELECT 1 FROM sessions WHERE instr(state, u.id))",
-        )?;
+        let mut query = db.prepare("SELECT id FROM uploads WHERE created_at < ?1")?;
         let rows = query.query_map([now_ms() - UNUSED_KEPT], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    for id in unused {
-        let folder = store.1.join("uploads").join(&id);
-        if !folder.exists() || std::fs::remove_dir_all(&folder).is_ok() {
-            store
-                .conn()
-                .execute("DELETE FROM uploads WHERE id = ?1", [id])?;
-        }
+    for id in old {
+        remove_unused(store, &id)?;
+        std::thread::yield_now();
     }
     Ok(())
+}
+
+fn remove_unused(store: &Store, id: &str) -> Result<()> {
+    // Held to the end, so that nothing can mention it between the look and the removal.
+    let db = store.conn();
+    let used: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM agent_runs WHERE instr(context, ?1))
+             OR EXISTS (SELECT 1 FROM threads WHERE instr(draft, ?1))
+             OR EXISTS (SELECT 1 FROM waiting_messages WHERE instr(context, ?1))
+             OR EXISTS (SELECT 1 FROM sessions WHERE instr(state, ?1))",
+        [id],
+        |r| r.get(0),
+    )?;
+    let folder = store.1.join("uploads").join(id);
+    if !used && (!folder.exists() || std::fs::remove_dir_all(&folder).is_ok()) {
+        db.execute("DELETE FROM uploads WHERE id = ?1", [id])?;
+    }
+    Ok(())
+}
+
+/// Tidies once the window has long been there, and out of its way.
+pub fn tidy_later(app: tauri::AppHandle) {
+    use tauri::Manager;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        let _ = tidy(&app.state::<Store>());
+    });
 }
 
 #[tauri::command(async)]

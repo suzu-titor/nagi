@@ -198,12 +198,19 @@ part("reading", async ({ run, docs, ui, step }) => {
     await run.shot("typed question");
   });
 
+  /** Nothing went along but how the answer can ask Nagi to look something up. */
+  const alone = async (run, words) => {
+    const prompt = await ui.prompt(run);
+    assert.ok(prompt.startsWith(`${words}\n\n---\nNagi can look things up`), prompt);
+    assert.ok(!prompt.includes("-----BEGIN"), prompt);
+  };
+
   await step("a question about something else goes without the page", async () => {
     await ui.newConversation();
     await ui.say("How many people live in Oslo?");
     const done = await ui.lastRun(workspaceId);
     assert.deepEqual(done.context, []);
-    assert.equal(await ui.prompt(done), "How many people live in Oslo?");
+    await alone(done, "How many people live in Oslo?");
   });
 
   await step("going to another page before Send takes the one that is open then", async () => {
@@ -314,7 +321,7 @@ part("reading", async ({ run, docs, ui, step }) => {
     await ui.say("What did I ask before?");
     const done = await ui.lastRun(workspaceId);
     assert.notEqual(done.threadId, before.thread.id);
-    assert.equal(await ui.prompt(done), "What did I ask before?");
+    await alone(done, "What did I ask before?");
     assert.equal(await ui.messages().getByText("Summarize this page").count(), 0);
   });
 });

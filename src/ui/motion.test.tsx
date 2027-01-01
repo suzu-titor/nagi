@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { overlays } from "../lib/app-state";
 import { closeMenu, Dialog, MenuHost, openMenu, Segmented } from ".";
-import { appear, panelMotion, settling } from "./motion";
+import { appear, panelMotion, rowsMove, settling } from "./motion";
 
 /** Movements that only end when a test says so, which jsdom cannot run itself. */
 interface Running {
@@ -33,6 +33,7 @@ beforeAll(() => {
     "--t-pop": "190ms",
     "--t-pop-out": "120ms",
     "--t-tab": "210ms",
+    "--t-row": "210ms",
     "--t-side": "260ms",
     "--t-side-out": "190ms",
     "--t-fade": "100ms",
@@ -264,5 +265,57 @@ describe("the selection", () => {
     await finish();
     expect(document.querySelector(".ui-glide")).toBeNull();
     expect(document.querySelector("[data-glide], [data-glide-to]")).toBeNull();
+  });
+});
+
+describe("a list whose rows go", () => {
+  const sizes = { offsetWidth: 200, offsetHeight: 30, offsetLeft: 0 };
+  beforeEach(() => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    for (const [name, value] of Object.entries(sizes)) {
+      vi.spyOn(HTMLElement.prototype, name as "offsetWidth", "get").mockReturnValue(value);
+    }
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return [...(this.parentElement?.children ?? [])].indexOf(this) * 30;
+    });
+  });
+
+  it("fades the one that went where it was, and closes up under it", async () => {
+    const [rows, setRows] = createSignal(["a", "b", "c"]);
+    render(() => (
+      <ul ref={rowsMove}>
+        <For each={rows()}>{(row) => <li data-line={row}>{row}</li>}</For>
+      </ul>
+    ));
+    setRows(["a", "c"]);
+    await Promise.resolve();
+    expect(copies()).toHaveLength(1);
+    const copy = copies()[0] as HTMLElement;
+    expect([copy.textContent, copy.style.top]).toEqual(["b", "30px"]);
+    // It answers to nothing any more.
+    expect([copy.inert, copy.getAttribute("data-line")]).toEqual([true, null]);
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["a", "c"]);
+    const moved = running.find((m) => m.el.textContent === "c");
+    expect(moved?.frames[0]).toMatchObject({ translate: "0px 30px" });
+    await finish();
+    expect(copies()).toHaveLength(0);
+  });
+
+  it("keeps still when a row is only drawn anew", async () => {
+    const [rows, setRows] = createSignal([{ at: 1 }, { at: 2 }]);
+    render(() => (
+      <ul ref={rowsMove}>
+        <For each={rows()}>{(row) => <li>{row.at}</li>}</For>
+      </ul>
+    ));
+    setRows(([first]) => [first as { at: number }, { at: 3 }]);
+    await Promise.resolve();
+    expect(running).toEqual([]);
   });
 });

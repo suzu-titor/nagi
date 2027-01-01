@@ -1,13 +1,13 @@
 import { createSignal, onMount, Show } from "solid-js";
-import { flushSession, settings } from "../../lib/app-state";
-import { flushAll } from "../../lib/flush";
+import { settings } from "../../lib/app-state";
 import { call } from "../../lib/ipc";
 import { PERFORMANCE } from "../../lib/prefs/use";
 import { askMain, comeHome, isMain } from "../../lib/windows";
 import { Button, showToast } from "../../ui";
 import { apps } from "../apps/state";
-import { unsavedPages } from "../notebook";
 import { attempt, saveSection, saveSettings } from "../shell/data";
+import { unlessAtWork } from "../windows/at-work";
+import { saveAll } from "../windows/save";
 import { Choice, Group, Row, Toggle } from "./parts";
 import { openSettings } from "./state";
 
@@ -22,10 +22,12 @@ const SLEEP = [
 /** Saves everything, then starts Nagi again, as closing it would. */
 export async function restart(): Promise<void> {
   if (!isMain()) return askMain("restart");
+  unlessAtWork("Restart", () => void startAgain());
+}
+async function startAgain(): Promise<void> {
   const home = await comeHome().catch(() => false);
-  await Promise.allSettled([flushAll(), flushSession()]);
-  if (!home || unsavedPages() > 0) {
-    showToast("A page has text that could not be saved. Restart Nagi once it is.", {
+  if (!home || (await saveAll()) > 0) {
+    showToast("Something you wrote could not be saved. Restart Nagi once it is.", {
       error: true,
     });
     return;

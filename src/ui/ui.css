@@ -260,12 +260,65 @@
 
 /* A page is changing places with its picture. What floats comes in when that is done. */
 [data-stepping]
-  :is(.ui-menu, .ui-pop, .ui-dialog, .ui-palette, .sh-suggest, .se-ask, .sh-peek, .ap-out):not(
-    [data-quiet]
-  ),
+  :is(.ui-menu, .ui-pop, .ui-dialog, .ui-palette, .sh-suggest, .se-ask):not([data-quiet]),
 [data-stepping] :is(.ui-dialog, .ui-palette)::backdrop {
   opacity: 0 !important;
   animation: none !important;
+}
+
+/*
+ * What slides out of the window's edge over a page, see Drawer.tsx. The outer box stands where it
+ * will be and hides what has not come out yet; only the inner one moves.
+ */
+.ui-drawer {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--shift, 0px));
+  clip-path: inset(-64px -64px -64px 0);
+}
+.ui-drawer[data-side="right"] {
+  right: calc(-1 * var(--shift, 0px));
+  left: auto;
+  clip-path: inset(-64px 0 -64px -64px);
+}
+.ui-drawer-panel {
+  display: flex;
+  height: 100%;
+  background: var(--chrome);
+  /* The sheet under it has a fine edge that reaches out above and below. */
+  box-shadow:
+    0 -2px 0 var(--chrome),
+    0 4px 0 var(--chrome);
+}
+/*
+ * It is of the desk, so what it lies over ends beside it as a sheet does, with round corners of its
+ * own. The strip is a sheet's end, and only what lies outside its curve is painted. Over a native
+ * page the core does the same.
+ */
+.ui-drawer-panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: var(--radius-sheet);
+  border-radius: var(--radius-sheet) 0 0 var(--radius-sheet);
+  corner-shape: var(--curve);
+  box-shadow: 0 0 0 var(--radius-sheet) var(--chrome);
+  clip-path: inset(-2px 0 -4px);
+  pointer-events: none;
+}
+.ui-drawer[data-side="right"] > .ui-drawer-panel::before {
+  right: 100%;
+  left: auto;
+  border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
+}
+@media (forced-colors: active) {
+  .ui-drawer-panel::before {
+    content: none;
+  }
 }
 
 /* Everything that floats shares one material */
@@ -695,10 +748,21 @@
     max-width: min(440px, calc(100vw - 440px));
   }
 }
+/* Exactly over the address field, whatever stands beside it, once there is room for the words. */
+@supports (anchor-name: --address) {
+  .sh-toolbar .sh-address {
+    anchor-name: --address;
+  }
+  .ui-toast-host {
+    left: anchor(--address center, 50%);
+    max-width: max(280px, anchor-size(--address width, min(440px, calc(100vw - 440px))));
+  }
+}
 /* Settings covers any native page, so a message moves to the foot instead of covering search. */
 body:has(.se) .ui-toast-host {
   top: auto;
   bottom: 16px;
+  left: 50%;
   max-width: min(520px, calc(100vw - 32px));
 }
 .ui-toast {

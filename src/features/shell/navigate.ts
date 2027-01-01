@@ -4,15 +4,18 @@ import { elsewhere, isAway, say } from "../../lib/windows";
 import { showToast } from "../../ui";
 import { previewFrom } from "../build";
 import { type RevealProblem, setNotice, startTask, takePrepared, threadId } from "../conversation";
-import { newBuild } from "../t3";
+import { isNewTo, listThreads, newBuild, openThread } from "../t3";
 import type { ShellActions } from "./types";
 import {
+  carrySidebar,
   type NarrowPane,
   narrowPane,
   openTool,
   setFocusedSide,
   setNarrowPane,
+  showBeside,
   showTalk,
+  splitSeen,
   uncoverPage,
 } from "./view";
 
@@ -22,10 +25,27 @@ import {
  */
 export function goToLayout(layout: Layout): boolean {
   if (elsewhere(layout)) return false;
+  if (layout !== session.layout) carrySidebar(layout);
   setSession("layout", layout);
   setNarrowPane("document");
   saveSession();
   return true;
+}
+
+/**
+ * Shows a conversation of the new Build, wherever Build is. Its project is taken as visited, or
+ * Build would choose a conversation there by itself and put it in this one's place. `enter` opens
+ * the project in between.
+ */
+export async function showInBuild(
+  threadId: string,
+  enter?: () => Promise<unknown> | undefined,
+): Promise<void> {
+  const home = listThreads().find((t) => t.id === threadId)?.workspaceId;
+  if (home) isNewTo(home);
+  await enter?.();
+  goToLayout("build");
+  await openThread(threadId);
 }
 
 /** Where the person was reading when a page last took over a narrow window. */
@@ -41,11 +61,14 @@ export async function showPage(
   tabId: string | null,
   actions: Pick<ShellActions, "newTab" | "selectTab">,
 ): Promise<void> {
-  // The new Build has no page beside it, so there a page is shown in Browse.
-  if (session.layout === "build" && newBuild()) goToLayout("browse");
+  // Browse in a window of its own has the tabs, so the page goes there.
+  const away = session.layout === "build" && newBuild() && url !== null;
+  if (away && elsewhere("browse", { kind: "page", url })) return;
+  // Next to Build, or in Browse when there is no room for both.
+  if (session.layout === "build" && newBuild() && !showBeside()) goToLayout("browse");
   const building = session.layout === "build";
-  if (building) openTool("browser");
-  else {
+  if (building && !newBuild()) openTool("browser");
+  else if (!building) {
     uncoverPage();
     if (narrowPane() === "agent" || narrowPane() === "notebook") cameFrom = narrowPane();
     setNarrowPane("document");
@@ -57,7 +80,7 @@ export async function showPage(
   }
   if (!tabId) return;
   if (!tabs.some((t) => t.id === tabId)) return say({ kind: "show-tab", id: tabId });
-  const beside = !building && tabId === session.splitTabId;
+  const beside = !building && splitSeen() && tabId === session.splitTabId;
   // The toolbar, and Escape in the conversation, belong to the page just shown.
   setFocusedSide(beside ? "side" : "main");
   if (!beside && tabId !== session.activeTabId) await actions.selectTab(tabId);
@@ -95,16 +118,16 @@ export function missedPassage(why: RevealProblem): void {
 
 /** Goes to Build with what was prepared for it and the message box ready. Nothing is sent. */
 export function goToBuild(focusComposer: () => void): void {
-  if (isAway("build")) {
-    const [items, workspaceId] = [takePrepared(), workspace()?.id];
-    elsewhere("build", { kind: "build", items, fresh: items.length > 0, workspaceId });
-    return;
-  }
   if (newBuild()) {
     // What was prepared is looked over first, and starts from there.
     const items = takePrepared();
     if (items.length) void import("../handoff/start").then((s) => s.buildFrom(items));
     else goToLayout("build");
+    return;
+  }
+  if (isAway("build")) {
+    const [items, workspaceId] = [takePrepared(), workspace()?.id];
+    elsewhere("build", { kind: "build", items, fresh: items.length > 0, workspaceId });
     return;
   }
   if (session.layout !== "build") goToLayout("build");

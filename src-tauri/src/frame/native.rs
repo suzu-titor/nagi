@@ -21,7 +21,7 @@ use windows::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
             Input::KeyboardAndMouse::{
                 GetAsyncKeyState, ReleaseCapture, TrackMouseEvent, TME_LEAVE, TME_NONCLIENT,
-                TRACKMOUSEEVENT, VK_LBUTTON, VK_RBUTTON,
+                TRACKMOUSEEVENT, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
             },
             Shell::{
                 DefSubclassProc, RemoveWindowSubclass, SHAppBarMessage, SetWindowSubclass,
@@ -252,6 +252,17 @@ pub fn act(hwnd: HWND, action: WindowAction) {
             LPARAM(0),
         )
     };
+}
+
+/// Whether the main button of the mouse and Escape are down now, whoever has the keyboard.
+pub fn holding() -> (bool, bool) {
+    let main = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } == 0 {
+        VK_LBUTTON
+    } else {
+        VK_RBUTTON
+    };
+    let down = |key: u16| unsafe { GetAsyncKeyState(i32::from(key)) } < 0;
+    (down(main.0), down(VK_ESCAPE.0))
 }
 
 /// Hands a press the interface was given to Windows as one on the title bar.

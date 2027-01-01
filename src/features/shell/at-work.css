@@ -59,6 +59,39 @@
 .aw-row:is(:hover, :focus-visible) {
   background: var(--lit);
 }
+/* Put away without opening it. It shows when the row is pointed at, in place of the time. */
+.aw-item {
+  position: relative;
+}
+.aw-item > .ui-icon-button {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: calc(var(--radius-s) - 2px);
+  opacity: 0;
+}
+.aw-item:is(:hover, :focus-within) > .ui-icon-button {
+  opacity: 1;
+}
+.aw-item:is(:hover, :focus-within):has(> .ui-icon-button) .aw-end {
+  visibility: hidden;
+}
+.aw-button > .aw-dismiss {
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: -2px;
+  padding: 0;
+  color: var(--ink-3);
+}
+.aw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .aw-name,
 .aw-about {
   overflow: hidden;

@@ -51,7 +51,6 @@ import {
   clones,
   deleteGroup,
   dismissClone,
-  endPassing,
   lookOf,
   projectScope,
   rail,
@@ -157,7 +156,6 @@ export function BuildRail(props: { shell: ShellController; width: number | null 
   );
 
   onCleanup(() => {
-    endPassing();
     hideHoverCard();
   });
 

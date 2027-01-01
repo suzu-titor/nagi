@@ -99,7 +99,9 @@ export interface WindowCommands {
   /** Moves something into a window of its own, beside where it was. */
   window_open: [{ what: Carried; begin: WindowStart }, null];
   /** Answers `window:leave`: everything is saved, or `stay` when something needs an answer. */
-  window_leave: [{ stay: boolean }, null];
+  window_leave: [{ stay: boolean; attempt?: number }, null];
+  /** Says that `window:leave` was heard and that what there is is being saved. */
+  window_saving: [{ attempt: number }, null];
   /** Closes every other window after it has saved. Their tabs stay open. */
   windows_home: [undefined, boolean];
   window_bring_back: [{ mode: Layout }, null];
@@ -114,6 +116,8 @@ export interface WindowCommands {
   carry_picture: [{ picture: CarryPicture }, null];
   carry_move: [{ x: number; y: number }, null];
   carry_cancel: [undefined, null];
+  /** The real pointer in the window, in physical pixels, for what was lifted in a page. */
+  carry_pointer: [undefined, { x: number; y: number; held: boolean; escape: boolean } | null];
   /** Lets go. Over a window that takes it, it goes there. Anywhere else it becomes a window. */
   carry_drop: [{ begin: WindowStart; x: number; y: number }, null];
 }
@@ -127,7 +131,7 @@ export interface WindowEvents {
   /** The window with another mode has gone to another project. */
   "windows:project": { workspaceId: string };
   /** Save, then answer with `window_leave`. `keep` leaves the tabs open. */
-  "window:leave": { keep: boolean };
+  "window:leave": { keep: boolean; attempt: number };
   /** A mode is back in the main window. */
   "window:returned": { mode: Layout };
   "window:task": unknown;
