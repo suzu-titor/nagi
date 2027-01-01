@@ -620,14 +620,17 @@ pub fn install(hwnd: HWND) {
 pub fn fit_child(hwnd: HWND) {
     let child = ui_child(hwnd);
     if child.0.is_null() {
+        eprintln!("ui-size fit: no interface child");
         return;
     }
     let (width, height) = client_size(hwnd);
     if width <= 0 || height <= 0 {
         return;
     }
+    let mut before = RECT::default();
     unsafe {
-        let _ = SetWindowPos(
+        let _ = GetWindowRect(child, &mut before);
+        let moved = SetWindowPos(
             child,
             None,
             0,
@@ -635,6 +638,16 @@ pub fn fit_child(hwnd: HWND) {
             width,
             height,
             SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        let mut after = RECT::default();
+        let _ = GetWindowRect(child, &mut after);
+        eprintln!(
+            "ui-size fit: client={width}x{height} before={}x{} after={}x{} moved={}",
+            before.right - before.left,
+            before.bottom - before.top,
+            after.right - after.left,
+            after.bottom - after.top,
+            moved.is_ok()
         );
         let _ = PostMessageW(Some(hwnd), FIT, WPARAM(0), LPARAM(0));
     }
