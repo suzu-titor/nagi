@@ -113,6 +113,8 @@ jobs:
           if (${{ matrix.shard }} -eq 1) {
             Remove-Item Env:NODE_OPTIONS
             node --test tests/desktop/build-hand.mjs
+            # One look at Google's sign-in page, with the network on and nothing typed.
+            node --test tests/desktop/parity-google.mjs
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
