@@ -13,6 +13,20 @@ import stage
 
 
 class Handoff(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows console control")
+    def test_interrupt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            (out / "build.ninja").write_text(
+                "rule slow\n"
+                "  command = python -c \"import time; time.sleep(30)\"\n"
+                "build probe.obj: slow\n"
+            )
+            with (patch.object(stage, "OUT", out),
+                  patch.object(stage, "NINJA", shutil.which("ninja")),
+                  patch.object(stage, "TARGETS", ["probe.obj"])):
+                self.assertFalse(stage.compile_for(3))
+
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
             scratch = Path(folder)

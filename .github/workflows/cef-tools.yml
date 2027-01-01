@@ -1,0 +1,37 @@
+name: Check the CEF build tools
+on:
+  push:
+    branches: [chromium-engine]
+    paths: [".github/workflows/cef-tools.yml", "src-cef/engine/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cef-tools-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  handoff:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python -u src-cef/engine/test_stage.py
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          bash src-cef/engine/samples.sh samples
+          node src-cef/engine/play.mjs "$(command -v google-chrome)" samples
