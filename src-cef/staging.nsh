@@ -12,6 +12,7 @@
 !ifndef NAGI_IS_SIDE_BY_SIDE
   !define NAGI_IS_SIDE_BY_SIDE "0"
 !endif
+!define /ifndef VT_LPWSTR 31
 
 Var NagiTargetDir
 Var NagiPrevVersion
@@ -19,6 +20,37 @@ Var NagiSwapTry
 Var NagiHadStartShortcut
 Var NagiHadDesktopShortcut
 Var NagiLegacyReg
+
+; Writes System.AppUserModel.ID to a .lnk shortcut strictly as VT_LPWSTR (31), as Microsoft
+; documents (Tauri's stock SetLnkAppUserModelId uses VT_BSTR).
+!macro NAGI_SET_LNK_AUMID shortcut
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+    ${If} $1 P<> 0
+      Push "${shortcut}"
+      ${IPersistFile::Load} $1 '(s, ${STGM_READWRITE})'
+      ${IUnknown::QueryInterface} $0 '("${IID_IPropertyStore}",.r2)'
+      ${If} $2 P<> 0
+        System::Call 'Shlwapi::SHStrDupW(w "${BUNDLEID}", *p0r3)i.r6'
+        ${If} $6 = 0
+          System::Call '*${SYSSTRUCT_PROPERTYKEY}(${PKEY_AppUserModel_ID})p.r4'
+          System::Call '*${SYSSTRUCT_PROPVARIANT}(${VT_LPWSTR},,&i${NSIS_PTR_SIZE} $3)p.r5'
+          ${IPropertyStore::SetValue} $2 '($4,$5)'
+          System::Call 'Ole32::CoTaskMemFree(p r3)'
+          System::Free $4
+          System::Free $5
+          ${IPropertyStore::Commit} $2 ""
+        ${EndIf}
+        ${IUnknown::Release} $2 ""
+        Push "${shortcut}"
+        ${IPersistFile::Save} $1 '(s,1)'
+      ${EndIf}
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+!macroend
 
 !macro NAGI_STOP_PROCESSES targetDir dataId
   DetailPrint "Waiting for ${NAGI_DISPLAY_NAME} processes to finish..."
@@ -75,7 +107,7 @@ Var NagiLegacyReg
     ${OrIf} $UpdateMode <> 1
       ${If} $NoShortcutMode <> 1
         CreateShortcut "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-        !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk"
+        !insertmacro NAGI_SET_LNK_AUMID "$SMPROGRAMS\${NAGI_DISPLAY_NAME}.lnk"
       ${EndIf}
     ${EndIf}
 
@@ -85,13 +117,13 @@ Var NagiLegacyReg
     !endif
     ${If} $NagiHadDesktopShortcut = 1
       CreateShortcut "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-      !insertmacro SetLnkAppUserModelId "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
+      !insertmacro NAGI_SET_LNK_AUMID "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
     ${ElseIf} $UpdateMode <> 1
     ${AndIf} $NoShortcutMode <> 1
       ${If} $PassiveMode = 1
       ${OrIf} ${Silent}
         CreateShortcut "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-        !insertmacro SetLnkAppUserModelId "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
+        !insertmacro NAGI_SET_LNK_AUMID "$DESKTOP\${NAGI_DISPLAY_NAME}.lnk"
       ${EndIf}
     ${EndIf}
   ${Else}
@@ -101,6 +133,12 @@ Var NagiLegacyReg
     ${If} $PassiveMode = 1
     ${OrIf} ${Silent}
       Call CreateOrUpdateDesktopShortcut
+    ${EndIf}
+    ${If} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+      !insertmacro NAGI_SET_LNK_AUMID "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    ${EndIf}
+    ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+      !insertmacro NAGI_SET_LNK_AUMID "$DESKTOP\${PRODUCTNAME}.lnk"
     ${EndIf}
   ${EndIf}
 !macroend

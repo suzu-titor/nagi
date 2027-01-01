@@ -220,12 +220,15 @@ part("migration-after", async ({ run, ui, step }) => {
             seenHeaders.length = 0;
             const app = await launch({ data: copyData, output: copyOut, path: pathWithoutAgents() });
             try {
+              const news = app.ui.getByRole("dialog", { name: /^What's new/ });
+              if (await news.count()) await news.getByRole("button", { name: "Done" }).click();
               await verifyMigratedData(app, copyData, seenHeaders, async (project) => {
                 const start = app.ui.locator(".gr");
                 if (await start.isVisible()) {
                   await app.ui.locator(".gr-project .gr-row").filter({ hasText: project.name }).click();
                   await app.ui.waitForSelector(".sh");
                 }
+                await app.ui.locator(".pw-button").waitFor({ timeout: 20_000 });
                 const addr = app.ui.locator("#nagi-address");
                 await addr.focus();
                 await app.ui.keyboard.press("Control+t");

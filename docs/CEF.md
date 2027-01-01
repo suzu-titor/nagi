@@ -1,14 +1,41 @@
 # Nagi on its own Chromium
 
-Nagi comes in two editions made from one code base:
+Nagi is built from one code base with either WebView2 or its own Chromium through the Chromium
+Embedded Framework (CEF).
 
-- **Nagi** shows pages with WebView2, which is part of Windows. This is the product.
-- **Nagi Chromium** brings its own Chromium, through the Chromium Embedded Framework (CEF). It is
-  a second edition that can be installed beside the first. It has not been published.
+- **Unified Chromium build (default)** takes Nagi's own identity (`app.nagi.desktop`, `nagi.exe`,
+  `%LOCALAPPDATA%\app.nagi.desktop`, `NagiHTML`, and `latest.json`) so existing WebView2 installs
+  update in place via Nagi's updater or `nagi-setup.exe`.
+- **Side-by-side trial edition** (`NAGI_SIDE_BY_SIDE=1` or `--side-by-side` in `src-cef/edition.mjs`)
+  builds `nagi-chromium` with its own program folder, data folder (`app.nagi.chromium`), browser
+  registration (`NagiChromiumHTML`), and update manifest (`latest-chromium.json`) so it can be
+  installed beside an existing Nagi without mixing.
 
-The two never mix. The Chromium edition has its own program folder, its own data folder
-(`app.nagi.chromium`), its own entry in Windows' list of browsers and its own update file
-(`latest-chromium.json`), so neither can update into the other.
+## Updating from WebView2 and rolling back
+
+- **Crash-safe replace (`src-cef/staging.nsh`)**: Both `nagi-setup.exe` and the updater extract the
+  complete Chromium payload into `$INSTDIR.new` while the live `$INSTDIR` stays intact. Only after
+  extraction succeeds and core files are verified does the installer stop Nagi, Build's `node.exe`,
+  and Nagi's own `msedgewebview2.exe` processes, then swap directories atomically on NTFS.
+- **First-start web profile migration (`src-tauri/src/cef/migrate.rs`)**: Runs once per user folder
+  before CEF opens `<data>\chromium`, working only on copies of Nagi's own WebView2 folders
+  (`pages`, `ui`, `build-view`) and leaving the originals untouched. If the machine's evergreen
+  WebView2 major version is newer than the bundled CEF major version, or if source files are
+  damaged, migration refuses to open them and starts a clean empty CEF profile instead. When
+  versions match, DPAPI-encrypted `v10` cookies are decrypted in memory and written through CEF's
+  cookie store, healthy `Local Storage`, `IndexedDB`, and password-manager extension storage are
+  copied, and non-default site permissions are re-applied. Per-site zoom and popups live in
+  `nagi.db` and carry over automatically.
+- **Passwords & 1Password**: Password-manager extensions (Bitwarden, 1Password, Proton Pass) reload
+  automatically from `<data>\extensions\` with their Chrome Web Store IDs. Under CEF, 1Password
+  Desktop's native-messaging trust checks the browser binary's code signature rather than Microsoft's
+  `msedgewebview2.exe`, so until the binary is signed and trusted in 1Password Desktop, the
+  extension works in standalone mode. Built-in WebView2 saved passwords (`Login Data`) are left
+  untouched on disk and are not imported into CEF.
+- **Rolling back to WebView2**: `nagi.db` stays compatible with the last WebView2 release, and
+  original `EBWebView` folders are never modified or deleted. Uninstall the Chromium build (without
+  removing user data) and run the last WebView2 `nagi-setup.exe` to return to WebView2 with all
+  Nagi data and original web profiles intact.
 
 ## What is different for the person
 

@@ -134,12 +134,36 @@ fn only_chosen_extensions(chromium: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Normal runs persist `devtools.remote_debugging.allowed = false` in Chromium's `Local State`.
+/// When a separate test run explicitly launches with `NAGI_DATA_DIR` and `--remote-debugging-port`
+/// against an already-opened folder (such as right after an update), clear that persisted refusal
+/// before `CefInitialize` reads `Local State`. Normal runs still pin it off.
+fn allow_remote_debugging_in_local_state(chromium: &Path) {
+    let path = chromium.join("Local State");
+    let Ok(bytes) = std::fs::read(&path) else {
+        return;
+    };
+    let Ok(mut json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return;
+    };
+    let Some(flag) = json.pointer_mut("/devtools/remote_debugging/allowed") else {
+        return;
+    };
+    if *flag == serde_json::Value::Bool(false) {
+        *flag = serde_json::Value::Bool(true);
+        if let Ok(updated) = serde_json::to_vec(&json) {
+            let _ = std::fs::write(&path, updated);
+        }
+    }
+}
+
 pub(crate) fn runtime() -> Cef {
     let (users, data) = Users::open(root()).expect("Nagi could not open its folder");
     migrate::before_cef(&data);
-    only_chosen_extensions(&data.join("chromium")).expect("Nagi could not open its folder");
+    let chromium = data.join("chromium");
+    only_chosen_extensions(&chromium).expect("Nagi could not open its folder");
     let mut cef = Cef::default()
-        .root_cache_path(data.join("chromium"))
+        .root_cache_path(chromium.clone())
         // Nagi does not start rather than show a page without the sandbox.
         .sandbox(SandboxPolicy::Required)
         // It has no Google key to work with, so it would ask and protect nobody.
@@ -166,10 +190,14 @@ pub(crate) fn runtime() -> Cef {
         };
         match (name.as_str(), value.as_deref()) {
             ("--remote-debugging-port", Some(port)) => match port.parse() {
-                Ok(port) => cef.remote_debugging(RemoteDebugging::Port {
-                    port,
-                    allowed_origins: vec!["*".into()],
-                }),
+                Ok(port) => {
+                    allow_remote_debugging_in_local_state(&chromium);
+                    cef.remote_debugging(RemoteDebugging::Port {
+                        port,
+                        allowed_origins: vec!["*".into()],
+                    })
+                    .global_preference("devtools.remote_debugging.allowed", true)
+                }
                 Err(_) => cef,
             },
             // Passed as a switch, it would replace CEF's own list, which CEF cannot start
