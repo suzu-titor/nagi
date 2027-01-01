@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [chromium-engine]
-    paths: [".github/workflows/cef-engine.yml", "src-cef/engine/**"]
+    paths: [".github/workflows/cef-engine.yml", "src-cef/engine/source.py", "src-cef/engine/runner.ps1", "src-cef/engine/archive.py"]
 permissions:
   contents: read
 concurrency:
@@ -12,15 +12,32 @@ concurrency:
 jobs:
   prepare:
     runs-on: windows-2025-vs2026
-    timeout-minutes: 240
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - run: ./src-cef/engine/runner.ps1
+      - name: Fetch CEF, Chromium and the dependencies pinned in DEPS
+        run: python -u src-cef/engine/source.py sources
+      - name: Apply the CEF and Manifest V2 patches and run gn gen
+        run: python -u src-cef/engine/source.py generate
+      - name: Save sources with their write times
+        run: python -u src-cef/engine/archive.py save sources
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sources
+          path: ${{ env.ARCHIVE }}/sources
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 6
       - run: |
-          Get-PSDrive -PSProvider FileSystem
-          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Name
-          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\dbghelp.dll' -ErrorAction Continue
-          Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\atlmfc\include\atlbase.h' -Name
-          Get-Command zstd, tar, ninja, python, git
-          python -u src-cef/engine/source.py
+          Remove-Item -Recurse -Force "$env:ARCHIVE/sources"
+          python -u src-cef/engine/archive.py save objects
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: generated
+          path: ${{ env.ARCHIVE }}/objects
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 6
