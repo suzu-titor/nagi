@@ -187,7 +187,20 @@ export function PrivacySettings() {
           </p>
         </Show>
       </Group>
-      <Show when={!ownChromium()}>
+      <Show
+        when={!ownChromium()}
+        fallback={
+          <Group title="Dangerous sites">
+            <Row
+              label="Warn about dangerous sites and downloads"
+              note="Microsoft SmartScreen is not in this edition. Nagi does not check addresses or downloads with Microsoft."
+              also="smartscreen phishing malware unsafe dangerous sites downloads protection security"
+            >
+              <span />
+            </Row>
+          </Group>
+        }
+      >
         <DangerousSitesSettings />
       </Show>
       <Group title="Sites">
@@ -204,12 +217,17 @@ export function PrivacySettings() {
             />
           }
         >
-          <Toggle
-            label="Block cookies from other sites"
-            note="Keeps sites from following you to others with cookies. Signing in with another account may stop working."
-            also="tracking prevention trackers third party cookies"
-            on={privacy().tracking === "strict"}
-            set={(on) => void saveSection("privacy", { tracking: on ? "strict" : "balanced" })}
+          <Choice
+            label="Tracking prevention"
+            note={
+              privacy().tracking === "strict"
+                ? "Other sites may not keep cookies in a page. Nagi's own blocker still stops listed trackers. Microsoft's tracker lists are not in this edition."
+                : "Other sites may keep cookies. Nagi's own blocker still stops listed trackers. Microsoft's tracker lists are not in this edition."
+            }
+            also="trackers ads third party cookies"
+            value={privacy().tracking}
+            options={LEVELS}
+            set={(tracking) => void saveSection("privacy", { tracking })}
           />
         </Show>
         <Row

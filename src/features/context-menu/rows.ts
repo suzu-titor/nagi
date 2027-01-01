@@ -142,7 +142,6 @@ export function interfaceRows(asked: NativeMenu, target: Element | null, does: D
       if (attach) rows.push({ label: "Add to this message", onSelect: () => attach(selected) });
     }
   }
-  // Only a debug build of Nagi offers it.
   const inspect = find("inspectElement");
   if (inspect) rows.push("separator", { label: "Inspect", onSelect: () => does.pick(inspect.id) });
   return tidy(rows);

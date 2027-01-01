@@ -131,12 +131,17 @@ jobs:
           $env:NAGI_TEST_OUTPUT = "$PWD\tests\desktop\output"
           $env:NODE_OPTIONS = "--test-shard=${{ matrix.shard }}/3"
           pnpm test:desktop
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $desktop = $LASTEXITCODE
           # This suite moves the real pointer, so run it alone.
           if (${{ matrix.shard }} -eq 1) {
             Remove-Item Env:NODE_OPTIONS
             node --test tests/desktop/build-hand.mjs
+            if ($LASTEXITCODE) { $desktop = $LASTEXITCODE }
+            # One look at Google's sign-in page, with the network on and nothing typed.
+            node --test tests/desktop/parity-google.mjs
+            if ($LASTEXITCODE) { $desktop = $LASTEXITCODE }
           }
+          if ($desktop) { exit $desktop }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
