@@ -35,12 +35,16 @@ use windows::{
 const SUBCLASS: usize = 0x6e61_6769;
 /// Asks for the overlay to be put back on top, after another child was added.
 const REPLACE: u32 = WM_APP + 0x6e;
+/// Asks Chromium to take the interface child's new size, after the window procedure.
+const FIT: u32 = WM_APP + 0x6f;
 const NCMOUSELEAVE: u32 = 0x02A2;
 
 /// Plain values only, so nothing can panic when a message arrives inside another.
 #[derive(Clone, Copy)]
 struct State {
     overlay: isize,
+    /// The interface's Chromium child. Pages are children too, and keep their own place.
+    ui: isize,
     button: (i32, i32),
     caption: Caption,
     dpi: u32,
@@ -50,6 +54,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             overlay: 0,
+            ui: 0,
             button: super::BUTTON,
             caption: Caption::default(),
             dpi: 96,
@@ -472,7 +477,7 @@ unsafe extern "system" fn frame_proc(
         }
         WM_SIZE => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-            fit_interface(hwnd);
+            fit_child(hwnd);
             place(hwnd);
             announce(hwnd, None);
             return result;
@@ -485,7 +490,7 @@ unsafe extern "system" fn frame_proc(
                 s.button = (scale(s.button.0), scale(s.button.1));
                 s.dpi = dpi;
             });
-            fit_interface(hwnd);
+            fit_child(hwnd);
         }
         WM_ACTIVATE => announce(hwnd, Some(wparam.0 as u16 != 0)),
         WM_PARENTNOTIFY if u32::from(wparam.0 as u16) == WM_CREATE => {
@@ -494,6 +499,10 @@ unsafe extern "system" fn frame_proc(
         REPLACE => {
             corners::raise();
             place(hwnd);
+            return LRESULT(0);
+        }
+        FIT => {
+            tell_resized(hwnd);
             return LRESULT(0);
         }
         WM_NCDESTROY => {
@@ -604,11 +613,73 @@ pub fn install(hwnd: HWND) {
         );
     }
     place(hwnd);
-    fit_interface(hwnd);
+    fit_child(hwnd);
 }
 
-/// The interface child does not follow the client by itself. Size it to the client now.
-fn fit_interface(hwnd: HWND) {
+/// Puts the interface child over the client. Chromium does not do this by itself.
+pub fn fit_child(hwnd: HWND) {
+    let child = ui_child(hwnd);
+    if child.0.is_null() {
+        return;
+    }
+    let (width, height) = client_size(hwnd);
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowPos(
+            child,
+            None,
+            0,
+            0,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        let _ = PostMessageW(Some(hwnd), FIT, WPARAM(0), LPARAM(0));
+    }
+}
+
+fn ui_child(parent: HWND) -> HWND {
+    let stored = state(parent).ui;
+    if stored != 0 {
+        let child = HWND(stored as *mut _);
+        if unsafe { IsWindow(Some(child)) }.as_bool() {
+            return child;
+        }
+    }
+    let mut found = HWND::default();
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(parent),
+            Some(find_ui),
+            LPARAM(&mut found as *mut HWND as isize),
+        );
+    }
+    if !found.0.is_null() {
+        update(parent, |s| s.ui = found.0 as isize);
+    }
+    found
+}
+
+unsafe extern "system" fn find_ui(hwnd: HWND, data: LPARAM) -> BOOL {
+    let mut name = [0u16; 32];
+    let len = unsafe { GetClassNameW(hwnd, &mut name) };
+    let class = String::from_utf16_lossy(&name[..len as usize]);
+    if class != "Chrome_WidgetWin_1" {
+        return BOOL(1);
+    }
+    let parent = unsafe { GetParent(hwnd) }.unwrap_or_default();
+    let slot = unsafe { &mut *(data.0 as *mut HWND) };
+    // The interface is a child of the window. A page's browser is too, and is found later.
+    if slot.0.is_null() && !parent.0.is_null() {
+        *slot = hwnd;
+        return BOOL(0);
+    }
+    BOOL(1)
+}
+
+fn tell_resized(hwnd: HWND) {
     use tauri::Manager;
     let Some(app) = super::APP.get() else {
         return;
@@ -621,6 +692,6 @@ fn fit_interface(hwnd: HWND) {
         return;
     };
     if let Some(window) = app.get_window(&label) {
-        crate::engine::fit_interface(&window);
+        crate::engine::note_interface_size(&window);
     }
 }

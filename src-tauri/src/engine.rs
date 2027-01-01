@@ -50,6 +50,8 @@ mod chosen {
 
     pub(crate) fn fit_interface(_window: &Window) {}
 
+    pub(crate) fn note_interface_size(_window: &Window) {}
+
     /// Where a profile of the person's lives: that of the pages, or of the interface.
     pub(crate) fn profile(data: &Path, name: &str) -> PathBuf {
         data.join(name)
@@ -151,12 +153,16 @@ mod chosen {
         Ok(page)
     }
 
-    /// Makes this window's interface as large as the client area.
-    ///
-    /// Chromium creates the child at another size, and a later resize of the window does not
-    /// move it. The client rectangle is the one Windows uses, including after the custom frame,
-    /// maximise, restore and a change of dpi.
+    /// Makes this window's interface as large as the client area, then asks Chromium to draw it.
     pub(crate) fn fit_interface(window: &Window) {
+        if let Ok(hwnd) = window.hwnd() {
+            crate::frame::native::fit_child(HWND(hwnd.0));
+        }
+        note_interface_size(window);
+    }
+
+    /// Asks Chromium to lay the interface out at the child window's current size.
+    pub(crate) fn note_interface_size(window: &Window) {
         let Some(ui) = window.webviews().into_iter().find(|view| {
             let label = view.label();
             label == crate::UI_WEBVIEW
@@ -166,42 +172,10 @@ mod chosen {
         }) else {
             return;
         };
-        let Ok(hwnd) = window.hwnd() else {
-            return;
-        };
-        let mut client = RECT::default();
-        if unsafe { GetClientRect(HWND(hwnd.0), &mut client) }.is_err() {
-            return;
-        }
-        let width = client.right.max(0);
-        let height = client.bottom.max(0);
-        if width == 0 || height == 0 {
-            return;
-        }
-        let _ = ui.set_bounds(tauri::Rect {
-            position: tauri::PhysicalPosition::new(0, 0).into(),
-            size: tauri::PhysicalSize::new(width as u32, height as u32).into(),
-        });
-        let _ = ui.with_cef_webview(move |view| {
-            let Some(host) = view.browser().host() else {
-                return;
-            };
-            let child = HWND(host.window_handle().0.cast());
-            if child.is_invalid() {
-                return;
+        let _ = ui.with_cef_webview(|view| {
+            if let Some(host) = view.browser().host() {
+                host.was_resized();
             }
-            unsafe {
-                let _ = SetWindowPos(
-                    child,
-                    None,
-                    0,
-                    0,
-                    width,
-                    height,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
-            host.was_resized();
         });
     }
 
