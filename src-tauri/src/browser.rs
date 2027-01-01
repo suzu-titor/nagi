@@ -347,6 +347,9 @@ pub struct Runtime {
     returning: Option<Instant>,
     #[serde(skip)]
     last_history_url: Option<String>,
+    /// Its tab is closed, and it only stays until its downloads are done.
+    #[serde(skip)]
+    left: bool,
     /// Most recent history visit recorded on this tab, so a post-commit SmartScreen
     /// interstitial can roll back a premature entry.
     #[serde(skip)]
@@ -383,6 +386,7 @@ impl Runtime {
             restore: t.scroll_y,
             returning: None,
             last_history_url: None,
+            left: false,
             recent_history: None,
         }
     }
@@ -861,8 +865,60 @@ fn destroy(app: &AppHandle, id: &str) -> Result<()> {
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         w.close()?;
+        crate::downloads::lost(app, w.label());
     }
     Ok(())
+}
+/// Ends the page of a tab that is closed. One that still downloads something stays until that is
+/// done, out of sight, silent and asleep, since the download would end with it. The caller holds
+/// the gate.
+fn close_page(app: &AppHandle, id: &str) -> Result<()> {
+    let w = match view(app, id) {
+        Ok(w) if crate::downloads::holds(w.label()) => w,
+        _ => return destroy(app, id),
+    };
+    crate::site::cancel_prompts_for_tab(app, id);
+    let _ = hide(app, id);
+    // Its own window may go with it.
+    let moved = match app.get_window(MAIN_WINDOW) {
+        Some(main) if w.window().label() != main.label() => crate::apps::move_to(app, &w, &main),
+        _ => Ok(()),
+    };
+    if moved.is_err() {
+        return destroy(app, id);
+    }
+    let _ = native::mute(&w, true);
+    let b = app.state::<Browser>();
+    let asleep = b.pages().get_mut(id).and_then(|p| {
+        p.left = true;
+        p.audible = false;
+        p.begin_suspend(p.hidden, false).map(|g| (p.instance, g))
+    });
+    if let Some((instance, generation)) = asleep {
+        let _ = native::suspend(&w, app.clone(), id.to_owned(), instance, generation, true);
+    }
+    // It may have ended just now, before the page was marked as one that waits for it.
+    if !crate::downloads::holds(w.label()) {
+        return destroy(app, id);
+    }
+    Ok(())
+}
+/// The last download of a page is over. If its tab was closed meanwhile, the page goes too.
+#[cfg(windows)]
+pub(crate) fn downloads_over(app: &AppHandle, label: String) {
+    let Some(id) = label.strip_prefix("tab-").map(str::to_owned) else {
+        return;
+    };
+    let app = app.clone();
+    // Told on the thread of the pages, which must not wait for the gate.
+    std::thread::spawn(move || {
+        let b = app.state::<Browser>();
+        let _gate = b.gate();
+        let left = b.pages().get(&id).is_some_and(|p| p.left);
+        if left && !crate::downloads::holds(&label) {
+            let _ = destroy(&app, &id);
+        }
+    });
 }
 pub(crate) fn script_with_limit(
     w: &Webview,
@@ -1124,7 +1180,7 @@ pub(crate) fn forget(app: &AppHandle, workspace: &str) -> Result<()> {
         .map(|p| p.id.clone())
         .collect();
     for id in ids {
-        destroy(app, &id)?
+        close_page(app, &id)?
     }
     Ok(())
 }
@@ -1436,6 +1492,7 @@ pub fn browser_show(
     }
     // Mark shown before resuming/showing so an in-flight TrySuspend that
     // completes now or afterwards immediately calls Resume().
+    let back;
     let prev_hidden = {
         let mut pages = b.pages();
         let Some(page) = pages.get_mut(&id) else {
@@ -1445,8 +1502,13 @@ pub fn browser_show(
         };
         let prev = page.hidden;
         page.wake(true);
+        back = std::mem::take(&mut page.left);
         prev
     };
+    // Its tab was closed while it still downloaded something, and has been opened again.
+    if back {
+        let _ = native::mute(&w, t.muted || t.volume == 0);
+    }
     let shown = native::action(&w, native::Action::Resume)
         .and_then(|()| Ok(w.set_bounds(rect)?))
         .and_then(|()| {
@@ -1696,6 +1758,8 @@ pub fn start(app: AppHandle) {
                             );
                         }
                     }
+                    // Asleep it still downloads, and without its page it would not.
+                    IdleAction::Discard if crate::downloads::holds(&format!("tab-{id}")) => {}
                     IdleAction::Discard => {
                         let _gate = b.gate();
                         let snapshot = b

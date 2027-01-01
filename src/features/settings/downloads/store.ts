@@ -104,6 +104,14 @@ export function followDownloads(): () => void {
   };
 }
 
+const DOING = {
+  download_pause: "pause",
+  download_resume: "resume",
+  download_cancel: "cancel",
+  download_open: "open",
+  download_show: "show",
+} as const;
+
 export function act(
   command:
     | "download_pause"
@@ -113,9 +121,8 @@ export function act(
     | "download_show",
   download: Download,
 ): void {
-  void attempt(`Couldn't do that with ${download.fileName}`, () =>
-    call(command, { id: download.id }),
-  );
+  // Short, since the message has one line, and the reason comes after it.
+  void attempt(`Couldn't ${DOING[command]} the download`, () => call(command, { id: download.id }));
 }
 
 /** Takes finished downloads off the list. The files stay where they are. */

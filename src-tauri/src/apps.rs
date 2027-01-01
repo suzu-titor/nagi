@@ -276,6 +276,7 @@ fn destroy(app: &AppHandle, id: &str) {
     if let Ok(w) = view(app, id) {
         let _ = w.hide();
         let _ = w.close();
+        crate::downloads::lost(app, w.label());
     }
     if let Some(window) = app.get_window(&window_label(id)) {
         let _ = window.destroy();
@@ -622,7 +623,8 @@ fn settle(app: &AppHandle, limits: (Duration, Duration)) {
         if !same {
             continue;
         }
-        let closes = what == Rest::Close && !written;
+        // What it still downloads would end with it.
+        let closes = what == Rest::Close && !written && !crate::downloads::holds(&label(&id));
         if closes {
             let at = state_of(app, &id).url;
             lock(&apps.left_at).insert(id.clone(), at);
