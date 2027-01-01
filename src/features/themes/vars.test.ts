@@ -79,10 +79,11 @@ describe("Nagi's own two themes", () => {
 });
 
 describe("presets", () => {
-  it("are the ten, five light and five dark, with their own ids and names", () => {
+  it("are the eleven, five light and six dark, with their own ids and names", () => {
     expect(PRESETS.map((t) => t.name)).toEqual([
       "Nagi Light",
       "Nagi Dark",
+      "Jet",
       "Graphite",
       "Midnight",
       "Sakura",
@@ -92,8 +93,8 @@ describe("presets", () => {
       "Espresso",
       "Paper",
     ]);
-    expect(PRESETS.filter((t) => t.base === "dark")).toHaveLength(5);
-    expect(new Set(PRESETS.map((t) => t.id)).size).toBe(10);
+    expect(PRESETS.filter((t) => t.base === "dark")).toHaveLength(6);
+    expect(new Set(PRESETS.map((t) => t.id)).size).toBe(11);
   });
 
   it.each([...PRESETS, ...HOLIDAY].map((t) => [t.name, t] as const))(

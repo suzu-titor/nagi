@@ -44,6 +44,20 @@ export const NAGI_DARK = theme("nagi-dark", "Nagi Dark", "dark", {
 export const PRESETS: Theme[] = [
   NAGI_LIGHT,
   NAGI_DARK,
+  // Ink on black and nothing else. Black is the ground, and what lies on it is only just lifted.
+  theme("jet", "Jet", "dark", {
+    chrome: "#000000",
+    sidebar: "#000000",
+    surface: "#0a0a0a",
+    field: "#151515",
+    raised: "#181818",
+    ink: "#ffffff",
+    accent: "#ffffff",
+    onAccent: "#000000",
+    float: "#1c1c1c",
+    floatInk: "#ffffff",
+    page: "#000000",
+  }),
   // Pencil lead under a lamp: lifted off black, for those who find Nagi Dark too deep.
   theme(
     "graphite",

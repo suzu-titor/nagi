@@ -16,7 +16,7 @@ import { PRESETS } from "./presets";
 import { ThemeSettings } from "./ThemeSettings";
 
 const mine: Theme = {
-  ...(PRESETS[4] as Theme),
+  ...(PRESETS.find((t) => t.id === "sakura") as Theme),
   id: "mine",
   name: "Mine",
   author: "",
