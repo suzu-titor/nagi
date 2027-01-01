@@ -914,6 +914,8 @@ export interface Commands
   settings_load: [undefined, unknown];
   /** A message to show if saved data had to be repaired at startup. */
   storage_recovery: [undefined, string | null];
+  /** A one-time message if some browsing data could not be carried over after updating to Chromium. */
+  migration_notice: [undefined, string | null];
   settings_save: [{ settings: Settings }, null];
 
   tab_list: [{ workspaceId: string }, Tab[]];

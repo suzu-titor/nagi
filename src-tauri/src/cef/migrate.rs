@@ -18,12 +18,15 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Mutex, PoisonError,
+        mpsc, Mutex, PoisonError,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::AppHandle;
-use tauri_runtime_cef::cef::{ImplBrowser, ImplBrowserHost, ImplCookieManager, ImplRequestContext};
+use tauri_runtime_cef::cef::{
+    wrap_completion_callback, CompletionCallback, ImplBrowser, ImplBrowserHost,
+    ImplCompletionCallback, ImplCookieManager, ImplRequestContext, WrapCompletionCallback,
+};
 use windows::Win32::{
     Foundation::{LocalFree, HLOCAL},
     Security::Cryptography::*,
@@ -1440,7 +1443,11 @@ fn retry_incomplete(data: &Path, chromium: &Path, marker: &Path, mut report: Rep
         report.cookies_applied = cookies.is_empty() && !report.cookies_retry;
     }
 
+    let was_retry = report.status == "retry";
     recompute_status(&mut report);
+    if was_retry && report.status != "retry" && notice_for_report(&report).is_some() {
+        report.notice_shown = false;
+    }
     write_report(marker, &report);
 
     if !cookies.is_empty() || !permissions.is_empty() {
@@ -1505,6 +1512,152 @@ fn cdp_cookie_param(c: &PendingCookie) -> Value {
     Value::Object(obj)
 }
 
+wrap_completion_callback! {
+    struct FlushDone {
+        tx: mpsc::Sender<()>,
+    }
+
+    impl CompletionCallback {
+        fn on_complete(&self) {
+            let _ = self.tx.send(());
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SingleCookieOutcome {
+    Written,
+    Rejected,
+    Failed,
+}
+
+fn apply_pending_with<FPerm, FBatch, FOne, FFlush>(
+    pending: &mut Pending,
+    mut apply_perms: FPerm,
+    mut set_cookie_batch: FBatch,
+    mut set_cookie_one: FOne,
+    mut flush_cookies: FFlush,
+) where
+    FPerm: FnMut(&[PendingPermission]) -> Option<Vec<bool>>,
+    FBatch: FnMut(&[PendingCookie]) -> bool,
+    FOne: FnMut(&PendingCookie) -> SingleCookieOutcome,
+    FFlush: FnMut() -> bool,
+{
+    let skipped_before = pending.report.cookies_partitioned_skipped;
+    let unsupported_before = pending.report.cookies_unsupported;
+
+    if !pending.permissions.is_empty() {
+        let perms = std::mem::take(&mut pending.permissions);
+        let remaining = match apply_perms(&perms) {
+            Some(results) if results.len() == perms.len() => perms
+                .into_iter()
+                .zip(results)
+                .filter_map(|(p, ok)| (!ok).then_some(p))
+                .collect::<Vec<_>>(),
+            _ => perms,
+        };
+        if remaining.is_empty() {
+            pending.report.permissions_applied = true;
+            pending.report.permissions_retry = false;
+        } else {
+            pending.report.permissions_applied = false;
+            pending.report.permissions_retry = true;
+        }
+        pending.permissions = remaining;
+    }
+
+    if !pending.cookies.is_empty() {
+        let all = std::mem::take(&mut pending.cookies);
+        let mut unpartitioned = Vec::new();
+        let mut partitioned = Vec::new();
+        for c in all {
+            if c.partition.is_some() {
+                partitioned.push(c);
+            } else {
+                unpartitioned.push(c);
+            }
+        }
+
+        let mut written_this_run = 0usize;
+        let mut remaining_cookies = Vec::new();
+        let mut transport_failed = false;
+
+        let mut iter = unpartitioned.into_iter();
+        loop {
+            let chunk: Vec<PendingCookie> = iter.by_ref().take(100).collect();
+            if chunk.is_empty() {
+                break;
+            }
+            if transport_failed {
+                remaining_cookies.extend(chunk);
+                continue;
+            }
+            if set_cookie_batch(&chunk) {
+                written_this_run += chunk.len();
+            } else {
+                for c in chunk {
+                    if transport_failed {
+                        remaining_cookies.push(c);
+                        continue;
+                    }
+                    match set_cookie_one(&c) {
+                        SingleCookieOutcome::Written => written_this_run += 1,
+                        SingleCookieOutcome::Rejected => pending.report.cookies_unsupported += 1,
+                        SingleCookieOutcome::Failed => {
+                            transport_failed = true;
+                            remaining_cookies.push(c);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Partitioned cookies are always written individually with their full partitionKey and
+        // never merged into unpartitioned storage if rejected.
+        for c in partitioned {
+            if transport_failed {
+                remaining_cookies.push(c);
+                continue;
+            }
+            match set_cookie_one(&c) {
+                SingleCookieOutcome::Written => written_this_run += 1,
+                SingleCookieOutcome::Rejected => pending.report.cookies_partitioned_skipped += 1,
+                SingleCookieOutcome::Failed => {
+                    transport_failed = true;
+                    remaining_cookies.push(c);
+                }
+            }
+        }
+
+        let flushed = if written_this_run > 0 {
+            flush_cookies()
+        } else {
+            true
+        };
+        if flushed {
+            pending.report.cookies_written += written_this_run;
+        }
+        if flushed && remaining_cookies.is_empty() {
+            pending.report.cookies_applied = true;
+            pending.report.cookies_retry = false;
+        } else {
+            pending.report.cookies_applied = false;
+            pending.report.cookies_retry = true;
+        }
+        pending.cookies = remaining_cookies;
+    }
+
+    recompute_status(&mut pending.report);
+    if !pending.report.cookies_applied
+        || !pending.report.permissions_applied
+        || pending.report.cookies_partitioned_skipped > skipped_before
+        || pending.report.cookies_unsupported > unsupported_before
+    {
+        pending.report.notice_shown = false;
+    }
+    write_report(&pending.marker_path, &pending.report);
+}
+
 /// Applies staged cookies and site permissions to CEF's `pages` profile before the first web page
 /// loads. Must be called off the main/UI thread (e.g. from async commands).
 pub(crate) fn apply_if_pending(app: &AppHandle) {
@@ -1526,43 +1679,149 @@ pub(crate) fn apply_if_pending(app: &AppHandle) {
     HAS_PENDING.store(false, Ordering::Release);
 
     let Ok(w) = crate::browser::pages_profile_webview(app) else {
+        // Profile is not open yet; re-arm so the next navigation applies it.
+        *PENDING.lock().unwrap_or_else(PoisonError::into_inner) = Some(pending);
+        HAS_PENDING.store(true, Ordering::Release);
         return;
     };
 
-    if !pending.permissions.is_empty() {
-        let perms = std::mem::take(&mut pending.permissions);
-        let _ = view::run(&w, move |browser| {
-            for p in perms {
-                crate::site::apply_migrated_permission(browser, &p.origin, p.pref_name, p.state);
-            }
-        });
-    }
-
-    if !pending.cookies.is_empty() {
-        let mut written = 0usize;
-        for chunk in pending.cookies.chunks(100) {
+    apply_pending_with(
+        &mut pending,
+        |perms| {
+            let items: Vec<(String, &'static str, PermissionState)> = perms
+                .iter()
+                .map(|p| (p.origin.clone(), p.pref_name, p.state))
+                .collect();
+            view::run(&w, move |browser| {
+                items
+                    .into_iter()
+                    .map(|(origin, pref_name, state)| {
+                        crate::site::apply_migrated_permission(browser, &origin, pref_name, state)
+                    })
+                    .collect::<Vec<bool>>()
+            })
+            .ok()
+        },
+        |chunk| {
             let params = json!({
                 "cookies": chunk.iter().map(cdp_cookie_param).collect::<Vec<_>>()
             });
             let deadline = Instant::now() + Duration::from_secs(10);
-            if view::call(&w, "Network.setCookies", &params, deadline, 64 * 1024).is_ok() {
-                written += chunk.len();
+            view::call(&w, "Network.setCookies", &params, deadline, 64 * 1024).is_ok()
+        },
+        |cookie| {
+            let params = cdp_cookie_param(cookie);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            match view::call(&w, "Network.setCookie", &params, deadline, 64 * 1024) {
+                Ok(val) if val["success"].as_bool() == Some(true) => SingleCookieOutcome::Written,
+                Ok(_) => SingleCookieOutcome::Rejected,
+                Err(_) => SingleCookieOutcome::Failed,
+            }
+        },
+        || {
+            let (tx, rx) = mpsc::channel();
+            let queued = view::run(&w, move |browser| {
+                browser
+                    .host()
+                    .and_then(|h| h.request_context())
+                    .and_then(|c| c.cookie_manager(None))
+                    .is_some_and(|cm| cm.flush_store(Some(&mut FlushDone::new(tx))) != 0)
+            })
+            .unwrap_or(false);
+            queued && rx.recv_timeout(Duration::from_secs(10)).is_ok()
+        },
+    );
+    // `pending` drops here, zeroizing all cookie values in memory.
+}
+
+/// Plain-English notice for the person if any browsing data could not be carried over.
+fn notice_for_report(report: &Report) -> Option<String> {
+    if report.notice_shown {
+        return None;
+    }
+    match report.status.as_str() {
+        "skipped_newer" => Some(
+            "Your previous browsing profile was written by a newer browser version, so Nagi started with a fresh one. You may need to sign in to your sites again; your old profile was left untouched."
+                .into(),
+        ),
+        "skipped_damaged" => Some(
+            "Nagi couldn't read your previous browsing profile, so it started with a fresh one. You may need to sign in to your sites again; your old profile was left untouched."
+                .into(),
+        ),
+        "retry" => Some(
+            "Some of your browsing data was in use during the update. Nagi will try bringing the rest over next time it starts."
+                .into(),
+        ),
+        _ => {
+            if !report.pending_stores.is_empty()
+                || report.cookies_retry
+                || report.permissions_retry
+            {
+                return Some(
+                    "Some of your browsing data was in use during the update. Nagi will try bringing the rest over next time it starts."
+                        .into(),
+                );
+            }
+            let cookies_lost = report.cookies_damaged
+                || report.cookies_unsupported > 0
+                || report.cookies_partitioned_skipped > 0;
+            let storage_lost = report.storage_damaged
+                || !report.damaged_stores.is_empty()
+                || !report.skipped_existing_stores.is_empty();
+            match (cookies_lost, storage_lost) {
+                (true, true) => Some(
+                    "Some sign-ins and site data couldn't be carried over after the update. You may need to sign in to some sites again; your old profile was left untouched."
+                        .into(),
+                ),
+                (true, false) => {
+                    if !report.cookies_damaged
+                        && report.cookies_unsupported == 0
+                        && report.cookies_partitioned_skipped > 0
+                    {
+                        Some(
+                            "Some embedded site sign-ins couldn't be carried over after the update, so you may need to sign in to those sites again. Your old profile was left untouched."
+                                .into(),
+                        )
+                    } else {
+                        Some(
+                            "Some sign-ins couldn't be carried over after the update, so you may need to sign in to those sites again. Your old profile was left untouched."
+                                .into(),
+                        )
+                    }
+                }
+                (false, true) => Some(
+                    "Some site data couldn't be carried over after the update. Your old profile was left untouched."
+                        .into(),
+                ),
+                (false, false) => None,
             }
         }
-        let _ = view::run(&w, |browser| {
-            if let Some(cm) = browser
-                .host()
-                .and_then(|h| h.request_context())
-                .and_then(|c| c.cookie_manager(None))
-            {
-                cm.flush_store(None);
-            }
-        });
-        pending.report.cookies_written = written;
     }
-    pending.report.cookies_applied = true;
-    write_report(&pending.marker_path, &pending.report);
-    // `pending` drops here, zeroizing all cookie values in memory.
+}
+
+/// Returns a one-time plain-English notice if the WebView2-to-Chromium move could not carry
+/// everything over, and records that it was shown.
+pub(crate) fn take_notice(data: &Path) -> Option<String> {
+    let _gate = APPLY_GATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let chromium = data.join("chromium");
+    if !verify_destination_safe(data, &chromium) {
+        return None;
+    }
+    let marker = chromium.join(MARKER);
+    if !is_plain_file(&marker) {
+        return None;
+    }
+    let bytes = fs::read(&marker).ok()?;
+    let mut report: Report = serde_json::from_slice(&bytes).ok()?;
+    let message = notice_for_report(&report)?;
+    report.notice_shown = true;
+    write_report(&marker, &report);
+    if let Some(ref mut pending) = *PENDING.lock().unwrap_or_else(PoisonError::into_inner) {
+        if pending.marker_path == marker {
+            pending.report.notice_shown = true;
+        }
+    }
+    Some(message)
 }
 
 #[cfg(test)]
@@ -2141,5 +2400,172 @@ mod tests {
             read_cookies_from_copy(&legacy_eb, legacy_work.path(), &mut legacy_report);
         assert!(legacy_cookies.is_empty());
         assert_eq!(legacy_report.cookies_partitioned_skipped, 1);
+    }
+
+    fn sample_cookie(name: &str, partition: Option<CookiePartition>) -> PendingCookie {
+        PendingCookie {
+            host_key: "example.com".into(),
+            name: name.into(),
+            value: "secret".into(),
+            path: "/".into(),
+            expires_sec: None,
+            is_secure: true,
+            is_httponly: true,
+            same_site: Some("Lax"),
+            priority: Some("Medium"),
+            source_scheme: 2,
+            source_port: 443,
+            partition,
+        }
+    }
+
+    #[test]
+    fn failed_permission_cookie_batch_or_flush_does_not_mark_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("chromium").join(MARKER);
+
+        // 1. Permission write fails -> permissions_applied stays false and retryable.
+        let mut p1 = Pending {
+            marker_path: marker.clone(),
+            report: Report {
+                status: "migrated".into(),
+                cef_version: "158.0.0.0".into(),
+                permissions_migrated: 1,
+                cookies_applied: true,
+                permissions_applied: false,
+                ..Default::default()
+            },
+            cookies: Vec::new(),
+            permissions: vec![PendingPermission {
+                origin: "https://mail.example".into(),
+                pref_name: "notifications",
+                state: PermissionState::Allow,
+            }],
+        };
+        apply_pending_with(
+            &mut p1,
+            |_| Some(vec![false]),
+            |_| true,
+            |_| SingleCookieOutcome::Written,
+            || true,
+        );
+        let saved1: Report = serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        assert!(!saved1.permissions_applied);
+        assert!(saved1.permissions_retry);
+        assert_eq!(p1.permissions.len(), 1);
+
+        // 2. Cookie batch times out and single fallback fails -> cookies_applied stays false.
+        let mut p2 = Pending {
+            marker_path: marker.clone(),
+            report: Report {
+                status: "migrated".into(),
+                cef_version: "158.0.0.0".into(),
+                cookies_found: 1,
+                cookies_decrypted: 1,
+                cookies_applied: false,
+                permissions_applied: true,
+                ..Default::default()
+            },
+            cookies: vec![sample_cookie("sid", None)],
+            permissions: Vec::new(),
+        };
+        apply_pending_with(
+            &mut p2,
+            |_| Some(Vec::new()),
+            |_| false,
+            |_| SingleCookieOutcome::Failed,
+            || true,
+        );
+        let saved2: Report = serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        assert!(!saved2.cookies_applied);
+        assert!(saved2.cookies_retry);
+        assert_eq!(saved2.cookies_written, 0);
+        assert_eq!(p2.cookies.len(), 1);
+
+        // 3. Cookie writes succeed in memory, but flush_store fails -> cookies_applied stays false.
+        let mut p3 = Pending {
+            marker_path: marker.clone(),
+            report: Report {
+                status: "migrated".into(),
+                cef_version: "158.0.0.0".into(),
+                cookies_found: 2,
+                cookies_decrypted: 2,
+                cookies_applied: false,
+                permissions_applied: true,
+                ..Default::default()
+            },
+            cookies: vec![
+                sample_cookie("plain", None),
+                sample_cookie(
+                    "part",
+                    Some(CookiePartition {
+                        top_level_site: "https://site-a.example".into(),
+                        has_cross_site_ancestor: true,
+                    }),
+                ),
+            ],
+            permissions: Vec::new(),
+        };
+        apply_pending_with(
+            &mut p3,
+            |_| Some(Vec::new()),
+            |_| true,
+            |_| SingleCookieOutcome::Written,
+            || false,
+        );
+        let saved3: Report = serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        assert!(
+            !saved3.cookies_applied,
+            "unflushed cookies must not count as complete"
+        );
+        assert!(saved3.cookies_retry);
+        assert_eq!(saved3.cookies_written, 0);
+
+        // 4. All writes + flush succeed, except a partitioned cookie CEF rejects -> counted as
+        // cookies_partitioned_skipped (never merged), and clean writes are confirmed complete.
+        let mut p4 = Pending {
+            marker_path: marker.clone(),
+            report: Report {
+                status: "migrated".into(),
+                cef_version: "158.0.0.0".into(),
+                cookies_found: 2,
+                cookies_decrypted: 2,
+                cookies_applied: false,
+                permissions_applied: true,
+                ..Default::default()
+            },
+            cookies: vec![
+                sample_cookie("plain", None),
+                sample_cookie(
+                    "part",
+                    Some(CookiePartition {
+                        top_level_site: "https://site-a.example".into(),
+                        has_cross_site_ancestor: true,
+                    }),
+                ),
+            ],
+            permissions: Vec::new(),
+        };
+        apply_pending_with(
+            &mut p4,
+            |_| Some(Vec::new()),
+            |_| true,
+            |_| SingleCookieOutcome::Rejected,
+            || true,
+        );
+        let saved4: Report = serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        assert!(saved4.cookies_applied);
+        assert!(!saved4.cookies_retry);
+        assert_eq!(saved4.cookies_written, 1);
+        assert_eq!(saved4.cookies_partitioned_skipped, 1);
+        assert_eq!(saved4.status, "partial");
+
+        // Plain-English notice is returned once and then silenced.
+        let msg = take_notice(dir.path()).expect("partial migration must inform the user");
+        assert!(msg.contains("embedded site sign-ins"));
+        assert!(
+            take_notice(dir.path()).is_none(),
+            "notice must only be shown once"
+        );
     }
 }

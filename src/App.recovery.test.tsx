@@ -20,6 +20,7 @@ configure({ asyncUtilTimeout: 5_000 });
 let commands: string[] = [];
 let diskFull = false;
 let repaired: string | null = null;
+let migratedNotice: string | null = null;
 let close: () => void = () => {};
 const quits = () => commands.filter((c) => c === "app_quit").length;
 
@@ -40,6 +41,7 @@ beforeEach(async () => {
   commands = [];
   diskFull = false;
   repaired = null;
+  migratedNotice = null;
   vi.mocked(call).mockImplementation((async (command: string) => {
     commands.push(command);
     if (command === "note_update" && diskFull) throw new Error("The disk is full.");
@@ -48,6 +50,7 @@ beforeEach(async () => {
       return { theme: "light", greeting: "plain", shortcuts: [], pinnedSites: [], searchUrl: "" };
     }
     if (command === "storage_recovery") return repaired;
+    if (command === "migration_notice") return migratedNotice;
     return command.endsWith("_list") ? [] : null;
   }) as typeof call);
   vi.mocked(on).mockImplementation((async (event: string, run: (payload?: unknown) => void) => {
@@ -93,6 +96,13 @@ describe("saved data that had to be repaired", () => {
     expect(
       await screen.findByText("Nagi set a damaged notebook aside and started with a new one."),
     ).toBeTruthy();
+  });
+
+  it("shows a plain notice when some browsing data could not be carried over", async () => {
+    migratedNotice =
+      "Some sign-ins couldn't be carried over after the update, so you may need to sign in to those sites again. Your old profile was left untouched.";
+    await start();
+    expect(await screen.findByText(migratedNotice)).toBeTruthy();
   });
 
   it("says nothing when storage did not need repair", async () => {

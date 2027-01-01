@@ -374,6 +374,7 @@ const handlers: Handlers = {
   app_ready: () => null,
   app_appearance: () => null,
   storage_recovery: () => null,
+  migration_notice: () => null,
   settings_load: () => settings,
   settings_save: (args) => {
     settings = args.settings;

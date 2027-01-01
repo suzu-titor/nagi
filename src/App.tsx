@@ -331,16 +331,18 @@ export default function App(props: {
       for (const s of stops) void s.then((off) => off());
     });
     await attempt("Couldn't load your projects", async () => {
-      const [loaded, projects, repaired] = await Promise.all([
+      const [loaded, projects, repaired, migratedNotice] = await Promise.all([
         call("settings_load"),
         call("workspace_list"),
         call("storage_recovery"),
+        call("migration_notice"),
         loadSpaces(),
         askWhetherHere(),
       ]);
       setSettings(normalizeSettings(loaded));
       setWorkspaces(projects);
       if (repaired) showToast(repaired, { error: true });
+      else if (migratedNotice) showToast(migratedNotice);
       if (import.meta.env.DEV && props.panes && new URLSearchParams(location.search).has("open")) {
         if (projects[0]) await openWorkspace(projects[0]);
       }

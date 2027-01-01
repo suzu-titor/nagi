@@ -288,6 +288,21 @@ fn make_room() {
     }
 }
 
+struct MigrationNoticeDir(std::path::PathBuf);
+
+#[tauri::command]
+fn migration_notice(dir: tauri::State<'_, MigrationNoticeDir>) -> Option<String> {
+    #[cfg(feature = "cef")]
+    {
+        cef::migrate::take_notice(&dir.0)
+    }
+    #[cfg(not(feature = "cef"))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
 pub fn run() {
     LazyLock::force(&STARTED);
     make_room();
@@ -329,6 +344,7 @@ pub fn run() {
             update::update_fetch,
             update::update_install,
             store::storage_recovery,
+            migration_notice,
             workspace::workspace_list,
             workspace::workspace_open_folder,
             workspace::workspace_create_sample,
@@ -739,6 +755,7 @@ pub fn run() {
             // One speech model serves every user.
             app.manage(dictation::Speech::new(&data));
             let (users, data) = engine::users(data)?;
+            app.manage(MigrationNoticeDir(data.clone()));
             app.manage(users);
             app.manage(newtab::NewTabData::new(&data));
             app.manage(agent::known::Known::new(&data));

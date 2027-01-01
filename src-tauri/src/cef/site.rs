@@ -196,10 +196,21 @@ pub(crate) fn apply_migrated_permission(
     origin: &str,
     pref_name: &str,
     state: PermissionState,
-) {
-    if let Some((_, setting, _)) = KINDS.iter().find(|(_, _, name)| *name == pref_name) {
-        write(browser, origin, *setting, state);
-    }
+) -> bool {
+    let Some((_, setting, _)) = KINDS.iter().find(|(_, _, name)| *name == pref_name) else {
+        return false;
+    };
+    let Some(context) = browser.host().and_then(|host| host.request_context()) else {
+        return false;
+    };
+    let site = CefString::from(origin);
+    let value = match state {
+        PermissionState::Allow => ContentSettingValues::ALLOW,
+        PermissionState::Deny => ContentSettingValues::BLOCK,
+        PermissionState::Default => ContentSettingValues::DEFAULT,
+    };
+    context.set_content_setting(Some(&site), Some(&site), *setting, value);
+    context.content_setting(Some(&site), Some(&site), *setting) == value
 }
 
 pub fn set_permission(
