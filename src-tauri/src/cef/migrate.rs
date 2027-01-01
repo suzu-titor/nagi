@@ -13,10 +13,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    fs, io,
+    fs::{self, File, OpenOptions},
+    io,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex, PoisonError,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -32,7 +33,9 @@ use windows_core::PCWSTR;
 /// Written under `<data>/chromium/` so migration runs once per user folder and records what
 /// happened without ever storing any cookie, origin, or user data.
 const MARKER: &str = ".webview2-migration.json";
-const WORK_DIR: &str = ".migrate-work";
+const LOCK_FILE: &str = ".webview2-migration.lock";
+const WORK_PREFIX: &str = ".migrate-work-";
+static WORK_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Chromium stores cookie timestamps in microseconds since 1601-01-01 UTC.
 const EPOCH_DIFF_SECS: i64 = 11_644_473_600;
 /// Profiles carried over from `<data>/<name>/EBWebView/Default` into `<data>/chromium/<name>`.
@@ -201,12 +204,139 @@ fn has_webview2_profile(data: &Path) -> bool {
         .any(|name| is_plain_dir(&data.join(name).join("EBWebView")))
 }
 
-/// Cleans up the temporary migration staging directory on every exit path.
+/// Cleans up only the unique temporary staging directory created by this migration attempt.
 struct WorkGuard(PathBuf);
 impl Drop for WorkGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if is_plain_dir(&self.0) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
+}
+
+/// Exclusive interprocess lock held across marker inspection and file migration so concurrent
+/// launches serialize instead of deleting or mixing each other's staging directories.
+struct MigrationLock {
+    _file: File,
+}
+
+impl MigrationLock {
+    fn acquire(data: &Path, timeout: Duration) -> Option<Self> {
+        if !is_plain_dir(data) {
+            return None;
+        }
+        let lock_path = data.join(LOCK_FILE);
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Ok(meta) = fs::symlink_metadata(&lock_path) {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if meta.file_attributes() & 0x400 != 0 || meta.is_dir() {
+                        return None;
+                    }
+                }
+                if meta.file_type().is_symlink() || meta.is_dir() {
+                    return None;
+                }
+            }
+            let mut opts = OpenOptions::new();
+            opts.create(true).read(true).write(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                opts.share_mode(0);
+            }
+            match opts.open(&lock_path) {
+                Ok(file) => return Some(Self { _file: file }),
+                Err(_) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+}
+
+fn has_reparse_or_symlink(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
+/// Rejects reparse points / symlinks on `data` or `chromium` and confirms `chromium` is strictly
+/// disjoint from every WebView2 source directory so migration can never touch rollback data.
+fn verify_destination_safe(data: &Path, chromium: &Path) -> bool {
+    if !is_plain_dir(data) {
+        return false;
+    }
+    if fs::symlink_metadata(chromium).is_ok() {
+        if !is_plain_dir(chromium) {
+            return false;
+        }
+        let Ok(dst_canon) = fs::canonicalize(chromium) else {
+            return false;
+        };
+        for &profile in PROFILES {
+            let eb = data.join(profile).join("EBWebView");
+            if let Ok(src_canon) = fs::canonicalize(&eb) {
+                if dst_canon == src_canon
+                    || dst_canon.starts_with(&src_canon)
+                    || src_canon.starts_with(&dst_canon)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Checks every existing path component under `root` down to `target` has no reparse point/symlink.
+fn verify_subpath_plain(root: &Path, target: &Path) -> bool {
+    let Ok(rel) = target.strip_prefix(root) else {
+        return false;
+    };
+    let mut cur = root.to_path_buf();
+    if has_reparse_or_symlink(&cur) {
+        return false;
+    }
+    for comp in rel.components() {
+        cur.push(comp);
+        if has_reparse_or_symlink(&cur) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Creates a brand-new unique staging directory inside `chromium` without ever deleting any
+/// pre-existing directory.
+fn create_unique_work_dir(chromium: &Path) -> Option<WorkGuard> {
+    if fs::symlink_metadata(chromium).is_ok() {
+        if !is_plain_dir(chromium) {
+            return None;
+        }
+    } else if fs::create_dir(chromium).is_err() || !is_plain_dir(chromium) {
+        return None;
+    }
+    let pid = std::process::id();
+    for _ in 0..32 {
+        let seq = WORK_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = chromium.join(format!("{WORK_PREFIX}{pid}-{seq}"));
+        if fs::create_dir(&dir).is_ok() && is_plain_dir(&dir) {
+            return Some(WorkGuard(dir));
+        }
+    }
+    None
 }
 
 /// Copies a directory tree while skipping symlinks/reparse points and Chromium `LOCK` files.
@@ -625,8 +755,25 @@ fn write_report(marker: &Path, report: &Report) {
 /// integrity-checked storage into `<data>/chromium/`, and stages decrypted cookies & permissions
 /// in memory to be written via CEF once the `pages` profile opens.
 pub(crate) fn before_cef(data: &Path) {
+    before_cef_with_lock_timeout(data, Duration::from_secs(5));
+}
+
+fn before_cef_with_lock_timeout(data: &Path, lock_timeout: Duration) {
     let chromium = data.join("chromium");
+    if !verify_destination_safe(data, &chromium) {
+        return;
+    }
+    let Some(_lock) = MigrationLock::acquire(data, lock_timeout) else {
+        return;
+    };
+    // Re-check destination safety after acquiring the lock.
+    if !verify_destination_safe(data, &chromium) {
+        return;
+    }
     let marker = chromium.join(MARKER);
+    if has_reparse_or_symlink(&marker) {
+        return;
+    }
     if marker.exists() {
         // If a previous first launch closed before staged cookies/permissions were written,
         // retry only that phase from the untouched WebView2 copy.
@@ -673,12 +820,10 @@ pub(crate) fn before_cef(data: &Path) {
         return;
     }
 
-    let work = chromium.join(WORK_DIR);
-    let _ = fs::remove_dir_all(&work);
-    if fs::create_dir_all(&work).is_err() {
+    let Some(work_guard) = create_unique_work_dir(&chromium) else {
         return;
-    }
-    let _guard = WorkGuard(work.clone());
+    };
+    let work = work_guard.0.clone();
 
     // Validate Preferences on a copy before touching anything: a corrupt Preferences file signals
     // a damaged source profile, so we leave a clean empty CEF profile and original untouched.
@@ -724,8 +869,11 @@ pub(crate) fn before_cef(data: &Path) {
         let ls_src = src_default.join("Local Storage").join("leveldb");
         if is_plain_dir(&ls_src) {
             let ls_stage = work.join(format!("{name}-ls"));
-            if copy_tree_safe(&ls_src, &ls_stage).is_ok() && leveldb_healthy(&ls_stage) {
-                let ls_dst = dst_profile.join("Local Storage").join("leveldb");
+            let ls_dst = dst_profile.join("Local Storage").join("leveldb");
+            if verify_subpath_plain(&chromium, &ls_dst)
+                && copy_tree_safe(&ls_src, &ls_stage).is_ok()
+                && leveldb_healthy(&ls_stage)
+            {
                 if fs::create_dir_all(ls_dst.parent().unwrap()).is_ok()
                     && fs::rename(&ls_stage, &ls_dst).is_ok()
                 {
@@ -739,8 +887,11 @@ pub(crate) fn before_cef(data: &Path) {
         let idb_src = src_default.join("IndexedDB");
         if is_plain_dir(&idb_src) {
             let idb_stage = work.join(format!("{name}-idb"));
-            if copy_tree_safe(&idb_src, &idb_stage).is_ok() && indexeddb_healthy(&idb_stage) {
-                let idb_dst = dst_profile.join("IndexedDB");
+            let idb_dst = dst_profile.join("IndexedDB");
+            if verify_subpath_plain(&chromium, &idb_dst)
+                && copy_tree_safe(&idb_src, &idb_stage).is_ok()
+                && indexeddb_healthy(&idb_stage)
+            {
                 if fs::create_dir_all(&dst_profile).is_ok()
                     && fs::rename(&idb_stage, &idb_dst).is_ok()
                 {
@@ -759,8 +910,11 @@ pub(crate) fn before_cef(data: &Path) {
                 continue;
             }
             let stage = work.join(format!("ext-{area}-{id}"));
-            if copy_tree_safe(&src, &stage).is_ok() && leveldb_healthy(&stage) {
-                let dst = chromium.join("pages").join(area).join(id);
+            let dst = chromium.join("pages").join(area).join(id);
+            if verify_subpath_plain(&chromium, &dst)
+                && copy_tree_safe(&src, &stage).is_ok()
+                && leveldb_healthy(&stage)
+            {
                 if let Some(parent) = dst.parent() {
                     if fs::create_dir_all(parent).is_ok() && fs::rename(&stage, &dst).is_ok() {
                         report.extension_storage_migrated += 1;
@@ -802,12 +956,10 @@ fn stage_cookies_and_permissions_only(
     marker: &Path,
     mut report: Report,
 ) {
-    let work = chromium.join(WORK_DIR);
-    let _ = fs::remove_dir_all(&work);
-    if fs::create_dir_all(&work).is_err() {
+    let Some(work_guard) = create_unique_work_dir(chromium) else {
         return;
-    }
-    let _guard = WorkGuard(work.clone());
+    };
+    let work = work_guard.0.clone();
     let pages_eb = data.join("pages").join("EBWebView");
     let permissions = {
         let src = pages_eb.join("Default").join("Preferences");
@@ -1064,5 +1216,82 @@ mod tests {
             fs::read(eb.join("Default").join("Preferences")).unwrap(),
             b"{not valid json"
         );
+    }
+
+    #[test]
+    fn junction_as_chromium_destination_is_rejected_without_deleting_source_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let eb = dir.path().join("pages").join("EBWebView");
+        fs::create_dir_all(eb.join("Default")).unwrap();
+        fs::create_dir_all(eb.join(".migrate-work")).unwrap();
+        fs::write(eb.join("Last Version"), "120.0.0.1").unwrap();
+        fs::write(eb.join("Default").join("Preferences"), "{}").unwrap();
+        fs::write(eb.join(".migrate-work").join("keep.txt"), b"rollback-data").unwrap();
+
+        let chromium = dir.path().join("chromium");
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                chromium.to_str().unwrap(),
+                eb.to_str().unwrap(),
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J must create a junction");
+
+        before_cef(dir.path());
+
+        assert_eq!(
+            fs::read(eb.join(".migrate-work").join("keep.txt")).unwrap(),
+            b"rollback-data",
+            "junction destination must never delete files inside EBWebView"
+        );
+        assert!(
+            !eb.join(MARKER).exists(),
+            "migration must not write marker through a junction into EBWebView"
+        );
+    }
+
+    #[test]
+    fn second_start_during_copy_does_not_clobber_active_staging_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let eb = dir.path().join("pages").join("EBWebView");
+        let ls = eb.join("Default").join("Local Storage").join("leveldb");
+        fs::create_dir_all(&ls).unwrap();
+        fs::write(eb.join("Last Version"), "120.0.0.1").unwrap();
+        fs::write(eb.join("Default").join("Preferences"), "{}").unwrap();
+        fs::write(ls.join("CURRENT"), "MANIFEST-000001\n").unwrap();
+        fs::write(ls.join("MANIFEST-000001"), b"ls-data").unwrap();
+
+        let chromium = dir.path().join("chromium");
+        let _lock = MigrationLock::acquire(dir.path(), Duration::from_secs(1)).unwrap();
+        let work_guard = create_unique_work_dir(&chromium).unwrap();
+        let sentinel = work_guard.0.join("in-flight.tmp");
+        fs::write(&sentinel, b"copying").unwrap();
+
+        // A concurrent second launch must wait/bail without deleting the active staging dir.
+        before_cef_with_lock_timeout(dir.path(), Duration::from_millis(150));
+
+        assert!(
+            sentinel.exists(),
+            "concurrent launch must never delete another attempt's staging files"
+        );
+        assert!(
+            !chromium.join(MARKER).exists(),
+            "concurrent launch must not publish a marker while the first attempt holds the lock"
+        );
+        drop(work_guard);
+        drop(_lock);
+
+        // Once the first attempt finishes, a normal start migrates cleanly.
+        before_cef(dir.path());
+        assert!(chromium
+            .join("pages")
+            .join("Local Storage")
+            .join("leveldb")
+            .join("MANIFEST-000001")
+            .exists());
     }
 }
