@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-ROOT = Path("C:/nagi-cef")
+ROOT = Path("D:/nagi-cef")
 SRC = ROOT / "src"
 OUT = SRC / "out/Release_GN_x64"
 TOOLS = ROOT / "depot_tools"
@@ -86,9 +86,6 @@ def generate():
         sdk = "10.0.26100.0"
         for path in ("build/vs_toolchain.py", "build/toolchain/win/setup_toolchain.py"):
             replace(path, b"SDK_VERSION = '10.0.28000.0'", b"SDK_VERSION = '10.0.26100.0'")
-    if not (kits / "Debuggers/x64/dbghelp.dll").exists():
-        # No symbols or debugger in the minimal distribution.
-        replace("build/vs_toolchain.py", b"('dbghelp.dll', False)", b"('dbghelp.dll', True)")
     run(TOOLS / "gclient.bat", "runhooks", attempts=2)
     replace("extensions/browser/manifest_v2_handler.cc",
             b"bool g_allow_mv2_for_testing = false;", b"bool g_allow_mv2_for_testing = true;")
