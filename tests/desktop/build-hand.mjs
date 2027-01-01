@@ -73,11 +73,13 @@ part("build-hand", async ({ run, docs, ui, step }) => {
   await step("the sidebar stays out over a page while the mode changes", async () => {
     await b.start();
     await ui.openSample();
-    ask("place", { x: 40, y: 40, width: 1200, height: 800, top: true });
+    // All of it is on the screen of the runner, or the pointer could not reach its lower end.
+    ask("place", { x: 0, y: 0, width: 1000, height: 700, top: true });
+    await sidebar({ compact: false });
     await ui.go(docs.guide);
     // Research has a page on screen too, as after choosing a tab there.
     await ui.layout("Research").click();
-    await ui.page().locator("[data-tab]").first().click();
+    await ui.page().locator("[data-tab]:visible").first().click();
     await ui.layout("Build").click();
     list = await b.shown();
     await until(() => run.app.invoke("t3_ready"), "Build to be ready", 60_000);
@@ -113,7 +115,7 @@ part("build-hand", async ({ run, docs, ui, step }) => {
     await b.shown();
     await sleep(500);
     const from = await inBuild("Build");
-    const free = [700, 400];
+    const free = [650, 350];
     const pull = [...rest(from, 2), [...from, DOWN], ...rest(from, 4)];
     const way = [0.1, 0.3, 0.6, 1].map((n) => from.map((v, i) => v + (free[i] - v) * n));
     await hand([...pull, ...way, ...rest(free, 2), [...free, UP]], 150, "dragged");
