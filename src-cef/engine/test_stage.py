@@ -27,6 +27,35 @@ class Handoff(unittest.TestCase):
                   patch.object(stage, "TARGETS", ["probe.obj"])):
                 self.assertFalse(stage.compile_for(3))
 
+    def test_restore_skips_only_unix_launchers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            scratch = Path(folder)
+            root = scratch / "tree"
+            for package in ("chromium-bidi", "devtools-frontend/src"):
+                bins = root / "src/third_party" / package / "node_modules/.bin"
+                bins.mkdir(parents=True)
+                (bins / "tsc.cmd").write_text("windows")
+                target = bins.parent / "typescript/bin/tsc"
+                target.parent.mkdir(parents=True)
+                target.write_text("compiler")
+                if os.name == "nt":
+                    (bins / "tsc").write_text("unix")
+                else:
+                    (bins / "tsc").symlink_to("../typescript/bin/tsc")
+            with (patch.dict(os.environ, ARCHIVE=str(scratch)),
+                  patch.object(archive, "ROOT", root),
+                  patch.object(archive, "run", lambda *args: source.run(*args, cwd=root))):
+                (scratch / "sources").mkdir()
+                source.run("7z", "a", "-tzip", "-snl", "-v1m",
+                           scratch / "sources/sources.zip", "src", cwd=root)
+                shutil.rmtree(root)
+                archive.archive("load", "sources")
+            for package in ("chromium-bidi", "devtools-frontend/src"):
+                bins = root / "src/third_party" / package / "node_modules/.bin"
+                self.assertFalse(os.path.lexists(bins / "tsc"))
+                self.assertEqual((bins / "tsc.cmd").read_text(), "windows")
+                self.assertEqual((bins.parent / "typescript/bin/tsc").read_text(), "compiler")
+
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
             scratch = Path(folder)
