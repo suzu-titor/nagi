@@ -24,7 +24,7 @@ use std::{
 };
 use tauri::AppHandle;
 use tauri_runtime_cef::cef::{
-    wrap_completion_callback, CompletionCallback, ImplBrowser, ImplBrowserHost,
+    rc::Rc as _, wrap_completion_callback, CompletionCallback, ImplBrowser, ImplBrowserHost,
     ImplCompletionCallback, ImplCookieManager, ImplRequestContext, WrapCompletionCallback,
 };
 use windows::Win32::{
